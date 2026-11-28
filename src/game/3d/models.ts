@@ -7,6 +7,7 @@ import {
   USE_LEGACY_KNIGHT,
   animateKnightWalk,
   animateKnightCombatPose,
+  animateKnightSwim,
   setKnightBladeGlow,
   resetKnightBladeGlow,
 } from './KnightModel';
@@ -18,6 +19,7 @@ import {
   USE_LEGACY_MAGE,
   animateMageWalk,
   animateMageSkillPose,
+  animateMageSwim,
 } from './MageModel';
 import {
   createHunterModel,
@@ -28,6 +30,7 @@ import {
   animateHunterWalk,
   animateHunterBowAim,
   animateHunterSkyVolley,
+  animateHunterSwim,
 } from './playerModel';
 
 export {
@@ -36,6 +39,7 @@ export {
   USE_LEGACY_KNIGHT,
   animateKnightWalk,
   animateKnightCombatPose,
+  animateKnightSwim,
   setKnightBladeGlow,
   resetKnightBladeGlow,
   createHeroicMageMesh,
@@ -44,6 +48,7 @@ export {
   USE_LEGACY_MAGE,
   animateMageWalk,
   animateMageSkillPose,
+  animateMageSwim,
   createHunterModel,
   createBlockyHunterMesh,
   createLegacyHunterMesh,
@@ -52,6 +57,7 @@ export {
   animateHunterWalk,
   animateHunterBowAim,
   animateHunterSkyVolley,
+  animateHunterSwim,
 };
 
 // Materials cache to optimize performance and prevent memory duplication

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PlayerMeshObjects } from './models';
 import { CharacterClass } from '../../types/game';
 import { createLegacyHunterMesh } from './HunterModelLegacy';
+import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
 export type { PlayerMeshObjects };
 export const USE_LEGACY_HUNTER = false;
@@ -1476,4 +1477,35 @@ export function animateHunterSkyVolley(
   if (playerMesh.cape) {
     playerMesh.cape.rotation.x = THREE.MathUtils.lerp(playerMesh.cape.rotation.x, 0.24, 0.25);
   }
+}
+
+const HUNTER_SWIM_PROFILE: SwimProfileConfig = {
+  leftArmAnchor: [-0.325, 1.42, 0.02],
+  rightArmAnchor: [0.325, 1.42, 0.02],
+  armZOutwardSign: -1,
+  bodyDefaultY: 1.18,
+  headDefaultY: 1.50,
+  swimHeightCompY: 0.80,
+};
+
+/**
+ * Procedural 3D Swimming & Water-Treading Animation for Hunter / Assassin.
+ */
+export function animateHunterSwim(
+  playerMesh: PlayerMeshObjects,
+  swimTime: number,
+  playerPosY: number,
+  playerRotationY: number,
+  isMoving: boolean,
+  isSprintSwim: boolean = false
+): void {
+  applyUnifiedSwimPose(
+    playerMesh,
+    swimTime,
+    playerPosY,
+    playerRotationY,
+    isMoving,
+    isSprintSwim,
+    HUNTER_SWIM_PROFILE
+  );
 }

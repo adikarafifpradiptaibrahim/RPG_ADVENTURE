@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { CharacterClass } from '../../types/game';
 import { PlayerMeshObjects } from './models';
+import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
 /**
  * ============================================================================
@@ -1719,4 +1720,36 @@ export const MageModel: React.FC<MageModelProps> = ({
 };
 
 export const buildMageModel = createHeroicMageMesh;
+
+const MAGE_SWIM_PROFILE: SwimProfileConfig = {
+  leftArmAnchor: [0.46, 1.70, 0],
+  rightArmAnchor: [-0.46, 1.70, 0],
+  armZOutwardSign: 1,
+  bodyDefaultY: 1.35,
+  headDefaultY: 2.08,
+  swimHeightCompY: 0.85,
+};
+
+/**
+ * Procedural 3D Swimming & Water-Treading Animation for Mage.
+ */
+export function animateMageSwim(
+  playerMesh: PlayerMeshObjects,
+  swimTime: number,
+  playerPosY: number,
+  playerRotationY: number,
+  isMoving: boolean,
+  isSprintSwim: boolean = false
+): void {
+  applyUnifiedSwimPose(
+    playerMesh,
+    swimTime,
+    playerPosY,
+    playerRotationY,
+    isMoving,
+    isSprintSwim,
+    MAGE_SWIM_PROFILE
+  );
+}
+
 export default MageModel;

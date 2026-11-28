@@ -2766,6 +2766,92 @@ export class SoundManager {
     subOsc.start(now);
     subOsc.stop(now + 2.0);
   }
+
+  /** Heavy dive / plunge splash SFX */
+  public playWaterSplash(intensity = 1.0) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const clamped = Math.max(0.4, Math.min(1.5, intensity));
+
+    // Airy foam burst
+    this.playNoiseBurst({
+      duration: 0.28 + 0.08 * clamped,
+      gain: Math.min(0.42, 0.26 * clamped),
+      filterType: 'bandpass',
+      freqStart: 1450,
+      freqEnd: 420,
+    });
+
+    // Deep water plunge displacement
+    this.playNoiseBurst({
+      duration: 0.34,
+      gain: Math.min(0.36, 0.22 * clamped),
+      filterType: 'lowpass',
+      freqStart: 420,
+      freqEnd: 110,
+      delay: 0.025,
+    });
+
+    // Water bubble plop tone
+    const plopOsc = this.ctx.createOscillator();
+    const plopGain = this.ctx.createGain();
+    plopOsc.type = 'sine';
+    plopOsc.frequency.setValueAtTime(240, now);
+    plopOsc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+    plopGain.gain.setValueAtTime(0.14 * clamped, now);
+    plopGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    plopOsc.connect(plopGain);
+    plopGain.connect(this.sfxGain);
+    plopOsc.start(now);
+    plopOsc.stop(now + 0.18);
+  }
+
+  /** Rhythmic freestyle swim arm-stroke SFX */
+  public playSwimStroke(isFast = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    this.playNoiseBurst({
+      duration: isFast ? 0.21 : 0.27,
+      gain: isFast ? 0.17 : 0.12,
+      filterType: 'bandpass',
+      freqStart: isFast ? 920 : 680,
+      freqEnd: 220,
+    });
+
+    this.playNoiseBurst({
+      duration: 0.24,
+      gain: isFast ? 0.11 : 0.08,
+      filterType: 'lowpass',
+      freqStart: 320,
+      freqEnd: 140,
+      delay: 0.04,
+    });
+  }
+
+  /** Ankle-deep shallow water step / wading SFX */
+  public playWaterStep() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    this.playNoiseBurst({
+      duration: 0.13,
+      gain: 0.14,
+      filterType: 'bandpass',
+      freqStart: 1350,
+      freqEnd: 460,
+    });
+
+    this.playNoiseBurst({
+      duration: 0.08,
+      gain: 0.08,
+      filterType: 'highpass',
+      freqStart: 1850,
+      freqEnd: 920,
+      delay: 0.02,
+    });
+  }
 }
 
 export const soundManager = new SoundManager();

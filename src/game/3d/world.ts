@@ -119,6 +119,7 @@ import {
 } from './walkableSurfaceSystem';
 import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
 import { EXTERIOR_NPC_ROSTER, NpcBehaviorType, NpcWorkActivity } from '../data/npcs';
+import { WaterSystem } from './waterSystem';
 
 export interface WorldCollider {
   type: 'box' | 'circle';
@@ -181,6 +182,7 @@ export interface WorldObjects {
   animatedProps?: Array<{ mesh: THREE.Object3D; speed: number; mode?: 'spinY' | 'bobY'; baseY?: number; phase?: number }>;
   terrainMesh: THREE.Mesh;
   oceanMesh: THREE.Mesh;
+  waterSystem?: WaterSystem;
   chests: {
     id: string;
     group: THREE.Group;
@@ -597,23 +599,27 @@ export async function buildHarbor(
   scene: THREE.Object3D,
   getTerrainHeight: (x: number, z: number, forVisualMesh?: boolean) => number,
   colliders: WorldCollider[],
-  decorativeProps?: THREE.Object3D[]
+  decorativeProps?: THREE.Object3D[],
+  waterSystem?: WaterSystem
 ): Promise<{ oceanMesh: THREE.Mesh }> {
   await cooperativeYield(4);
-  // 1. VAST AZURE OCEAN WATER PLANE (Covers expanded world X:[-1250, 650], Z:[-650, 1150])
+  // 1. VAST AZURE OCEAN WATER PLANE (Unified GPU/CPU Wave Shader when WaterSystem is active)
   // ==========================================
-  const oceanGeo = new THREE.PlaneGeometry(3600, 3200, 32, 32);
-  oceanGeo.rotateX(-Math.PI / 2);
-  const oceanMat = new THREE.MeshStandardMaterial({
-    color: 0x0096c7,
-    roughness: 0.1,
-    metalness: 0.45,
-    transparent: true,
-    opacity: 0.82,
-  });
-  const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-  oceanMesh.position.set(-100, -0.25, -125);
-  scene.add(oceanMesh);
+  let oceanMesh = waterSystem?.getOceanPrimaryMesh() ?? null;
+  if (!oceanMesh) {
+    const oceanGeo = new THREE.PlaneGeometry(3600, 3200, 32, 32);
+    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanMat = new THREE.MeshStandardMaterial({
+      color: 0x0096c7,
+      roughness: 0.1,
+      metalness: 0.45,
+      transparent: true,
+      opacity: 0.82,
+    });
+    oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+    oceanMesh.position.set(-100, -0.25, -125);
+    scene.add(oceanMesh);
+  }
 
   // ==========================================
   // 1b. EXTENDED CONTINUOUS COASTAL HARBOR (Sea Shoreline at Z = 20, X = 20)
@@ -838,7 +844,8 @@ export async function buildMainVillage(
   colliders: WorldCollider[],
   decorativeProps: THREE.Object3D[],
   pointLights: THREE.PointLight[],
-  _npcs: WorldNPC[]
+  _npcs: WorldNPC[],
+  waterSystem?: WaterSystem
 ): Promise<void> {
   const villageMainlandY = 2.00;
   await cooperativeYield(6);
@@ -892,16 +899,24 @@ export async function buildMainVillage(
   );
 
   // 2.2 Sanctuary Grand Fountain in Central Town Plaza (X: 20, Z: -60)
-  const waterGeo = new THREE.CylinderGeometry(3.6, 3.6, 0.4, 16);
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x00b4d8,
-    roughness: 0.1,
-    metalness: 0.3,
-    transparent: true,
-    opacity: 0.85,
-  });
+  const waterGeo = waterSystem
+    ? new THREE.CircleGeometry(3.6, 24)
+    : new THREE.CylinderGeometry(3.6, 3.6, 0.4, 16);
+  if (waterSystem) {
+    waterGeo.rotateX(-Math.PI / 2);
+  }
+  const waterMat: THREE.Material =
+    waterSystem?.getCalmWaterMaterial('fountain', true) ??
+    new THREE.MeshStandardMaterial({
+      color: 0x00b4d8,
+      roughness: 0.1,
+      metalness: 0.3,
+      transparent: true,
+      opacity: 0.85,
+    });
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(fountainX, villageMainlandY + 0.15, fountainZ);
+  waterMesh.position.set(fountainX, villageMainlandY + (waterSystem ? 0.34 : 0.15), fountainZ);
+  waterMesh.userData.isWaterMesh = true;
   scene.add(waterMesh);
 
   const fountainRim = new THREE.Mesh(
@@ -1481,7 +1496,8 @@ export async function buildAstraeaCastle(
   colliders: WorldCollider[],
   decorativeProps: THREE.Object3D[],
   _pointLights: THREE.PointLight[],
-  npcs: WorldNPC[]
+  npcs: WorldNPC[],
+  waterSystem?: WaterSystem
 ): Promise<void> {
   await cooperativeYield(4);
   const astLm = getLandmarkLayout('astraea');
@@ -1578,6 +1594,19 @@ export async function buildAstraeaCastle(
   const celestialFountain = createImperialFountainMesh();
   celestialFountain.position.set(cx, baseY, cz + 18);
   celestialFountain.scale.set(1.25, 1.25, 1.25);
+  if (waterSystem) {
+    const fountainCalmMat = waterSystem.getCalmWaterMaterial('fountain', false);
+    celestialFountain.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        const std = m.material as THREE.MeshStandardMaterial;
+        if (std?.transparent && std.color?.getHex?.() === 0x38bdf8) {
+          m.material = fountainCalmMat;
+          m.userData.isWaterMesh = true;
+        }
+      }
+    });
+  }
   scene.add(celestialFountain);
   decorativeProps.push(celestialFountain);
   colliders.push({ type: 'circle', x: cx, z: cz + 18, radius: 4.7, label: 'Air Mancur Alun-Alun Astraea' });
@@ -2369,7 +2398,8 @@ export async function buildDesertStructures(
   colliders: WorldCollider[],
   _decorativeProps: THREE.Object3D[],
   _pointLights: THREE.PointLight[],
-  npcs: WorldNPC[]
+  npcs: WorldNPC[],
+  waterSystem?: WaterSystem
 ): Promise<void> {
   await cooperativeYield(4);
 
@@ -2451,6 +2481,29 @@ export async function buildDesertStructures(
     const reflectingPool = createReflectingPoolMesh(34, 5.2);
     reflectingPool.position.set(px, kingdomY + 0.04, -496);
     reflectingPool.rotation.y = Math.PI / 2;
+    if (waterSystem) {
+      const poolCalmMat = waterSystem.getCalmWaterMaterial('fountain', false);
+      reflectingPool.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          const std = m.material as THREE.MeshStandardMaterial;
+          if (std?.transparent && std.color?.getHex?.() === 0x38bdf8) {
+            m.material = poolCalmMat;
+            m.userData.isWaterMesh = true;
+          }
+        }
+      });
+      waterSystem.registerCalmBox({
+        id: `sultan_reflecting_pool_${pIdx}`,
+        minX: px - 2.6,
+        maxX: px + 2.6,
+        minZ: -513.0,
+        maxZ: -479.0,
+        surfaceY: kingdomY + 0.42,
+        bedY: kingdomY + 0.15,
+        preset: 'fountain',
+      });
+    }
     scene.add(reflectingPool);
     colliders.push({
       type: 'box',
@@ -3404,23 +3457,25 @@ async function populateWorldEntities(
   const npcs: WorldNPC[] = [];
   const floatingCrystals: THREE.Mesh[] = [];
   const animatedProps: NonNullable<WorldObjects['animatedProps']> = [];
+  const waterSystem = new WaterSystem((x, z, forVisual) => getTerrainHeight(x, z, forVisual));
+  scene.add(waterSystem.group);
 
   // ==========================================
   // 1. VAST AZURE OCEAN WATER PLANE & COASTAL HARBOR & SANCTUARY VILLAGE (31% - 34%)
   // ==========================================
   onProgress?.(31, 'Membangun Desa Utama & Pelabuhan Sanctuary (31%)...');
   await hardYield();
-  const { oceanMesh } = await buildHarbor(scene, getTerrainHeight, colliders, decorativeProps);
+  const { oceanMesh } = await buildHarbor(scene, getTerrainHeight, colliders, decorativeProps, waterSystem);
   onProgress?.(34, 'Membangun Alun-Alun & Rumah Desa Sanctuary (34%)...');
   await hardYield();
-  await buildMainVillage(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs);
+  await buildMainVillage(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
 
   // ==========================================
   // 2. GRAND IMPERIAL KINGDOM OF ASTRAEA (38%)
   // ==========================================
   onProgress?.(38, 'Membangun Ibukota Kerajaan Emas Astraea (38%)...');
   await hardYield();
-  await buildAstraeaCastle(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs);
+  await buildAstraeaCastle(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
 
   // ==========================================
   // 3. FORTRESS VAL-KRAGOR & CASTLE RUINS (42%)
@@ -3434,7 +3489,7 @@ async function populateWorldEntities(
   // ==========================================
   onProgress?.(46, 'Membangun Piramida, Oase, & Istana Sultan Malik (46%)...');
   await hardYield();
-  await buildDesertStructures(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs);
+  await buildDesertStructures(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
 
   // ==========================================
   // 5. TITAN LAKE & CANYON (49%)
@@ -3470,15 +3525,10 @@ async function populateWorldEntities(
   // A. Kolam Air Tawar Jernih (Radius 5.5 unit)
   const springWaterGeo = new THREE.CircleGeometry(5.5, 32);
   springWaterGeo.rotateX(-Math.PI / 2);
-  const springWaterMat = new THREE.MeshStandardMaterial({
-    color: 0x0ea5e9,
-    roughness: 0.08,
-    metalness: 0.1,
-    transparent: true,
-    opacity: 0.85,
-  });
+  const springWaterMat = waterSystem.getCalmWaterMaterial('valley_pond', true);
   const springWater = new THREE.Mesh(springWaterGeo, springWaterMat);
   springWater.position.set(springCenter.x, -0.32, springCenter.z);
+  springWater.userData.isWaterMesh = true;
   springGroup.add(springWater);
 
   // B. Tepian Kolam Batu Kali Halus Berlumut
@@ -3784,9 +3834,19 @@ async function populateWorldEntities(
 
   const basinPoolGeo = new THREE.CircleGeometry(6.5, 24);
   basinPoolGeo.rotateX(-Math.PI / 2);
-  const basinPool = new THREE.Mesh(basinPoolGeo, waterfallMat);
+  const basinPool = new THREE.Mesh(basinPoolGeo, waterSystem.getCalmWaterMaterial('valley_pond', true));
   basinPool.position.set(470 + mvDX, waterfallBasinY + 0.1, 35 + mvDZ);
+  basinPool.userData.isWaterMesh = true;
   mossValleyGroup.add(basinPool);
+  waterSystem.registerCalmCircle({
+    id: 'moss_valley_basin',
+    x: 470 + mvDX,
+    z: 35 + mvDZ,
+    radius: 6.5,
+    surfaceY: waterfallBasinY + 0.1,
+    waterType: 'pond',
+    preset: 'valley_pond',
+  });
 
   scene.add(mossValleyGroup);
   await cooperativeYield(4);
@@ -4117,6 +4177,7 @@ async function populateWorldEntities(
     animatedProps,
     terrainMesh,
     oceanMesh,
+    waterSystem,
     chests,
     npc: {
       id: 'elder_vaelen',

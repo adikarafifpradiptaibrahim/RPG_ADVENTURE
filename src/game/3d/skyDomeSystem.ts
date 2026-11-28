@@ -311,6 +311,8 @@ export class DynamicSkySystem {
     // 3. Sun Visual (Golden Orb + Additive Radial Halo)
     this.sunCoreMat = new THREE.MeshBasicMaterial({
       color: 0xfff3b0,
+      transparent: true,
+      opacity: 1.0,
       fog: false,
       depthWrite: false,
     });
@@ -346,6 +348,8 @@ export class DynamicSkySystem {
     this.moonCoreMat = new THREE.MeshBasicMaterial({
       map: moonTex,
       color: 0xe2e8f0,
+      transparent: true,
+      opacity: 1.0,
       fog: false,
       depthWrite: false,
     });
@@ -480,9 +484,9 @@ export class DynamicSkySystem {
           : 0.0;
     u.uStormFactor.value = this.stormOverride;
 
-    // 3. Sun (East +X -> Zenith +Y -> West -X)
+    // 3. Sun (East +X -> Zenith +Y -> West -X) — strictly hidden when below horizon
     const sunElev = atmo.sunDir.y;
-    const sunVisible = sunElev > -0.14 && this.stormOverride < 0.88;
+    const sunVisible = sunElev > -0.02 && this.stormOverride < 0.88;
     this.sunGroup.visible = sunVisible;
     if (sunVisible) {
       this.sunGroup.position.copy(atmo.sunDir).multiplyScalar(0.86);
@@ -490,19 +494,21 @@ export class DynamicSkySystem {
       this.sunCoreMat.color.setHex(lowHorizon > 0.45 ? 0xffedd5 : 0xfff5c0);
       this.sunHaloMat.color.setHex(lowHorizon > 0.35 ? 0xf97316 : 0xfde047);
       const fadeOutStorm = 1.0 - this.stormOverride;
-      const horizonFade = THREE.MathUtils.smoothstep(sunElev, -0.12, 0.08);
+      const horizonFade = THREE.MathUtils.smoothstep(sunElev, -0.02, 0.06);
+      this.sunCoreMat.opacity = fadeOutStorm * horizonFade;
       this.sunHaloMat.opacity = (this.halosEnabled ? 0.85 : 0.0) * fadeOutStorm * horizonFade;
       this.sunHaloSprite.visible = this.halosEnabled && this.qualityTier !== 'low' && horizonFade > 0.05;
     }
 
-    // 4. Moon (180° opposite Sun -> rises East +X at dusk, zenith at midnight, sets West -X at dawn)
+    // 4. Moon (180° opposite Sun -> rises East +X at dusk, zenith at midnight, sets West -X at dawn) — strictly hidden below horizon
     const moonElev = atmo.moonDir.y;
-    const moonVisible = moonElev > -0.12 && this.stormOverride < 0.88;
+    const moonVisible = moonElev > -0.02 && this.stormOverride < 0.88;
     this.moonGroup.visible = moonVisible;
     if (moonVisible) {
       this.moonGroup.position.copy(atmo.moonDir).multiplyScalar(0.86);
       this.moonCoreMesh.lookAt(0, 0, 0);
-      const moonFade = THREE.MathUtils.smoothstep(moonElev, -0.10, 0.12) * (1.0 - this.stormOverride);
+      const moonFade = THREE.MathUtils.smoothstep(moonElev, -0.02, 0.06) * (1.0 - this.stormOverride);
+      this.moonCoreMat.opacity = moonFade;
       this.moonHaloMat.opacity = 0.72 * moonFade;
       this.moonHaloSprite.visible = this.halosEnabled && this.qualityTier !== 'low' && moonFade > 0.05;
     }

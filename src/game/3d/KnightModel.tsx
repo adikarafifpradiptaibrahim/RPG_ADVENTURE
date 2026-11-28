@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CharacterClass } from '../../types/game';
 import { PlayerMeshObjects } from './models';
+import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
 /**
  * ============================================================================
@@ -1266,4 +1267,35 @@ export function animateKnightCombatPose(
       break;
     }
   }
+}
+
+const KNIGHT_SWIM_PROFILE: SwimProfileConfig = {
+  leftArmAnchor: [0.46, 1.68, 0],
+  rightArmAnchor: [-0.46, 1.68, 0],
+  armZOutwardSign: 1,
+  bodyDefaultY: 1.48,
+  headDefaultY: 2.15,
+  swimHeightCompY: 0.85,
+};
+
+/**
+ * Procedural 3D Swimming & Water-Treading Animation for Knight.
+ */
+export function animateKnightSwim(
+  playerMesh: PlayerMeshObjects,
+  swimTime: number,
+  playerPosY: number,
+  playerRotationY: number,
+  isMoving: boolean,
+  isSprintSwim: boolean = false
+): void {
+  applyUnifiedSwimPose(
+    playerMesh,
+    swimTime,
+    playerPosY,
+    playerRotationY,
+    isMoving,
+    isSprintSwim,
+    KNIGHT_SWIM_PROFILE
+  );
 }

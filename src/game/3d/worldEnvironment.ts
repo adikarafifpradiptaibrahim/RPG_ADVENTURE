@@ -34,6 +34,7 @@ import { getDeviceProfile } from '../utils/deviceProfiler';
 import { getLandmarkLayout } from './worldLayoutConfig';
 import { SmoothLoadScheduler } from '../utils/asyncLoader';
 import type { WorldCachePayload } from '../storage/worldCacheManager';
+import type { WaterSystem } from './waterSystem';
 
 export { getTerrainVertexColor };
 
@@ -406,7 +407,8 @@ export async function buildWorldEnvironmentAsync(
   colliders: WorldCollider[],
   onProgress?: (percent: number, statusText: string) => void,
   cachedWorld?: WorldCachePayload | null,
-  collectCacheMatrices = false
+  collectCacheMatrices = false,
+  waterSystem?: WaterSystem
 ): Promise<WorldEnvironmentResult> {
   const scheduler = new SmoothLoadScheduler();
   const envGroup = new THREE.Group();
@@ -2122,8 +2124,9 @@ export async function buildWorldEnvironmentAsync(
   const canyonGroup = new THREE.Group();
   canyonGroup.name = 'ZoneI_RiverNetworkAndRavine';
 
-  // Procedural flowing water ripple texture for continuous UV scrolling
-  const riverWaterCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  // Procedural flowing water ripple texture fallback (skipped when WaterSystem GPU shader is active)
+  const riverWaterCanvas =
+    !waterSystem && typeof document !== 'undefined' ? document.createElement('canvas') : null;
   let riverWaterTexture: THREE.CanvasTexture | null = null;
   if (riverWaterCanvas) {
     riverWaterCanvas.width = 256;
@@ -2150,15 +2153,17 @@ export async function buildWorldEnvironmentAsync(
   }
 
   // Pita Air Sungai Tiga Jalur Tanpa Putus (Continuous Translucent River Ribbon Mesh)
-  const matRiverWater = new THREE.MeshStandardMaterial({
-    color: 0x0284c7, // Unified ocean & river blue
-    map: riverWaterTexture,
-    roughness: 0.08,
-    metalness: 0.15,
-    transparent: true,
-    opacity: 0.85,
-    side: THREE.DoubleSide,
-  });
+  const matRiverWater: THREE.Material =
+    waterSystem?.getRiverMaterial() ??
+    new THREE.MeshStandardMaterial({
+      color: 0x0284c7, // Unified ocean & river blue
+      map: riverWaterTexture,
+      roughness: 0.08,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
 
   function samplePolyline(points: [number, number][], step = 3.5): [number, number][] {
     const res: [number, number][] = [points[0]];
@@ -2233,7 +2238,8 @@ export async function buildWorldEnvironmentAsync(
     geo.computeVertexNormals();
 
     const mesh = new THREE.Mesh(geo, matRiverWater);
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = !waterSystem;
+    mesh.userData.isWaterMesh = true;
     return mesh;
   }
 
@@ -2248,11 +2254,14 @@ export async function buildWorldEnvironmentAsync(
   canyonGroup.add(buildRiverRibbon(RIVER_MAIN_DOWNSTREAM, 14.0, -0.25));
 
   // Hulu sungai alami di outlet Danau Titan + Telaga Lembah Hijau & Oase Bukir Pasir (NATURAL_POND_SITES)
+  const matSpringPool: THREE.Material =
+    waterSystem?.getCalmWaterMaterial('glacial_titan', true) ?? matRiverWater;
   const createSpringPool = (sx: number, sz: number, radius = 8.0) => {
     const poolGeo = new THREE.CircleGeometry(radius, 24);
     poolGeo.rotateX(-Math.PI / 2);
-    const poolMesh = new THREE.Mesh(poolGeo, matRiverWater);
+    const poolMesh = new THREE.Mesh(poolGeo, matSpringPool);
     poolMesh.position.set(sx, -0.22, sz);
+    poolMesh.userData.isWaterMesh = true;
     canyonGroup.add(poolMesh);
   };
   createSpringPool(60, -764, 9.5); // Muara aliran keluar Danau Titan Kuno
@@ -2260,20 +2269,28 @@ export async function buildWorldEnvironmentAsync(
   const pondReedGeo = new THREE.ConeGeometry(0.14, 1.35, 4);
   pondReedGeo.translate(0, 0.67, 0);
   const matPondReed = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.85, flatShading: true });
-  const matPondWater = new THREE.MeshStandardMaterial({
-    color: 0x14b8a6,
-    roughness: 0.14,
-    metalness: 0.22,
-    transparent: true,
-    opacity: 0.84,
-  });
+  const matDesertOasisWater: THREE.Material =
+    waterSystem?.getCalmWaterMaterial('desert_oasis', true) ??
+    new THREE.MeshStandardMaterial({
+      color: 0x14b8a6,
+      roughness: 0.14,
+      metalness: 0.22,
+      transparent: true,
+      opacity: 0.84,
+    });
+  const matValleyPondWater: THREE.Material =
+    waterSystem?.getCalmWaterMaterial('valley_pond', true) ?? matRiverWater;
 
   NATURAL_POND_SITES.forEach((site, sIdx) => {
     const waterR = site.id === 'oasis_solaria_main' ? 11.8 : site.radius * 0.92;
     const pondGeo = new THREE.CircleGeometry(waterR, 28);
     pondGeo.rotateX(-Math.PI / 2);
-    const pondMesh = new THREE.Mesh(pondGeo, site.biome === 'desert' ? matPondWater : matRiverWater);
+    const pondMesh = new THREE.Mesh(
+      pondGeo,
+      site.biome === 'desert' ? matDesertOasisWater : matValleyPondWater
+    );
     pondMesh.position.set(site.x, site.id === 'oasis_solaria_main' ? 0.78 : -0.22, site.z);
+    pondMesh.userData.isWaterMesh = true;
     canyonGroup.add(pondMesh);
 
     const rimCount = site.biome === 'desert' ? 6 : 8;
@@ -3703,13 +3720,15 @@ export async function buildWorldEnvironmentAsync(
   const titanLakeGroup = new THREE.Group();
   titanLakeGroup.name = 'ZoneM_TitanLakeValley';
 
-  const matLakeWater = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    roughness: 0.12,
-    metalness: 0.15,
-    transparent: true,
-    opacity: 0.88,
-  });
+  const matLakeWater: THREE.Material =
+    waterSystem?.getCalmWaterMaterial('glacial_titan', true) ??
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      roughness: 0.12,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.88,
+    });
   const matAlpineEvergreen = new THREE.MeshStandardMaterial({
     color: 0x14532d,
     roughness: 0.85,
@@ -3780,6 +3799,7 @@ export async function buildWorldEnvironmentAsync(
   lakeGeo.rotateX(-Math.PI / 2);
   const lakeMesh = new THREE.Mesh(lakeGeo, matLakeWater);
   lakeMesh.position.set(60, -0.35, -820);
+  lakeMesh.userData.isWaterMesh = true;
   titanLakeGroup.add(lakeMesh);
 
   // 2. Monolit Pilar Kuno Sang Titan Mengelilingi Danau
@@ -4414,10 +4434,11 @@ export async function buildWorldEnvironmentAsync(
 export function buildWorldEnvironment(
   scene: THREE.Scene,
   getTerrainHeight: (x: number, z: number) => number,
-  colliders: WorldCollider[]
+  colliders: WorldCollider[],
+  waterSystem?: WaterSystem
 ): WorldEnvironmentResult {
   let syncResult: WorldEnvironmentResult | null = null;
-  buildWorldEnvironmentAsync(scene, getTerrainHeight, colliders).then((res) => {
+  buildWorldEnvironmentAsync(scene, getTerrainHeight, colliders, undefined, null, false, waterSystem).then((res) => {
     syncResult = res;
   });
   const envGroup = new THREE.Group();

@@ -22,18 +22,23 @@ import {
   USE_LEGACY_KNIGHT,
   animateKnightWalk,
   animateKnightCombatPose,
+  animateKnightSwim,
   setKnightBladeGlow,
   resetKnightBladeGlow,
   USE_LEGACY_MAGE,
   animateMageWalk,
   animateMageSkillPose,
+  animateMageSwim,
   USE_LEGACY_HUNTER,
   updateHunterWeaponStance,
   animateHunterWalk,
   animateHunterBowAim,
   animateHunterSkyVolley,
+  animateHunterSwim,
 } from './models';
 export { USE_LEGACY_KNIGHT, USE_LEGACY_MAGE, USE_LEGACY_HUNTER };
+import { setPlayerSwimWeaponsHidden } from './swimAnimation';
+import type { WaterQualityTier, WaterType } from './waterSystem';
 import { buildWorld, buildWorldAsync, WorldObjects, WorldCheckpoint, getTerrainHeight as getProceduralTerrainHeight } from './world';
 import { InteriorPortalDef, InteriorRoomInfoPayload } from './interiorSystem';
 import { createTrainingDummyMesh } from './models';
@@ -350,6 +355,17 @@ export class GameEngine {
   private playerVel = new THREE.Vector3();
   private playerRotationY = 0;
   private isGrounded = true;
+  private isSwimming = false;
+  private isWadingWater = false;
+  private swimTime = 0;
+  private swimSurfaceHopCooldown = 0;
+  private waterRippleTimer = 0;
+  private swimStrokeSfxTimer = 0;
+  private wasWeaponDrawnBeforeSwim = false;
+  private activeWaterSurfaceY = WATER_LEVEL;
+  private activeWaterType: WaterType = 'none';
+  private activeWaterFlowX = 0;
+  private activeWaterFlowZ = 0;
   private isAttacking = false;
   private attackTimer = 0;
   private attackDuration = 0.3;
@@ -1594,7 +1610,8 @@ export class GameEngine {
     this.worldEnvironment = buildWorldEnvironment(
       this.scene,
       (x, z) => getExactMeshGroundHeight(x, z),
-      this.world.colliders
+      this.world.colliders,
+      this.world.waterSystem
     );
     if (this.world?.exteriorWorldGroup && this.worldEnvironment?.group) {
       this.world.exteriorWorldGroup.add(this.worldEnvironment.group);
@@ -1852,7 +1869,8 @@ export class GameEngine {
       this.world.colliders,
       onProgress,
       cachedWorld,
-      true
+      true,
+      this.world.waterSystem
     );
     if (this.world?.exteriorWorldGroup && this.worldEnvironment?.group) {
       this.world.exteriorWorldGroup.add(this.worldEnvironment.group);
@@ -2220,7 +2238,7 @@ export class GameEngine {
       this.scene.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
-          if (mesh.name === 'SkyGradientDome') return;
+          if (mesh.name === 'SkyGradientDome' || mesh.userData?.isWaterMesh) return;
           mesh.castShadow = shadowsEnabled;
           mesh.receiveShadow = shadowsEnabled;
           if (isMobile && !mesh.userData?.pooledVfx && !mesh.name?.includes('Aim') && !mesh.name?.includes('Eagle')) {
@@ -2261,11 +2279,12 @@ export class GameEngine {
       this.worldEnvironment?.setAmbientEffectsVisible?.(particlesOn);
     }
 
-    // 4. Sky Dome Quality & Optional PC Bloom/Glow Post-Processing
-    const skyQ =
+    // 4. Sky Dome Quality, Water Quality & Optional PC Bloom/Glow Post-Processing
+    const skyQ: WaterQualityTier =
       settings.skyQuality ||
       (settings.preset === 'ultra' ? 'ultra' : settings.preset === 'custom' ? 'medium' : settings.preset);
     this.skySystem?.setQuality(skyQ, settings.enableBloomGlow !== false);
+    this.world?.waterSystem?.setQualityTier(skyQ);
 
     if (!isMobile && settings.enableBloomGlow && (settings.preset === 'high' || settings.preset === 'ultra' || settings.preset === 'custom')) {
       if (!this.postProcessor && this.renderer && this.scene && this.camera && this.container) {
@@ -2402,6 +2421,9 @@ export class GameEngine {
       this.weaponDrawTransitionTimer = 0;
       this.syncHunterWeaponModel();
       this.callbacks.onWeaponDrawnChange?.(false);
+    }
+    if (this.isSwimming) {
+      setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
     }
   }
 
@@ -4030,6 +4052,9 @@ export class GameEngine {
       });
     }
     const y = Math.max(0.5, this.world.getTerrainHeight(x, z) + 0.5);
+    this.isSwimming = false;
+    this.isWadingWater = false;
+    setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
     this.playerPos.set(x, y, z);
     this.playerVel.set(0, 0, 0);
     this.isGrounded = true;
@@ -11168,7 +11193,7 @@ export class GameEngine {
   }
 
   public startAimGlacialBarrage() {
-    if (this.isControlsLocked) return;
+    if (this.isControlsLocked || this.isSwimming) return;
     if (this.charClass !== 'mage') return;
     if (this.isAimGlacialActive && this.activeGlacialVfx) return;
 
@@ -11857,7 +11882,7 @@ export class GameEngine {
   }
 
   public startAimAstralEagle() {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
     if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'bow') return;
 
     const cdCheck = this.skillCooldownsManager.canUse('rogue_bow_q', this.isZeroCd());
@@ -12073,7 +12098,7 @@ export class GameEngine {
   // HUNTER BOW ULTIMATE [F]: BADAI PANAH AGUNG (0 CD, 45 MP, Tap vs Hold AoE Radius 13)
   // ============================================================================
   public startAimArrowVolley() {
-    if (this.isControlsLocked) return;
+    if (this.isControlsLocked || this.isSwimming) return;
     if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'bow') return;
     if (this.isAimingArrowVolley) return;
     const cdCheck = this.skillCooldownsManager.canUse('rogue_bow_f', this.isZeroCd());
@@ -12943,7 +12968,7 @@ export class GameEngine {
 
   // --- Warrior & Hunter Combat Actions & Skills ---
   public startBasicAttack() {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
 
     // Pemburu (Hunter) Bow Tap-or-Hold Charge Handler (izinkan tembakan cepat tanpa deadlock oleh pose follow-through)
     if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
@@ -13184,7 +13209,7 @@ export class GameEngine {
   }
 
   public performShieldDash() {
-    if (this.isControlsLocked || this.isDashing || this.isCasting) return;
+    if (this.isControlsLocked || this.isDashing || this.isCasting || this.isSwimming) return;
     const cdCheck = this.skillCooldownsManager.canUse('warrior_dash', this.isZeroCd());
     if (!cdCheck.ok) {
       this.callbacks.onAddFloatingText(
@@ -13392,7 +13417,7 @@ export class GameEngine {
 
   // --- Role-Specific Combat Skills & Combos ---
   public performBasicAttack() {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
     if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
       if (!this.devSettings.zeroCooldown && this.bowShotCooldownTimer > 0) return;
       this.fireQuickBowArrow();
@@ -13481,7 +13506,7 @@ export class GameEngine {
   }
 
   public castSkill(skillSlot: 1 | 2 | 3 | 4) {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
     // Hanya Basic Attack, Skill Q (1), & Ultimate F (4) menghunus senjata; Dash (2) & Bom Asap (3) universal Dual Mode + Handless
     if (this.charClass === 'rogue' && (skillSlot === 1 || skillSlot === 4)) {
       this.unsheatheHunterWeapon();
@@ -14112,7 +14137,7 @@ export class GameEngine {
   }
 
   public performHunterShadowDecoyDash() {
-    if (this.isControlsLocked || this.isCasting || this.isDashing) return;
+    if (this.isControlsLocked || this.isCasting || this.isDashing || this.isSwimming) return;
 
     const cdCheck = this.skillCooldownsManager.canUse('rogue_dash', this.isZeroCd());
     if (!cdCheck.ok) {
@@ -14242,7 +14267,7 @@ export class GameEngine {
 
   // --- MAGE MOBILITY: ARCANE BLINK (Shift) ---
   public performMageBlink() {
-    if (this.isControlsLocked || this.isCasting || this.isDashing) return;
+    if (this.isControlsLocked || this.isCasting || this.isDashing || this.isSwimming) return;
 
     const cdCheck = this.skillCooldownsManager.canUse('mage_e', this.isZeroCd());
     if (!cdCheck.ok) {
@@ -14426,6 +14451,17 @@ export class GameEngine {
 
   public jump() {
     if (this.isControlsLocked || this.isCasting) return;
+    if (this.isSwimming) {
+      if (this.swimSurfaceHopCooldown <= 0) {
+        this.swimSurfaceHopCooldown = 0.9;
+        this.playerVel.y = 6.5;
+        this.isGrounded = false;
+        this.world?.waterSystem?.spawnSplashBurst(this.playerPos.x, this.activeWaterSurfaceY, this.playerPos.z, 9, 1.0, 1.0);
+        this.world?.waterSystem?.spawnRipple(this.playerPos.x, this.playerPos.z, this.activeWaterSurfaceY, this.activeWaterType, 3.6, 0.75);
+        soundManager.playWaterSplash(0.85);
+      }
+      return;
+    }
     if (this.isGrounded) {
       if (this.charClass === 'warrior') {
         this.playerVel.y = 8.2;
@@ -14444,7 +14480,7 @@ export class GameEngine {
   }
 
   public performDash() {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
     if (this.charClass === 'warrior') {
       this.performShieldDash();
     } else if (this.charClass === 'mage') {
@@ -15486,6 +15522,101 @@ export class GameEngine {
     const isMoving = inputMagnitude > 0.08;
     this.isMoving = isMoving;
 
+    this.swimSurfaceHopCooldown = Math.max(0, this.swimSurfaceHopCooldown - delta);
+    const elapsedTimeNow = this.clock.getElapsedTime();
+    const activeRoomPre = this.world?.interiorManager?.activeRoom ?? null;
+    const walkableGroundPre = activeRoomPre
+      ? this.getActiveGroundHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z)
+      : getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+
+    const wInfo = this.world?.waterSystem?.getWaterInfoAt(
+      this.playerPos.x,
+      this.playerPos.z,
+      elapsedTimeNow,
+      { isInInterior: Boolean(activeRoomPre), walkableSurfaceY: walkableGroundPre }
+    );
+
+    if (!wInfo || !wInfo.inWater || activeRoomPre) {
+      if (this.isSwimming) {
+        this.isSwimming = false;
+        setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
+        if (this.charClass === 'rogue' && this.wasWeaponDrawnBeforeSwim) {
+          this.isWeaponDrawn = true;
+          this.syncHunterWeaponModel();
+          this.callbacks.onWeaponDrawnChange?.(true);
+        }
+        if (this.playerMesh?.group) {
+          this.playerMesh.group.rotation.x = 0;
+          this.playerMesh.group.rotation.z = 0;
+        }
+        if (this.playerMesh?.head) {
+          this.playerMesh.head.rotation.x = 0;
+        }
+      }
+      this.isWadingWater = false;
+      this.activeWaterType = 'none';
+      this.activeWaterFlowX = 0;
+      this.activeWaterFlowZ = 0;
+    } else {
+      this.activeWaterSurfaceY = wInfo.surfaceY;
+      this.activeWaterType = wInfo.waterType;
+      this.activeWaterFlowX = wInfo.flowDirX;
+      this.activeWaterFlowZ = wInfo.flowDirZ;
+
+      const jumpingOut = this.playerVel.y > 0.25 && this.playerPos.y > wInfo.surfaceY - 0.55;
+      if (!this.isSwimming) {
+        if (wInfo.depth > 0.85 && this.playerPos.y <= wInfo.surfaceY + 0.15 && !jumpingOut) {
+          const entryVelY = this.playerVel.y;
+          this.isSwimming = true;
+          this.isWadingWater = false;
+          this.isGrounded = false;
+          this.isAttacking = false;
+          this.isChargingAttack = false;
+          this.isDashing = false;
+          this.wasWeaponDrawnBeforeSwim = this.isWeaponDrawn;
+          if (this.charClass === 'rogue' && this.isWeaponDrawn) {
+            this.isWeaponDrawn = false;
+            this.syncHunterWeaponModel();
+            this.callbacks.onWeaponDrawnChange?.(false);
+          }
+          setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
+          this.playerVel.y = Math.max(-2.5, entryVelY * 0.25);
+
+          if (entryVelY < -3.0) {
+            this.world?.waterSystem?.spawnSplashBurst(this.playerPos.x, wInfo.surfaceY, this.playerPos.z, 14, 1.35, 1.3);
+            this.world?.waterSystem?.spawnRipple(this.playerPos.x, this.playerPos.z, wInfo.surfaceY, wInfo.waterType, 4.8, 0.9);
+            soundManager.playWaterSplash(1.25);
+          } else {
+            this.world?.waterSystem?.spawnSplashBurst(this.playerPos.x, wInfo.surfaceY, this.playerPos.z, 7, 0.9, 1.0);
+            this.world?.waterSystem?.spawnRipple(this.playerPos.x, this.playerPos.z, wInfo.surfaceY, wInfo.waterType, 3.6, 0.75);
+            soundManager.playWaterSplash(0.75);
+          }
+        } else {
+          this.isWadingWater = wInfo.depth > 0.05 && wInfo.depth <= 0.85 && this.playerPos.y <= wInfo.surfaceY + 0.25;
+        }
+      } else {
+        if (wInfo.depth < 0.72) {
+          this.isSwimming = false;
+          this.isWadingWater = wInfo.depth > 0.05;
+          setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
+          if (this.charClass === 'rogue' && this.wasWeaponDrawnBeforeSwim) {
+            this.isWeaponDrawn = true;
+            this.syncHunterWeaponModel();
+            this.callbacks.onWeaponDrawnChange?.(true);
+          }
+          if (this.playerMesh?.group) {
+            this.playerMesh.group.rotation.x = 0;
+            this.playerMesh.group.rotation.z = 0;
+          }
+          if (this.playerMesh?.head) {
+            this.playerMesh.head.rotation.x = 0;
+          }
+        } else {
+          this.isWadingWater = false;
+        }
+      }
+    }
+
     let baseSpeed = 7.0;
     if (this.charClass === 'warrior') baseSpeed = 6.8;
     else if (this.charClass === 'mage') baseSpeed = 7.3;
@@ -15496,13 +15627,29 @@ export class GameEngine {
       baseSpeed += 3.2;
     }
 
-    // Sprint detection for Warrior, Rogue (Ninja/Assassin), and Mage (Floating Sprint)
+    // Sprint detection (land sprint vs deep-swim sprint)
     const isShiftPressed = this.isKeyPressed('shift', 'shiftleft', 'shiftright');
     const joyDist = Math.hypot(this.joystickVector.x, this.joystickVector.y);
     const isJoySprint = joyDist > 0.80;
     const hasStamina = this.playerStamina > 0;
 
-    if (
+    if (this.isSwimming) {
+      if (isMoving && (isShiftPressed || isJoySprint) && hasStamina) {
+        this.isSprinting = true;
+        this.sprintDrainAccum += delta * 14;
+        if (this.sprintDrainAccum >= 1.0) {
+          const drain = Math.floor(this.sprintDrainAccum);
+          this.sprintDrainAccum -= drain;
+          this.callbacks.onUpdateStats((s) => ({
+            ...s,
+            stamina: Math.max(0, s.stamina - drain),
+          }));
+        }
+      } else {
+        this.isSprinting = false;
+        this.sprintDrainAccum = 0;
+      }
+    } else if (
       !this.isAimGlacialActive &&
       !this.isAimingBow &&
       !this.isChargingAstralEagle &&
@@ -15534,8 +15681,8 @@ export class GameEngine {
       this.sprintDrainAccum = 0;
     }
 
-    // Sinkronkan stance senjata Pemburu (Siaga vs Handless tanpa override Sprint)
-    if (this.charClass === 'rogue') {
+    // Sinkronkan stance senjata Pemburu (Siaga vs Handless tanpa override Sprint/Swim)
+    if (this.charClass === 'rogue' && !this.isSwimming) {
       this.syncHunterWeaponModel();
     }
 
@@ -15552,7 +15699,12 @@ export class GameEngine {
     const isWadingInLava = inLavaMoatZone && this.playerPos.y <= 0.65;
 
     let targetSpeed = baseSpeed;
-    if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
+    if (this.isSwimming) {
+      targetSpeed = this.isSprinting ? 9.0 : 5.8;
+      if (this.bossManager?.playerDebuffs?.isSlowed) {
+        targetSpeed *= 0.6;
+      }
+    } else if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
       targetSpeed = baseSpeed * 0.55; // 55% normal movement speed while aiming Glacial Barrage
     } else if (this.isAimingBow || this.isChargingAstralEagle || this.astralEagleAimState.isCharging) {
       targetSpeed = baseSpeed * 0.65; // Strafe walk 65% speed while aiming / charging Hunter Bow
@@ -15567,6 +15719,8 @@ export class GameEngine {
       }
       if (isWadingInLava) {
         targetSpeed *= 0.70; // Hambatan gerak lahar kental -30% (tetap bisa lompat/dash keluar)
+      } else if (this.isWadingWater) {
+        targetSpeed *= 0.88; // Shallow wading resistance (Zone 1)
       }
       if (this.isDashing) {
         targetSpeed = this.charClass === 'rogue' ? 24.0 : this.charClass === 'warrior' ? 19.0 : 16.0;
@@ -15634,15 +15788,76 @@ export class GameEngine {
         }
       }
 
-      // Spawn movement footsteps
-      if (this.isGrounded) {
+      // Spawn movement footsteps OR water wading / swim VFX & SFX
+      if (this.isSwimming) {
+        this.waterRippleTimer -= delta;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = this.isSprinting ? 0.17 : 0.27;
+          this.world?.waterSystem?.spawnRipple(
+            this.playerPos.x,
+            this.playerPos.z,
+            this.activeWaterSurfaceY,
+            this.activeWaterType,
+            this.isSprinting ? 3.5 : 2.8,
+            0.72
+          );
+          this.world?.waterSystem?.spawnSplashBurst(
+            this.playerPos.x,
+            this.activeWaterSurfaceY,
+            this.playerPos.z,
+            this.isSprinting ? 5 : 3,
+            this.isSprinting ? 0.9 : 0.65,
+            0.78
+          );
+        }
+        this.swimStrokeSfxTimer -= delta;
+        if (this.swimStrokeSfxTimer <= 0) {
+          this.swimStrokeSfxTimer = this.isSprinting ? 0.34 : 0.48;
+          soundManager.playSwimStroke(this.isSprinting);
+        }
+      } else if (this.isGrounded) {
         this.footstepTimer -= delta;
         if (this.footstepTimer <= 0) {
-          this.footstepTimer = this.charClass === 'rogue' ? 0.22 : 0.32;
-          this.spawnFootstepVfx(this.charClass === 'mage' ? 'arcane' : this.charClass === 'rogue' ? 'shadow' : 'dust');
+          this.footstepTimer = this.isWadingWater ? 0.28 : (this.charClass === 'rogue' ? 0.22 : 0.32);
+          if (this.isWadingWater) {
+            this.world?.waterSystem?.spawnRipple(
+              this.playerPos.x,
+              this.playerPos.z,
+              this.activeWaterSurfaceY,
+              this.activeWaterType,
+              2.2,
+              0.60
+            );
+            this.world?.waterSystem?.spawnSplashBurst(
+              this.playerPos.x,
+              this.activeWaterSurfaceY,
+              this.playerPos.z,
+              4,
+              0.72,
+              0.70
+            );
+            soundManager.playWaterStep();
+          } else {
+            this.spawnFootstepVfx(this.charClass === 'mage' ? 'arcane' : this.charClass === 'rogue' ? 'shadow' : 'dust');
+          }
         }
       }
     } else {
+      // Idle water-treading ripples when stationary in deep water
+      if (this.isSwimming) {
+        this.waterRippleTimer -= delta;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = 0.55;
+          this.world?.waterSystem?.spawnRipple(
+            this.playerPos.x,
+            this.playerPos.z,
+            this.activeWaterSurfaceY,
+            this.activeWaterType,
+            2.3,
+            0.85
+          );
+        }
+      }
       // Rapid stop: clamp velocity to 0 immediately when no movement input is active (kecuali Gale Vault)
       if (!this.isGaleVaulting) {
         this.playerVel.x *= 0.4;
@@ -15684,6 +15899,10 @@ export class GameEngine {
 
     let nextX = oldX + this.playerVel.x * delta;
     let nextZ = oldZ + this.playerVel.z * delta;
+    if (this.isSwimming && this.activeWaterType === 'river') {
+      nextX += this.activeWaterFlowX * 2.2 * delta;
+      nextZ += this.activeWaterFlowZ * 2.2 * delta;
+    }
 
     // 4a. Resolve building and obstacle colliders (no passing through buildings)
     const resolved = this.resolveCollisions(nextX, nextZ);
@@ -15837,15 +16056,23 @@ export class GameEngine {
         });
       }
     } else {
-      // Solid walkable surface collision (terrain + bridges + docks + altars + stairs) and Ocean/Lava surface
+      // Solid walkable surface collision (terrain + bridges + docks + altars + stairs) and Buoyancy Swimming
       const rawGroundY = getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
       const groundY = inLavaMoatZone && rawGroundY < -0.15 ? -0.15 : rawGroundY;
-      if (this.playerPos.z > 22 && this.playerPos.x >= -65 && this.playerPos.x <= 105 && groundY < -0.2) {
-        const waterSurfaceY = -0.25;
-        if (this.playerPos.y <= waterSurfaceY) {
-          this.playerPos.y = waterSurfaceY;
+      if (this.isSwimming) {
+        const targetFloatY = this.activeWaterSurfaceY - 1.15;
+        const hoppingOut = this.playerVel.y > 0.25 && this.playerPos.y > targetFloatY + 0.12;
+        if (!hoppingOut) {
+          this.playerPos.y = THREE.MathUtils.lerp(
+            this.playerPos.y,
+            Math.max(groundY + 0.04, targetFloatY),
+            Math.min(1, delta * 9.0)
+          );
           this.playerVel.y = 0;
-          this.isGrounded = true;
+          this.isGrounded = false;
+        } else if (this.playerPos.y <= groundY) {
+          this.playerPos.y = groundY;
+          this.playerVel.y = 0;
         }
       } else {
         if (this.playerPos.y <= groundY) {
@@ -15867,7 +16094,9 @@ export class GameEngine {
       if (this.playerPos.y < minFloorY) {
         this.playerPos.y = minFloorY;
         this.playerVel.y = 0;
-        this.isGrounded = true;
+        if (!this.isSwimming) {
+          this.isGrounded = true;
+        }
       }
     }
 
@@ -15918,6 +16147,16 @@ export class GameEngine {
       this.triggerCataclysmicLandingImpact();
     }
 
+    if (this.isSwimming && this.playerMesh) {
+      this.swimTime += delta;
+      if (this.charClass === 'warrior') {
+        animateKnightSwim(this.playerMesh, this.swimTime, this.playerPos.y, this.playerRotationY, isMoving, this.isSprinting);
+      } else if (this.charClass === 'mage') {
+        animateMageSwim(this.playerMesh, this.swimTime, this.playerPos.y, this.playerRotationY, isMoving, this.isSprinting);
+      } else {
+        animateHunterSwim(this.playerMesh, this.swimTime, this.playerPos.y, this.playerRotationY, isMoving, this.isSprinting);
+      }
+    } else {
     // Update mesh position and rotation (KUNCI MUTLAK: X=0, Z=0 kecuali Astral Glide Mage dan Gale Vault Pemburu)
     this.playerMesh.group.position.copy(this.playerPos);
     if (this.charClass !== 'mage') {
@@ -16417,6 +16656,7 @@ export class GameEngine {
         }
       }
     }
+    } // end land vs swim pose branch
 
     // Warrior Dynamic Charge Attack Stance & Resource Loop
     if (this.charClass === 'warrior' && this.isChargingAttack) {
@@ -16661,7 +16901,42 @@ export class GameEngine {
     }
 
     // Resource regeneration
-    if (this.charClass === 'warrior') {
+    if (this.isSwimming) {
+      // Idle water treading recovers stamina +8/s; Aura regenerates naturally for Warrior
+      const swimStamGainRate = !isMoving ? 8 : 0;
+      if (swimStamGainRate > 0) {
+        this.staminaRegenAccum += delta * swimStamGainRate;
+      } else {
+        this.staminaRegenAccum = 0;
+      }
+      let swimStamGain = 0;
+      if (this.staminaRegenAccum >= 1.0) {
+        swimStamGain = Math.floor(this.staminaRegenAccum);
+        this.staminaRegenAccum -= swimStamGain;
+      }
+
+      let auraGain = 0;
+      if (this.charClass === 'warrior') {
+        this.auraRegenAccum += delta * 5;
+        if (this.auraRegenAccum >= 1.0) {
+          auraGain = Math.floor(this.auraRegenAccum);
+          this.auraRegenAccum -= auraGain;
+        }
+      }
+
+      if (swimStamGain > 0 || auraGain > 0) {
+        this.callbacks.onUpdateStats((stats) => {
+          let updated = stats;
+          if (swimStamGain > 0 && stats.stamina < stats.maxStamina) {
+            updated = { ...updated, stamina: Math.min(stats.maxStamina, stats.stamina + swimStamGain) };
+          }
+          if (auraGain > 0 && stats.mp < stats.maxMp) {
+            updated = { ...updated, mp: Math.min(stats.maxMp, stats.mp + auraGain) };
+          }
+          return updated;
+        });
+      }
+    } else if (this.charClass === 'warrior') {
       // HP has NO natural passive regeneration for Warrior (only items/potions/fountain)
 
       // Aura passive regen (+5 pts/s up to maxMp)
@@ -18071,6 +18346,26 @@ export class GameEngine {
         this.camera.position,
         this.camera.far,
         this.dayNightSystem.getSkyAtmosphere()
+      );
+    }
+    if (this.world?.waterSystem && this.menuMode === 'gameplay') {
+      const atmo = this.dayNightSystem.getSkyAtmosphere();
+      const fogColor = this.scene.fog ? this.scene.fog.color : atmo.horizonColor;
+      const fogNear = this.scene.fog instanceof THREE.Fog ? this.scene.fog.near : this.camera.far * 0.35;
+      const fogFar = this.scene.fog instanceof THREE.Fog ? this.scene.fog.far : this.camera.far * 0.92;
+      this.world.waterSystem.update(
+        delta,
+        this.clock.getElapsedTime(),
+        this.camera.position,
+        atmo.sunDir,
+        atmo.moonDir,
+        atmo.horizonColor,
+        atmo.zenithColor,
+        fogColor,
+        fogNear,
+        fogFar,
+        atmo.isNight,
+        !isOutdoors
       );
     }
 
