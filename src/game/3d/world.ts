@@ -5,7 +5,6 @@ import {
   createAncientPillarMesh,
   createCrystalMonolithMesh,
   createTreasureChestMesh,
-  createNPCMesh,
   createVillageHouseMesh,
   createPierDockMesh,
   createBoatMesh,
@@ -17,7 +16,6 @@ import {
   createArmorStallMesh,
   createStreetLampMesh,
   createVillageArchMesh,
-  createCustomNPCMesh,
   createSuspensionBridgeMesh,
   createFortressGatehouseMesh,
   createFortressWatchtowerMesh,
@@ -119,6 +117,8 @@ import {
   registerWalkableSurface,
   getSolidGroundHeight,
 } from './walkableSurfaceSystem';
+import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
+import { EXTERIOR_NPC_ROSTER, NpcBehaviorType, NpcWorkActivity } from '../data/npcs';
 
 export interface WorldCollider {
   type: 'box' | 'circle';
@@ -140,6 +140,19 @@ export interface WorldNPC {
   nameId: string;
   role: string;
   roleType: 'elder' | 'guard' | 'alchemist' | 'blacksmith' | 'bard' | 'fisherman' | 'villager' | 'commander' | 'seer' | 'frostsmith' | 'emperor' | 'marshal';
+  archetype?: NpcArchetype;
+  theme?: NpcRegionTheme;
+  behavior?: NpcBehaviorType;
+  interactable?: boolean;
+  workActivity?: NpcWorkActivity;
+  workTarget?: [number, number];
+  patrolWaypoints?: [number, number][];
+  nightHangout?: [number, number];
+  nightPatrolBoost?: boolean;
+  shopType?: 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
+  questIds?: string[];
+  homePosition?: [number, number];
+  homeRotationY?: number;
   group: THREE.Group;
   position: [number, number, number];
   dialogueId: string;
@@ -696,6 +709,128 @@ export async function buildHarbor(
   return { oceanMesh };
 }
 
+function createCookingFirepotProp(): THREE.Group {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshLambertMaterial({ color: 0x57534e, flatShading: true });
+  const woodMat = new THREE.MeshLambertMaterial({ color: 0x451a03, flatShading: true });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.75, roughness: 0.35 });
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6b00 });
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), stoneMat);
+    st.position.set(Math.cos(a) * 0.52, 0.12, Math.sin(a) * 0.52);
+    g.add(st);
+  }
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.45, 5), emberMat);
+  flame.position.y = 0.28;
+  const pot = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), ironMat);
+  pot.scale.set(1.05, 0.78, 1.05);
+  pot.position.y = 0.75;
+  for (let t = 0; t < 3; t++) {
+    const a = (t / 3) * Math.PI * 2;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.25, 4), woodMat);
+    leg.position.set(Math.cos(a) * 0.34, 0.62, Math.sin(a) * 0.34);
+    leg.rotation.z = Math.cos(a) * 0.25;
+    leg.rotation.x = -Math.sin(a) * 0.25;
+    g.add(leg);
+  }
+  g.add(flame, pot);
+  return g;
+}
+
+function mapArchetypeToRoleType(
+  id: string,
+  archetype: NpcArchetype,
+  theme: NpcRegionTheme
+): WorldNPC['roleType'] {
+  if (id === 'elder_vaelen') return 'elder';
+  if (id === 'npc_elora') return 'seer';
+  if (id === 'bard_lyra') return 'bard';
+  if (id === 'fisherman_joko') return 'fisherman';
+  if (id.includes('alchemist') || id.includes('potions')) return 'alchemist';
+  if (archetype === 'guard') return 'guard';
+  if (archetype === 'blacksmith') return theme === 'valkragor' ? 'frostsmith' : 'blacksmith';
+  if (archetype === 'royalty') return 'emperor';
+  if (archetype === 'commander') return 'commander';
+  return 'villager';
+}
+
+function spawnExteriorNpcRoster(
+  scene: THREE.Object3D,
+  npcs: WorldNPC[],
+  colliders: WorldCollider[]
+): void {
+  const existingIds = new Set(npcs.map((n) => n.id));
+  for (const def of EXTERIOR_NPC_ROSTER) {
+    if (existingIds.has(def.id)) continue;
+
+    const rotY = def.rotationY ?? 0;
+    const startX = def.position[0];
+    const startZ = def.position[1];
+    // Sample exact walkable ground height (including docks, bridges, & city courtyards)
+    const startY = getSolidGroundHeight(startX, startZ);
+
+    const initialIndicator = !def.interactable
+      ? 'none'
+      : def.questIds && def.questIds.length > 0
+        ? 'quest_avail'
+        : def.shopType
+          ? 'trader'
+          : 'dialogue';
+
+    const mesh = createNpcModel({
+      archetype: def.archetype,
+      theme: def.theme,
+      variantSeed: def.variantSeed ?? Math.abs(Math.round(startX + startZ)),
+      hatStyle: def.hatStyle ?? 'auto',
+      workProp: def.workProp ?? 'none',
+      indicator: initialIndicator,
+      isElder: def.isElder,
+    });
+    mesh.position.set(startX, startY, startZ);
+    mesh.rotation.y = rotY;
+    scene.add(mesh);
+
+    let resolvedWorkTarget = def.workTarget;
+    if (def.hasCampfirePot) {
+      const potX = startX + Math.sin(rotY) * 1.15;
+      const potZ = startZ + Math.cos(rotY) * 1.15;
+      const potY = getSolidGroundHeight(potX, potZ);
+      const firepot = createCookingFirepotProp();
+      firepot.position.set(potX, potY, potZ);
+      scene.add(firepot);
+      colliders.push({ type: 'circle', x: potX, z: potZ, radius: 0.65, label: 'Kuali Masak Api' });
+      resolvedWorkTarget = [potX, potZ];
+    }
+
+    npcs.push({
+      id: def.id,
+      name: def.name,
+      nameId: def.nameId,
+      role: def.role,
+      roleType: mapArchetypeToRoleType(def.id, def.archetype, def.theme),
+      archetype: def.archetype,
+      theme: def.theme,
+      behavior: def.behavior,
+      interactable: def.interactable,
+      workActivity: def.workActivity,
+      workTarget: resolvedWorkTarget,
+      patrolWaypoints: def.patrolWaypoints,
+      nightHangout: def.nightHangout,
+      nightPatrolBoost: def.nightPatrolBoost,
+      shopType: def.shopType,
+      questIds: def.questIds,
+      homePosition: [startX, startZ],
+      homeRotationY: rotY,
+      group: mesh,
+      position: [startX, startY, startZ],
+      dialogueId: def.dialogueId || 'elder_intro',
+      icon: def.icon,
+    });
+  }
+}
+
 
 export async function buildMainVillage(
   scene: THREE.Object3D,
@@ -703,8 +838,8 @@ export async function buildMainVillage(
   colliders: WorldCollider[],
   decorativeProps: THREE.Object3D[],
   pointLights: THREE.PointLight[],
-  npcs: WorldNPC[]
-): Promise<{ elderGroup: THREE.Group; elderPos: [number, number, number] }> {
+  _npcs: WorldNPC[]
+): Promise<void> {
   const villageMainlandY = 2.00;
   await cooperativeYield(6);
 
@@ -1013,158 +1148,7 @@ export async function buildMainVillage(
     colliders.push({ type: 'circle', x: bx, z: bz, radius: 0.45, label: 'Tong Kayu' });
   });
 
-  // ==========================================
-  // SANCTUARY NPCS (Organized, Dry, & Accessible Positions)
-  // ==========================================
-  // NPC 1: Tetua Vaelen (Porch of Elder Lodge)
-  const elderGroup = createNPCMesh();
-  const elderX = 22;
-  const elderZ = -84.2;
-  const elderPos: [number, number, number] = [elderX, getTerrainHeight(elderX, elderZ), elderZ];
-  elderGroup.position.set(...elderPos);
-  elderGroup.rotation.y = 0; // Facing South towards fountain plaza
-  scene.add(elderGroup);
-  npcs.push({
-    id: 'elder_vaelen',
-    name: 'Elder Vaelen',
-    nameId: 'Tetua Vaelen',
-    role: 'Sanctuary Guardian',
-    roleType: 'elder',
-    group: elderGroup,
-    position: elderPos,
-    dialogueId: 'elder_quest_titan',
-  });
-
-  // NPC 2: Kapten Ronald (Beside NW Entrance Gate Pillar)
-  const guardGroup = createCustomNPCMesh('guard');
-  const guardX = nwArchX + 4.4 * nwCos;
-  const guardZ = nwArchZ - 4.4 * nwSin;
-  const guardPos: [number, number, number] = [guardX, getTerrainHeight(guardX, guardZ), guardZ];
-  guardGroup.position.set(...guardPos);
-  guardGroup.rotation.y = nwRotY;
-  scene.add(guardGroup);
-  npcs.push({
-    id: 'guard_ronald',
-    name: 'Captain Ronald',
-    nameId: 'Kapten Ronald',
-    role: 'Gate Commander',
-    roleType: 'guard',
-    group: guardGroup,
-    position: guardPos,
-    dialogueId: 'guard_intro',
-  });
   await cooperativeYield(6);
-
-  // NPC 3: Anya (Alkemis & Herbalis) - At her potion counter
-  const anyaGroup = createCustomNPCMesh('alchemist');
-  const anyaNPCPos: [number, number, number] = [anyaPos.x - 2.2, getTerrainHeight(anyaPos.x - 2.2, anyaPos.z), anyaPos.z];
-  anyaGroup.position.set(...anyaNPCPos);
-  anyaGroup.rotation.y = -Math.PI / 2;
-  scene.add(anyaGroup);
-  npcs.push({
-    id: 'alchemist_anya',
-    name: 'Anya the Herbalist',
-    nameId: 'Anya Alkemis',
-    role: 'Master Apothecary',
-    roleType: 'alchemist',
-    group: anyaGroup,
-    position: anyaNPCPos,
-    dialogueId: 'alchemist_intro',
-  });
-
-  // NPC 4: Master Torvald (Pandai Besi Kuat) - At his forge
-  const torvaldGroup = createCustomNPCMesh('blacksmith');
-  const torvaldPos: [number, number, number] = [forgePos.x + 3.0, getTerrainHeight(forgePos.x + 3.0, forgePos.z), forgePos.z];
-  torvaldGroup.position.set(...torvaldPos);
-  torvaldGroup.rotation.y = Math.PI / 2;
-  scene.add(torvaldGroup);
-  npcs.push({
-    id: 'blacksmith_torvald',
-    name: 'Master Torvald',
-    nameId: 'Master Torvald',
-    role: 'Master Blacksmith',
-    roleType: 'blacksmith',
-    group: torvaldGroup,
-    position: torvaldPos,
-    dialogueId: 'blacksmith_torvald',
-  });
-  await cooperativeYield(6);
-
-  // NPC 5: Lyra the Wandering Bard - Outside tavern terrace
-  const bardGroup = createCustomNPCMesh('bard');
-  const bardX = 35;
-  const bardZ = -73.5;
-  const bardPos: [number, number, number] = [bardX, getTerrainHeight(bardX, bardZ), bardZ];
-  bardGroup.position.set(...bardPos);
-  bardGroup.rotation.y = -Math.PI / 4;
-  scene.add(bardGroup);
-  npcs.push({
-    id: 'bard_lyra',
-    name: 'Lyra the Bard',
-    nameId: 'Lyra Sang Bard',
-    role: 'Wandering Minstrel',
-    roleType: 'bard',
-    group: bardGroup,
-    position: bardPos,
-    dialogueId: 'bard_lyra',
-  });
-
-  // NPC 6: Nelayan Pak Joko (Coastal Fisherman on extended harbor pier)
-  const jokoGroup = createCustomNPCMesh('fisherman');
-  const jokoPos: [number, number, number] = [20.0, 1.85, 49.0]; // At seaward harbor pier head looking out to open sea
-  jokoGroup.position.set(...jokoPos);
-  jokoGroup.rotation.y = Math.PI; // Facing South towards open ocean
-  scene.add(jokoGroup);
-  npcs.push({
-    id: 'fisherman_joko',
-    name: 'Old Fisherman Joko',
-    nameId: 'Pak Joko Nelayan',
-    role: 'Ocean Angler',
-    roleType: 'fisherman',
-    group: jokoGroup,
-    position: jokoPos,
-    dialogueId: 'fisherman_joko',
-  });
-  await cooperativeYield(6);
-
-  // NPC 7: Kael (Warga Desa Muda) - By coastal alleyway
-  const kaelGroup = createCustomNPCMesh('villager');
-  const kaelX = 27;
-  const kaelZ = -38;
-  const kaelPos: [number, number, number] = [kaelX, getTerrainHeight(kaelX, kaelZ), kaelZ];
-  kaelGroup.position.set(...kaelPos);
-  kaelGroup.rotation.y = -Math.PI / 4;
-  scene.add(kaelGroup);
-  npcs.push({
-    id: 'villager_kael',
-    name: 'Kael the Scout',
-    nameId: 'Kael Pedagang Gelap',
-    role: 'Shadow Relics Trader',
-    roleType: 'villager',
-    group: kaelGroup,
-    position: kaelPos,
-    dialogueId: 'villager_kael',
-  });
-
-  // NPC 8: Maya (Toko Zirah & Perlengkapan Tempur) - At her armor counter
-  const mayaGroup = createCustomNPCMesh('villager');
-  const mayaPos: [number, number, number] = [m2Pos.x - 2.2, getTerrainHeight(m2Pos.x - 2.2, m2Pos.z), m2Pos.z];
-  mayaGroup.position.set(...mayaPos);
-  mayaGroup.rotation.y = -Math.PI / 2;
-  scene.add(mayaGroup);
-  npcs.push({
-    id: 'villager_maya',
-    name: 'Maya the Outfitter',
-    nameId: 'Maya Toko Zirah',
-    role: 'Armor & Equipment Shop',
-    roleType: 'villager',
-    group: mayaGroup,
-    position: mayaPos,
-    dialogueId: 'villager_maya',
-  });
-  await cooperativeYield(6);
-
-  return { elderGroup, elderPos };
 }
 
 
@@ -1819,40 +1803,6 @@ export async function buildAstraeaCastle(
     lamp.position.set(lx, baseY, lz);
     scene.add(lamp);
   });
-
-  // 10. Outdoor Astraea Sentinels
-  const g1Group = createCustomNPCMesh('guard');
-  const g1Pos: [number, number, number] = [cx - 7, getTerrainHeight(cx - 7, cz + 79), cz + 79];
-  g1Group.position.set(...g1Pos);
-  scene.add(g1Group);
-  npcs.push({
-    id: 'npc_astraea_guard',
-    name: 'Penjaga Gerbang Astraea',
-    nameId: 'Kapten Penjaga Gerbang Astraea',
-    role: 'Royal Gate Sentinel',
-    roleType: 'guard',
-    group: g1Group,
-    position: g1Pos,
-    dialogueId: 'guard_astraea',
-    icon: '🛡️',
-  });
-
-  const g2Group = createCustomNPCMesh('guard');
-  const g2Pos: [number, number, number] = [cx + 12, getTerrainHeight(cx + 12, cz + 26), cz + 26];
-  g2Group.position.set(...g2Pos);
-  g2Group.rotation.y = -Math.PI / 4;
-  scene.add(g2Group);
-  npcs.push({
-    id: 'npc_astraea_herald',
-    name: 'Herald Kerajaan',
-    nameId: 'Herald Alun-Alun Astraea',
-    role: 'Imperial Herald',
-    roleType: 'guard',
-    group: g2Group,
-    position: g2Pos,
-    dialogueId: 'guard_astraea',
-    icon: '🎺',
-  });
 }
 
 export async function buildValKragorFort(
@@ -2142,47 +2092,7 @@ export async function buildValKragorFort(
     scene.add(lamp);
   });
 
-  // 8. Outdoor Val-Kragor NPCs (Commander Brann & Goran Forge reside inside interiors)
-  const eloraGroup = createCustomNPCMesh('alchemist');
-  const eloraPos: [number, number, number] = [604, getTerrainHeight(604, 128), 128];
-  eloraGroup.position.set(...eloraPos);
-  eloraGroup.rotation.y = -Math.PI / 2;
-  scene.add(eloraGroup);
-  npcs.push({
-    id: 'npc_elora',
-    name: 'Peramal Elora',
-    nameId: 'Kapten Elora',
-    role: 'Quartermaster & Tactical Seer',
-    roleType: 'seer',
-    group: eloraGroup,
-    position: eloraPos,
-    dialogueId: 'seer_elora',
-    icon: '🔮',
-  });
-
-  const fortGuards: Array<{ id: string; pos: [number, number]; rot: number; label: string }> = [
-    { id: 'npc_valkragor_guard1', pos: [574.5, 81], rot: Math.PI, label: 'Penjaga Gerbang Val-Kragor' },
-    { id: 'npc_valkragor_guard2', pos: [585.5, 81], rot: Math.PI, label: 'Penjaga Gerbang Val-Kragor' },
-    { id: 'npc_valkragor_guard3', pos: [575.5, 152], rot: Math.PI, label: 'Pengawal Aula Komandan' },
-  ];
-  fortGuards.forEach((fg) => {
-    const posY = getTerrainHeight(fg.pos[0], fg.pos[1]);
-    const gGroup = createCustomNPCMesh('guard');
-    gGroup.position.set(fg.pos[0], posY, fg.pos[1]);
-    gGroup.rotation.y = fg.rot;
-    scene.add(gGroup);
-    npcs.push({
-      id: fg.id,
-      name: fg.label,
-      nameId: fg.label,
-      role: 'Fortress Garrison',
-      roleType: 'guard',
-      group: gGroup,
-      position: [fg.pos[0], posY, fg.pos[1]],
-      dialogueId: 'guard_valkragor',
-      icon: '⚔️',
-    });
-  });
+  // Lighting props completed above; Fortress & Town NPCs populated uniformly via spawnExteriorNpcRoster()
 
   // ==========================================
   // 2.9 SISTEM JEMBATAN PERPOTONGAN SUNGAI (BRIDGE_CONFIGS SINGLE SOURCE OF TRUTH)
@@ -2737,61 +2647,7 @@ export async function buildDesertStructures(
   scene.add(camelRest);
   colliders.push({ type: 'circle', x: -548, z: -340, radius: 2.4, label: 'Pos Oase Kafilah Selatan' });
 
-  // Outdoor Solaria NPCs (Sultan Malik & Zahra reside inside interiors)
-  const tariqGroup = createCustomNPCMesh('alchemist');
-  const tariqPos: [number, number, number] = [-506, kingdomY, -464];
-  tariqGroup.position.set(...tariqPos);
-  scene.add(tariqGroup);
-  npcs.push({
-    id: 'npc_tariq',
-    name: 'Saudagar Tariq',
-    nameId: 'Saudagar Tariq',
-    role: 'Caravan Silk Trader',
-    roleType: 'alchemist',
-    group: tariqGroup,
-    position: tariqPos,
-    dialogueId: 'merchant_tariq',
-    icon: '🏺',
-  });
-
-  const aminaGroup = createCustomNPCMesh('villager');
-  const aminaPos: [number, number, number] = [-544, oasisY, -337];
-  aminaGroup.position.set(...aminaPos);
-  scene.add(aminaGroup);
-  npcs.push({
-    id: 'npc_amina',
-    name: 'Penjaga Oase Amina',
-    nameId: 'Penjaga Oase Amina',
-    role: 'Oasis Caretaker',
-    roleType: 'villager',
-    group: aminaGroup,
-    position: aminaPos,
-    dialogueId: 'oasis_amina',
-    icon: '🌴',
-  });
-
-  const sGuards: Array<{ id: string; pos: [number, number]; rot: number; label: string }> = [
-    { id: 'npc_solaria_guard1', pos: [-545.5, -438], rot: 0, label: 'Pengawal Gerbang Solaria' },
-    { id: 'npc_solaria_guard2', pos: [-534.5, -438], rot: 0, label: 'Pengawal Gerbang Solaria' },
-    { id: 'npc_solaria_guard3', pos: [-547.5, -523], rot: 0, label: 'Pengawal Istana Sultan' },
-  ];
-  sGuards.forEach((sg) => {
-    const gGroup = createCustomNPCMesh('guard');
-    gGroup.position.set(sg.pos[0], kingdomY, sg.pos[1]);
-    gGroup.rotation.y = sg.rot;
-    scene.add(gGroup);
-    npcs.push({
-      id: sg.id,
-      name: sg.label,
-      nameId: sg.label,
-      role: 'Royal Solaria Guard',
-      roleType: 'guard',
-      group: gGroup,
-      position: [sg.pos[0], kingdomY, sg.pos[1]],
-      dialogueId: 'guard_solaria',
-      icon: '🗡️',
-    });
-  });
+  // Desert Solaria exterior NPCs populated uniformly via spawnExteriorNpcRoster()
 
   // Scatter desert cacti in sandy dunes (0% inside Sultan City, Reflecting Pools, Desert Village, & Caravan Post)
   const cactiList: { x: number; y: number; z: number; scale: number; rotationY: number }[] = [];
@@ -2980,23 +2836,6 @@ export async function buildTitanLakeAndCanyon(
     scene.add(spire);
     colliders.push({ type: 'circle', x: sx, z: sz, radius: 1.4, label: 'Pilar Petir Lingkar Menara' });
   }
-
-  // Outdoor Gate Sentinel for Mage Tower (Eldrin, Maya, & Pyro reside inside the 4-floor Interior!)
-  const mtGuardGroup = createCustomNPCMesh('guard');
-  const mtGuardPos: [number, number, number] = [mtX - 6.0, mageTowerBaseY, mtZ + 21.5];
-  mtGuardGroup.position.set(...mtGuardPos);
-  scene.add(mtGuardGroup);
-  npcs.push({
-    id: 'npc_mage_tower_sentinel',
-    name: 'Penjaga Menara Sihir',
-    nameId: 'Penjaga Gerbang Menara Sihir',
-    role: 'Arcane Tower Sentinel',
-    roleType: 'guard',
-    group: mtGuardGroup,
-    position: mtGuardPos,
-    dialogueId: 'guard_astraea',
-    icon: '🔮',
-  });
 
   await cooperativeYield(4);
 }
@@ -3574,7 +3413,7 @@ async function populateWorldEntities(
   const { oceanMesh } = await buildHarbor(scene, getTerrainHeight, colliders, decorativeProps);
   onProgress?.(34, 'Membangun Alun-Alun & Rumah Desa Sanctuary (34%)...');
   await hardYield();
-  const { elderGroup, elderPos } = await buildMainVillage(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs);
+  await buildMainVillage(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs);
 
   // ==========================================
   // 2. GRAND IMPERIAL KINGDOM OF ASTRAEA (38%)
@@ -4265,6 +4104,12 @@ async function populateWorldEntities(
 
   const interiorManager = new InteriorManager(trueScene, scene, entranceConfigs);
 
+  // Spawn unified 45+ Exterior NPCs across all 5 towns/hubs AFTER all walkable plazas & piers are registered
+  spawnExteriorNpcRoster(scene, npcs, colliders);
+  const elderNpc = npcs.find((n) => n.id === 'elder_vaelen');
+  const fallbackElderGroup = elderNpc ? elderNpc.group : new THREE.Group();
+  const fallbackElderPos: [number, number, number] = elderNpc ? elderNpc.position : [22, 2.0, -84.2];
+
   return {
     scene: trueScene,
     exteriorWorldGroup: scene,
@@ -4275,8 +4120,8 @@ async function populateWorldEntities(
     chests,
     npc: {
       id: 'elder_vaelen',
-      group: elderGroup,
-      position: elderPos,
+      group: fallbackElderGroup,
+      position: fallbackElderPos,
     },
     npcs,
     colliders,

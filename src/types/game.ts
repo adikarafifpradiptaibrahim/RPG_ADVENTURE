@@ -51,14 +51,22 @@ export interface Item {
   enhancementLevel?: number;
 }
 
+export type QuestCategory = 'main_story' | 'world_quest' | 'side_quest';
+
 export interface Quest {
   id: string;
+  category?: QuestCategory;
   title: string;
   titleId: string;
   description: string;
   descriptionId: string;
-  targetType: 'kill' | 'collect' | 'talk' | 'boss';
+  targetType: 'kill' | 'collect' | 'talk' | 'boss' | 'visit';
   targetEnemy?: string;
+  targetLocationId?: string;
+  targetNpcId?: string;
+  giverNpcId?: string;
+  turnInNpcId?: string;
+  prerequisites?: string[];
   targetCount: number;
   currentCount: number;
   rewardExp: number;
@@ -99,6 +107,15 @@ export interface FloatingText {
   createdAt: number;
 }
 
+export interface DialogueOption {
+  label: string;
+  labelId: string;
+  nextId?: string;
+  action?: 'acceptQuest' | 'completeQuest' | 'openShop' | 'close' | 'heal';
+  questId?: string;
+  shopType?: 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
+}
+
 export interface DialogueNode {
   id: string;
   speaker: string;
@@ -106,14 +123,7 @@ export interface DialogueNode {
   text: string;
   textId: string;
   avatarIcon: string;
-  options: {
-    label: string;
-    labelId: string;
-    nextId?: string;
-    action?: 'acceptQuest' | 'openShop' | 'close' | 'heal';
-    questId?: string;
-    shopType?: 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
-  }[];
+  options: DialogueOption[];
 }
 
 export interface RegionInfo {

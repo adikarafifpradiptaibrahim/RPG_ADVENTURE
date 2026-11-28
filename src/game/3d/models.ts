@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CharacterClass } from '../../types/game';
+import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
 import {
   createHeroicKnightMesh,
   USE_LEGACY_KNIGHT,
@@ -895,72 +896,15 @@ export function getCachedNPCBasic(color: number): THREE.MeshBasicMaterial {
   return mat;
 }
 
-// NPC Elder Vaelen with Shared Cache
+// NPC Elder Vaelen backed by unified procedural npcModels builder
 export function createNPCMesh(): THREE.Group {
-  const group = new THREE.Group();
-
-  // Robe
-  const robeMat = getCachedNPCLambert(0x311b92, true);
-  const skinMat = getCachedNPCLambert(0xffd180, true);
-  const beardMat = getCachedNPCLambert(0xeeeeee, true);
-
-  const robeGeo = getCachedNPCCylinder(0.35, 0.6, 1.5, 8);
-  const robe = new THREE.Mesh(robeGeo, robeMat);
-  robe.position.y = 0.75;
-  robe.castShadow = true;
-  group.add(robe);
-
-  // Head
-  const headGeo = getCachedNPCSphere(0.25, 8, 8);
-  const head = new THREE.Mesh(headGeo, skinMat);
-  head.position.y = 1.65;
-  group.add(head);
-
-  // Beard
-  const beardGeo = getCachedNPCCone(0.2, 0.6, 6);
-  const beard = new THREE.Mesh(beardGeo, beardMat);
-  beard.position.set(0, 1.4, 0.15);
-  beard.rotation.x = -0.2;
-  group.add(beard);
-
-  // Wizard Hat
-  const brimGeo = getCachedNPCCylinder(0.65, 0.65, 0.05, 8);
-  const brim = new THREE.Mesh(brimGeo, robeMat);
-  brim.position.y = 1.85;
-  group.add(brim);
-
-  const hatConeGeo = getCachedNPCCone(0.4, 0.9, 8);
-  const hatCone = new THREE.Mesh(hatConeGeo, robeMat);
-  hatCone.position.set(0, 2.3, -0.1);
-  hatCone.rotation.x = -0.2;
-  group.add(hatCone);
-
-  // Glowing Crystal Staff
-  const staffShaftGeo = getCachedNPCCylinder(0.04, 0.04, 2.1, 6);
-  const staffShaft = new THREE.Mesh(staffShaftGeo, getCachedNPCLambert(0x4e342e));
-  staffShaft.position.set(0.5, 1.05, 0.2);
-
-  const crystalGeo = getCachedNPCOctahedron(0.22, 0);
-  const crystalMat = getCachedNPCStandard(0x00e5ff, 0.1, 0.0, 0x00e5ff, 0.9);
-  const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-  crystal.position.set(0.5, 2.15, 0.2);
-  group.add(staffShaft, crystal);
-
-  // Floating quest exclamation icon
-  const iconGroup = new THREE.Group();
-  iconGroup.name = 'questIcon';
-  const iconGeo = getCachedNPCBox(0.12, 0.5, 0.12);
-  const dotGeo = getCachedNPCBox(0.12, 0.12, 0.12);
-  const iconMat = getCachedNPCBasic(0xffeb3b);
-  const iconBar = new THREE.Mesh(iconGeo, iconMat);
-  iconBar.position.y = 0.2;
-  const iconDot = new THREE.Mesh(dotGeo, iconMat);
-  iconDot.position.y = -0.2;
-  iconGroup.add(iconBar, iconDot);
-  iconGroup.position.y = 2.9;
-  group.add(iconGroup);
-
-  return group;
+  return createNpcModel({
+    archetype: 'scholar_mage',
+    theme: 'eldoria',
+    isElder: true,
+    hatStyle: 'wizard',
+    indicator: 'quest_avail',
+  });
 }
 
 
@@ -3510,320 +3454,56 @@ export function createVillageArchMesh(title: string = 'GERBANG ELDORIA'): THREE.
   return arch;
 }
 
-// Custom NPC Models with distinctive roles using Shared Geometry & Material Cache
-export function createCustomNPCMesh(role: 'elder' | 'guard' | 'alchemist' | 'blacksmith' | 'bard' | 'fisherman' | 'villager' | 'commander' | 'seer' | 'frostsmith' | 'emperor' | 'marshal'): THREE.Group {
-  const group = new THREE.Group();
-  const skinMat = getCachedNPCLambert(0xffd180, true);
-
-  if (role === 'guard') {
-    // Kapten Ronald - Village Guard Captain in steel plate & halberd
-    const armorMat = getCachedNPCStandard(0x90a4ae, 0.3, 0.8);
-    const redMat = getCachedNPCLambert(0xd32f2f, true);
-
-    // Armor Torso
-    const body = new THREE.Mesh(getCachedNPCBox(0.75, 0.9, 0.5), armorMat);
-    body.position.y = 1.35;
-    body.castShadow = true;
-    group.add(body);
-
-    // Helmet with red crest
-    const head = new THREE.Mesh(getCachedNPCBox(0.5, 0.5, 0.5), armorMat);
-    head.position.y = 2.05;
-    const crest = new THREE.Mesh(getCachedNPCBox(0.12, 0.3, 0.6), redMat);
-    crest.position.y = 2.45;
-    group.add(head, crest);
-
-    // Pauldrons
-    const p1 = new THREE.Mesh(getCachedNPCBox(0.3, 0.25, 0.35), armorMat);
-    p1.position.set(0.5, 1.8, 0);
-    const p2 = new THREE.Mesh(getCachedNPCBox(0.3, 0.25, 0.35), armorMat);
-    p2.position.set(-0.5, 1.8, 0);
-    group.add(p1, p2);
-
-    // Legs
-    const l1 = new THREE.Mesh(getCachedNPCBox(0.28, 0.85, 0.28), armorMat);
-    l1.position.set(0.2, 0.45, 0);
-    const l2 = new THREE.Mesh(getCachedNPCBox(0.28, 0.85, 0.28), armorMat);
-    l2.position.set(-0.2, 0.45, 0);
-    group.add(l1, l2);
-
-    // Royal Spear / Halberd
-    const spearShaft = new THREE.Mesh(getCachedNPCCylinder(0.04, 0.04, 2.6, 6), getCachedNPCLambert(0x4e342e));
-    spearShaft.position.set(0.55, 1.3, 0.2);
-    const spearHead = new THREE.Mesh(getCachedNPCCone(0.14, 0.5, 4), armorMat);
-    spearHead.position.set(0.55, 2.7, 0.2);
-    group.add(spearShaft, spearHead);
-  } else if (role === 'alchemist') {
-    // Anya - Herbalist & Alchemist
-    const robeMat = getCachedNPCLambert(0x1b5e20);
-    const apronMat = getCachedNPCLambert(0xf5f5f5);
-
-    const body = new THREE.Mesh(getCachedNPCBox(0.65, 0.85, 0.4), robeMat);
-    body.position.y = 1.3;
-    const apron = new THREE.Mesh(getCachedNPCBox(0.5, 0.65, 0.05), apronMat);
-    apron.position.set(0, 1.25, 0.22);
-    group.add(body, apron);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.45, 0.45, 0.45), skinMat);
-    head.position.y = 1.95;
-    const hair = new THREE.Mesh(getCachedNPCBox(0.5, 0.35, 0.5), getCachedNPCLambert(0xd97706));
-    hair.position.y = 2.15;
-    group.add(head, hair);
-
-    // Belt with potion vials
-    const v1 = new THREE.Mesh(getCachedNPCCylinder(0.05, 0.05, 0.2, 6), getCachedNPCBasic(0x10b981));
-    v1.position.set(0.35, 0.95, 0.15);
-    const v2 = new THREE.Mesh(getCachedNPCCylinder(0.05, 0.05, 0.2, 6), getCachedNPCBasic(0x38bdf8));
-    v2.position.set(-0.35, 0.95, 0.15);
-    group.add(v1, v2);
-  } else if (role === 'blacksmith') {
-    // Master Torvald - Heavy Blacksmith
-    const skinTanned = getCachedNPCLambert(0xd7a15c);
-    const leatherMat = getCachedNPCLambert(0x4e342e);
-
-    const body = new THREE.Mesh(getCachedNPCBox(0.85, 0.9, 0.55), leatherMat);
-    body.position.y = 1.35;
-    group.add(body);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.5, 0.5, 0.5), skinTanned);
-    head.position.y = 2.05;
-    const beard = new THREE.Mesh(getCachedNPCBox(0.42, 0.35, 0.2), getCachedNPCLambert(0x374151));
-    beard.position.set(0, 1.85, 0.22);
-    group.add(head, beard);
-
-    // Heavy Smithing Hammer in hand
-    const hammerShaft = new THREE.Mesh(getCachedNPCCylinder(0.04, 0.04, 0.9, 6), getCachedNPCLambert(0x5d4037));
-    hammerShaft.position.set(0.55, 0.9, 0.2);
-    const hammerHead = new THREE.Mesh(getCachedNPCBox(0.25, 0.25, 0.4), getCachedNPCStandard(0x37474f, 0.5, 0.8));
-    hammerHead.position.set(0.55, 1.3, 0.2);
-    group.add(hammerShaft, hammerHead);
-  } else if (role === 'bard') {
-    // Lyra the Wandering Bard
-    const bardMat = getCachedNPCLambert(0x7c3aed);
-    const body = new THREE.Mesh(getCachedNPCBox(0.65, 0.85, 0.4), bardMat);
-    body.position.y = 1.3;
-    group.add(body);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.45, 0.45, 0.45), skinMat);
-    head.position.y = 1.95;
-    const featherHat = new THREE.Mesh(getCachedNPCCone(0.35, 0.4, 5), bardMat);
-    featherHat.position.set(0, 2.3, 0);
-    const feather = new THREE.Mesh(getCachedNPCBox(0.05, 0.45, 0.05), getCachedNPCBasic(0xf59e0b));
-    feather.position.set(0.2, 2.45, 0);
-    feather.rotation.z = -0.4;
-    group.add(head, featherHat, feather);
-
-    // Lute on back
-    const luteBody = new THREE.Mesh(getCachedNPCSphere(0.25, 8, 8), getCachedNPCLambert(0xb45309));
-    luteBody.scale.set(0.8, 1.1, 0.4);
-    luteBody.position.set(0, 1.4, -0.3);
-    const luteNeck = new THREE.Mesh(getCachedNPCCylinder(0.03, 0.03, 0.6, 6), getCachedNPCLambert(0x78350f));
-    luteNeck.position.set(0, 1.8, -0.3);
-    group.add(luteBody, luteNeck);
-  } else if (role === 'fisherman') {
-    // Pak Joko - Coastal Fisherman
-    const vestMat = getCachedNPCLambert(0x0284c7);
-    const body = new THREE.Mesh(getCachedNPCBox(0.65, 0.85, 0.42), vestMat);
-    body.position.y = 1.3;
-    group.add(body);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.45, 0.45, 0.45), skinMat);
-    head.position.y = 1.95;
-    // Straw sun hat
-    const hatBrim = new THREE.Mesh(getCachedNPCCylinder(0.65, 0.65, 0.06, 8), getCachedNPCLambert(0xfef08a));
-    hatBrim.position.y = 2.18;
-    const hatTop = new THREE.Mesh(getCachedNPCCone(0.35, 0.3, 8), getCachedNPCLambert(0xfde047));
-    hatTop.position.y = 2.35;
-    group.add(head, hatBrim, hatTop);
-
-    // Bamboo Fishing Rod
-    const rod = new THREE.Mesh(getCachedNPCCylinder(0.025, 0.04, 2.8, 6), getCachedNPCLambert(0xa16207));
-    rod.position.set(0.45, 1.5, 0.3);
-    rod.rotation.x = -0.35;
-    group.add(rod);
-  } else if (role === 'commander') {
-    // Komandan Brann - Highland Fortress Commander
-    const heavySteel = getCachedNPCStandard(0x1f2937, 0.25, 0.9);
-    const goldTrim = getCachedNPCStandard(0xd97706, 0.3, 0.8);
-    const peltMat = getCachedNPCLambert(0xd6d3d1);
-
-    // Heavy Plated Body
-    const body = new THREE.Mesh(getCachedNPCBox(0.82, 0.95, 0.52), heavySteel);
-    body.position.y = 1.35;
-    body.castShadow = true;
-    group.add(body);
-
-    // Wolf pelt mantle / fur collar
-    const mantle = new THREE.Mesh(getCachedNPCBox(1.05, 0.35, 0.65), peltMat);
-    mantle.position.y = 1.85;
-    group.add(mantle);
-
-    // Horned War Helm
-    const head = new THREE.Mesh(getCachedNPCBox(0.52, 0.52, 0.52), heavySteel);
-    head.position.y = 2.15;
-    const hornL = new THREE.Mesh(getCachedNPCCone(0.08, 0.35, 4), goldTrim);
-    hornL.position.set(0.35, 2.45, 0);
-    hornL.rotation.z = -0.6;
-    const hornR = new THREE.Mesh(getCachedNPCCone(0.08, 0.35, 4), goldTrim);
-    hornR.position.set(-0.35, 2.45, 0);
-    hornR.rotation.z = 0.6;
-    group.add(head, hornL, hornR);
-
-    // Giant Bastard Greatsword strapped on back
-    const swordShaft = new THREE.Mesh(getCachedNPCBox(0.18, 2.2, 0.05), heavySteel);
-    swordShaft.position.set(0, 1.6, -0.32);
-    swordShaft.rotation.z = 0.25;
-    const swordHilt = new THREE.Mesh(getCachedNPCBox(0.65, 0.1, 0.1), goldTrim);
-    swordHilt.position.set(-0.15, 2.5, -0.32);
-    group.add(swordShaft, swordHilt);
-  } else if (role === 'seer') {
-    // Elora - Astrologer & Mystic Seer
-    const seerRobe = getCachedNPCLambert(0x312e81);
-    const goldMat = getCachedNPCStandard(0xf59e0b, 0.5, 0.8);
-    const orbGlow = getCachedNPCStandard(0x38bdf8, 0.5, 0.0, 0x0284c7, 0.9);
-
-    const body = new THREE.Mesh(getCachedNPCCylinder(0.35, 0.55, 1.5, 8), seerRobe);
-    body.position.y = 1.0;
-    group.add(body);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.42, 0.42, 0.42), skinMat);
-    head.position.y = 1.95;
-    // Golden Astrolabe Circlet
-    const circlet = new THREE.Mesh(getCachedNPCTorus(0.28, 0.035, 6, 16), goldMat);
-    circlet.position.set(0, 2.05, 0);
-    circlet.rotation.x = Math.PI / 2;
-    group.add(head, circlet);
-
-    // Floating Astrolabe Orb
-    const orb = new THREE.Mesh(getCachedNPCSphere(0.2, 12, 12), orbGlow);
-    orb.position.set(0.45, 1.7, 0.35);
-    const orbRing = new THREE.Mesh(getCachedNPCTorus(0.28, 0.02, 6, 16), goldMat);
-    orbRing.position.copy(orb.position);
-    group.add(orb, orbRing);
-
-    const orbLight = new THREE.PointLight(0x38bdf8, 1.2, 8);
-    orbLight.position.copy(orb.position);
-    group.add(orbLight);
-  } else if (role === 'frostsmith') {
-    // Goran - Highland Frost-Smith
-    const smithApron = getCachedNPCLambert(0x374151);
-    const frostSteel = getCachedNPCStandard(0x93c5fd, 0.5, 0.85, 0x3b82f6, 0.4);
-
-    const body = new THREE.Mesh(getCachedNPCBox(0.85, 0.9, 0.52), smithApron);
-    body.position.y = 1.35;
-    group.add(body);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.48, 0.48, 0.48), skinMat);
-    head.position.y = 2.05;
-    const beard = new THREE.Mesh(getCachedNPCBox(0.44, 0.4, 0.25), getCachedNPCLambert(0x94a3b8));
-    beard.position.set(0, 1.85, 0.25);
-    group.add(head, beard);
-
-    // Frost Hammer
-    const handle = new THREE.Mesh(getCachedNPCCylinder(0.04, 0.04, 1.1, 6), getCachedNPCLambert(0x475569));
-    handle.position.set(0.55, 1.1, 0.2);
-    const sledge = new THREE.Mesh(getCachedNPCBox(0.3, 0.3, 0.55), frostSteel);
-    sledge.position.set(0.55, 1.55, 0.2);
-    group.add(handle, sledge);
-  } else if (role === 'emperor') {
-    // Kaisar Aurelius Astraea - Grand Emperor in White & Golden Regalia
-    const royalWhiteMat = getCachedNPCStandard(0xf8fafc, 0.3, 0.0);
-    const goldArmorMat = getCachedNPCStandard(0xf59e0b, 0.2, 0.85);
-    const capeMat = getCachedNPCLambert(0x991b1b);
-
-    // Imperial Robe Torso
-    const body = new THREE.Mesh(getCachedNPCBox(0.75, 1.0, 0.5), royalWhiteMat);
-    body.position.y = 1.35;
-    const breastplate = new THREE.Mesh(getCachedNPCBox(0.7, 0.6, 0.12), goldArmorMat);
-    breastplate.position.set(0, 1.45, 0.22);
-    group.add(body, breastplate);
-
-    // Flowing Royal Crimson Velvet Cape
-    const cape = new THREE.Mesh(getCachedNPCBox(0.85, 1.3, 0.08), capeMat);
-    cape.position.set(0, 1.25, -0.28);
-    cape.rotation.x = 0.08;
-    group.add(cape);
-
-    // Head
-    const head = new THREE.Mesh(getCachedNPCBox(0.48, 0.48, 0.48), skinMat);
-    head.position.y = 2.05;
-    // Golden Imperial Crown with Gem
-    const crownBase = new THREE.Mesh(getCachedNPCCylinder(0.3, 0.28, 0.18, 8), goldArmorMat);
-    crownBase.position.y = 2.38;
-    const crownSpikes = new THREE.Mesh(getCachedNPCCone(0.35, 0.25, 6), goldArmorMat);
-    crownSpikes.position.y = 2.52;
-    crownSpikes.rotation.x = Math.PI;
-    const ruby = new THREE.Mesh(getCachedNPCOctahedron(0.08, 0), getCachedNPCBasic(0xef4444));
-    ruby.position.set(0, 2.45, 0.3);
-    group.add(head, crownBase, crownSpikes, ruby);
-
-    // Imperial Golden Sceptre of Astraea
-    const sceptreShaft = new THREE.Mesh(getCachedNPCCylinder(0.03, 0.03, 1.8, 8), goldArmorMat);
-    sceptreShaft.position.set(0.55, 1.3, 0.25);
-    const sceptreOrb = new THREE.Mesh(getCachedNPCSphere(0.14, 8, 8), getCachedNPCBasic(0x38bdf8));
-    sceptreOrb.position.set(0.55, 2.2, 0.25);
-    group.add(sceptreShaft, sceptreOrb);
-  } else if (role === 'marshal') {
-    // Panglima Vane - Grand Marshal of the Imperial Legion
-    const goldArmorMat = getCachedNPCStandard(0xd97706, 0.25, 0.85);
-    const royalBlueMat = getCachedNPCStandard(0x1e3a8a, 0.4, 0.0);
-
-    const body = new THREE.Mesh(getCachedNPCBox(0.8, 1.0, 0.52), goldArmorMat);
-    body.position.y = 1.35;
-    const surcoat = new THREE.Mesh(getCachedNPCBox(0.65, 0.8, 0.1), royalBlueMat);
-    surcoat.position.set(0, 1.3, 0.24);
-    group.add(body, surcoat);
-
-    // Heavy Pauldrons
-    const p1 = new THREE.Mesh(getCachedNPCBox(0.35, 0.3, 0.4), goldArmorMat);
-    p1.position.set(0.55, 1.85, 0);
-    const p2 = new THREE.Mesh(getCachedNPCBox(0.35, 0.3, 0.4), goldArmorMat);
-    p2.position.set(-0.55, 1.85, 0);
-    group.add(p1, p2);
-
-    // Winged Knight Helmet
-    const head = new THREE.Mesh(getCachedNPCBox(0.5, 0.52, 0.5), goldArmorMat);
-    head.position.y = 2.05;
-    const wingL = new THREE.Mesh(getCachedNPCBox(0.06, 0.35, 0.25), royalBlueMat);
-    wingL.position.set(0.3, 2.3, 0);
-    wingL.rotation.z = 0.3;
-    const wingR = new THREE.Mesh(getCachedNPCBox(0.06, 0.35, 0.25), royalBlueMat);
-    wingR.position.set(-0.3, 2.3, 0);
-    wingR.rotation.z = -0.3;
-    group.add(head, wingL, wingR);
-
-    // Massive Imperial Greatsword in hand
-    const swordBlade = new THREE.Mesh(getCachedNPCBox(0.12, 1.8, 0.04), goldArmorMat);
-    swordBlade.position.set(0.6, 1.2, 0.2);
-    swordBlade.rotation.z = -0.1;
-    group.add(swordBlade);
-  } else {
-    // Villager Kael / Maya
-    const clothesMat = getCachedNPCLambert(0x0d9488);
-    const body = new THREE.Mesh(getCachedNPCBox(0.65, 0.85, 0.4), clothesMat);
-    body.position.y = 1.3;
-    group.add(body);
-
-    const head = new THREE.Mesh(getCachedNPCBox(0.45, 0.45, 0.45), skinMat);
-    head.position.y = 1.95;
-    group.add(head);
-  }
-
-  // Floating interaction icon
-  const iconGroup = new THREE.Group();
-  iconGroup.name = 'questIcon';
-  const iconGeo = getCachedNPCBox(0.12, 0.45, 0.12);
-  const dotGeo = getCachedNPCBox(0.12, 0.12, 0.12);
-  const iconMat = getCachedNPCBasic(0xffeb3b);
-  const iconBar = new THREE.Mesh(iconGeo, iconMat);
-  iconBar.position.y = 0.2;
-  const iconDot = new THREE.Mesh(dotGeo, iconMat);
-  iconDot.position.y = -0.2;
-  iconGroup.add(iconBar, iconDot);
-  iconGroup.position.y = 2.8;
-  group.add(iconGroup);
-
-  return group;
+// Custom NPC Models delegating seamlessly to articulated profession-specific npcModels builder
+export function createCustomNPCMesh(
+  role:
+    | 'elder'
+    | 'guard'
+    | 'alchemist'
+    | 'blacksmith'
+    | 'bard'
+    | 'fisherman'
+    | 'villager'
+    | 'commander'
+    | 'seer'
+    | 'frostsmith'
+    | 'emperor'
+    | 'marshal'
+    | 'cook'
+    | 'merchant'
+    | 'scholar_mage'
+    | 'royalty',
+  theme: NpcRegionTheme = 'eldoria',
+  variantSeed = 1
+): THREE.Group {
+  const archetypeMap: Record<string, NpcArchetype> = {
+    elder: 'scholar_mage',
+    seer: 'scholar_mage',
+    scholar_mage: 'scholar_mage',
+    guard: 'guard',
+    marshal: 'commander',
+    commander: 'commander',
+    emperor: 'royalty',
+    royalty: 'royalty',
+    blacksmith: 'blacksmith',
+    frostsmith: 'blacksmith',
+    alchemist: 'merchant',
+    merchant: 'merchant',
+    cook: 'cook',
+    bard: 'villager',
+    fisherman: 'villager',
+    villager: 'villager',
+  };
+  return createNpcModel({
+    archetype: archetypeMap[role] || 'villager',
+    theme: role === 'frostsmith' ? 'valkragor' : theme,
+    variantSeed,
+    isElder: role === 'elder',
+    isSultan: theme === 'desert' && (role === 'emperor' || role === 'royalty'),
+    workProp: role === 'fisherman' ? 'rod' : 'none',
+    hatStyle: role === 'bard' ? 'cap' : role === 'fisherman' ? 'straw' : 'auto',
+    indicator: role === 'elder' ? 'quest_avail' : 'dialogue',
+  });
 }
 
 // ==========================================

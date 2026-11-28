@@ -31,6 +31,8 @@ import {
   RegionInfo,
 } from './types/game';
 import { DIALOGUES, INITIAL_ITEMS, INITIAL_QUESTS } from './game/data';
+import { QUEST_REGISTRY, toQuestModel } from './game/data/questRegistry';
+import { resolveDialogueNodeForNpc } from './game/data/npcs';
 import { REGIONS } from './game/mapData';
 import { ShopId } from './game/shopData';
 import {
@@ -850,8 +852,15 @@ export default function App() {
         });
       },
       onAddFloatingText: addFloatingText,
-      onInteractNPC: (dialogueIdOrNpcId) => {
-        const dlg = DIALOGUES[dialogueIdOrNpcId] || DIALOGUES['elder_intro'];
+      onInteractNPC: (dialogueIdOrNpcId, actualNpcId) => {
+        const npcKey = actualNpcId || dialogueIdOrNpcId;
+        const dlg = resolveDialogueNodeForNpc(
+          npcKey,
+          dialogueIdOrNpcId,
+          questsRef.current,
+          statsRef.current.level,
+          DIALOGUES
+        );
         if (dlg) {
           setDialogueState({
             isOpen: true,
@@ -1310,8 +1319,10 @@ export default function App() {
 
   const handleDialogueOption = (option: DialogueNode['options'][0]) => {
     if (option.action === 'close') {
+      engineRef.current?.endNpcConversation();
       setDialogueState({ isOpen: false, node: null });
     } else if (option.action === 'openShop') {
+      engineRef.current?.endNpcConversation();
       setDialogueState({ isOpen: false, node: null });
       setShopState({
         isOpen: true,
@@ -1321,18 +1332,45 @@ export default function App() {
       setStats((prev) => ({ ...prev, hp: prev.maxHp, mp: prev.maxMp }));
       addFloatingText('Sembuh Sepenuhnya!', '#66bb6a', 'heal');
       setDialogueState({ isOpen: true, node: DIALOGUES['healed_blessing'] });
+    } else if (option.action === 'completeQuest') {
+      if (option.questId) {
+        handleClaimQuestReward(option.questId);
+      }
+      engineRef.current?.endNpcConversation();
+      setDialogueState({ isOpen: false, node: null });
     } else if (option.action === 'acceptQuest') {
       if (option.questId) {
-        setQuests((prev) =>
-          prev.map((q) => (q.id === option.questId ? { ...q, currentCount: 1, completed: true } : q))
-        );
-        addFloatingText('Misi Selesai: Panggilan Lembah Kuno!', '#69f0ae', 'crit');
+        const targetId = option.questId;
+        const existing = questsRef.current.find((q) => q.id === targetId);
+        if (existing) {
+          if (targetId === 'quest_talk_elder') {
+            setQuests((prev) =>
+              prev.map((q) => (q.id === targetId ? { ...q, currentCount: 1, completed: true } : q))
+            );
+            addFloatingText('Misi Selesai: Panggilan Lembah Kuno!', '#69f0ae', 'crit');
+          } else {
+            addFloatingText(`Misi Aktif: ${existing.titleId}`, '#fbbf24', 'info');
+          }
+        } else if (QUEST_REGISTRY[targetId]) {
+          const newQuest = toQuestModel(QUEST_REGISTRY[targetId]);
+          setQuests((prev) => {
+            if (prev.some((q) => q.id === newQuest.id)) return prev;
+            return [newQuest, ...prev];
+          });
+          soundManager.playLevelUp();
+          addFloatingText(`📜 Misi Sampingan Diterima: ${newQuest.titleId}`, '#38bdf8', 'crit');
+        }
       }
+      engineRef.current?.endNpcConversation();
       setDialogueState({ isOpen: false, node: null });
     } else if (option.nextId && DIALOGUES[option.nextId]) {
       setDialogueState({ isOpen: true, node: DIALOGUES[option.nextId] });
     }
   };
+
+  useEffect(() => {
+    engineRef.current?.syncNpcQuestIndicators(quests, stats.level);
+  }, [quests, stats.level, isLoadingGameplay]);
 
   // Keyboard shortcut listener for UI toggles
   useEffect(() => {
@@ -1767,7 +1805,10 @@ export default function App() {
         isOpen={dialogueState.isOpen}
         dialogue={dialogueState.node}
         onSelectOption={handleDialogueOption}
-        onClose={() => setDialogueState({ isOpen: false, node: null })}
+        onClose={() => {
+          engineRef.current?.endNpcConversation();
+          setDialogueState({ isOpen: false, node: null });
+        }}
       />
 
       {/* RPG Shops & Blacksmith Enhancement Modal */}

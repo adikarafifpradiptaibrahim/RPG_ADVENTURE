@@ -156,6 +156,7 @@ import {
 } from '../storage/worldCacheManager';
 import { TERRAIN_GRID, getMeshGroundHeights } from './worldEnvironment';
 import { SpatialLookupGrid } from './spatialGrid';
+import { NpcRuntimeController } from './npcSystem';
 import {
   exportWorldMapRasterToBlob,
   hydrateWorldMapRasterFromBlob,
@@ -190,7 +191,7 @@ export interface GameEngineCallbacks {
   onUpdateQuests: (updater: (prev: Quest[]) => Quest[]) => void;
   onAddItem: (item: Item) => void;
   onAddFloatingText: (text: string, color: string, type: FloatingText['type']) => void;
-  onInteractNPC: (npcId: string) => void;
+  onInteractNPC: (dialogueIdOrNpcId: string, actualNpcId?: string) => void;
   onNearbyPrompt: (prompt: string | null, action?: () => void) => void;
   onEnemyStatsUpdate: (enemies: { id: string; name: string; hp: number; maxHp: number; level: number }[]) => void;
   onBossEncounter: (
@@ -1024,6 +1025,23 @@ export class GameEngine {
   private savedExteriorBg: THREE.Color | THREE.Texture | THREE.CubeTexture | null = null;
   private lastInteriorRoomSig = '';
   public currentPromptAction: (() => void) | null = null;
+  public npcSystem: NpcRuntimeController | null = null;
+  private cachedNpcQuests: Quest[] = [];
+  private cachedPlayerLevel = 1;
+
+  public syncNpcQuestIndicators(quests: Quest[], playerLevel: number): void {
+    this.cachedNpcQuests = quests;
+    this.cachedPlayerLevel = playerLevel;
+    this.npcSystem?.syncQuestIndicators(
+      quests,
+      playerLevel,
+      this.world?.interiorManager?.rooms?.values()
+    );
+  }
+
+  public endNpcConversation(): void {
+    this.npcSystem?.notifyInteractionEnd();
+  }
 
   // Main Menu & 3D Character Selection Scene State
   public menuMode: 'main_menu' | 'character_select' | 'gameplay' = 'main_menu';
@@ -1666,8 +1684,16 @@ export class GameEngine {
       this.playerMesh.group.position.copy(this.playerPos);
     }
 
-    // 10. Spawn Enemies
+    // 10. Spawn Enemies & Initialize Modular NPC AI System
     this.spawnEnemies();
+    if (this.world?.exteriorWorldGroup && this.world?.npcs) {
+      this.npcSystem = new NpcRuntimeController(this.world.exteriorWorldGroup, this.world.npcs);
+      this.npcSystem.syncQuestIndicators(
+        this.cachedNpcQuests,
+        this.cachedPlayerLevel,
+        this.world?.interiorManager?.rooms?.values()
+      );
+    }
 
     this.isWorldLoaded = true;
   }
@@ -1909,6 +1935,14 @@ export class GameEngine {
     await cooperativeYield(6);
 
     this.isWorldLoaded = true;
+    if (this.world?.exteriorWorldGroup && this.world?.npcs) {
+      this.npcSystem = new NpcRuntimeController(this.world.exteriorWorldGroup, this.world.npcs);
+      this.npcSystem.syncQuestIndicators(
+        this.cachedNpcQuests,
+        this.cachedPlayerLevel,
+        this.world?.interiorManager?.rooms?.values()
+      );
+    }
 
     // Daftarkan provider snapshot aktif agar toggle "Simpan Cache Dunia" di Pengaturan langsung menyimpan instan!
     registerActiveWorldSnapshotProvider(() => this.captureCurrentWorldSnapshot(terrainGridSpec));
@@ -14901,9 +14935,11 @@ export class GameEngine {
     const activeRoom = this.world?.interiorManager?.activeRoom ?? null;
     if (activeRoom) {
       for (const npc of activeRoom.npcs) {
+        if (npc.interactable === false) continue;
         const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
         if (dist < 4.2) {
-          this.callbacks.onInteractNPC(npc.dialogueId || npc.id);
+          this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+          this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
           return true;
         }
       }
@@ -14919,12 +14955,14 @@ export class GameEngine {
       return false;
     }
 
-    // Check all NPCs in the village and world
+    // Check all interactable NPCs in the village and world
     if (this.world.npcs && this.world.npcs.length > 0) {
       for (const npc of this.world.npcs) {
+        if (npc.interactable === false) continue;
         const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
         if (dist < 4.0) {
-          this.callbacks.onInteractNPC(npc.dialogueId || npc.id);
+          this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+          this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
           return true;
         }
       }
@@ -14933,7 +14971,7 @@ export class GameEngine {
         new THREE.Vector3(...this.world.npc.position)
       );
       if (distToNpc < 4.0) {
-        this.callbacks.onInteractNPC(this.world.npc.id);
+        this.callbacks.onInteractNPC(this.world.npc.id, this.world.npc.id);
         return true;
       }
     }
@@ -16734,10 +16772,12 @@ export class GameEngine {
 
     if (activeRoom) {
       for (const npc of activeRoom.npcs) {
+        if (npc.interactable === false) continue;
         const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
         if (dist < 4.2) {
           this.setNearbyPrompt(`Tekan [F] / Sentuh: ${npc.nameId} (${npc.role})`, () => {
-            this.callbacks.onInteractNPC(npc.dialogueId || npc.id);
+            this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+            this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
           });
           return;
         }
@@ -16757,58 +16797,40 @@ export class GameEngine {
       return;
     }
 
-    // Check all village NPCs
+    // Check all interactable village/world NPCs (strictly skip ambient non-interactive citizens!)
     if (this.world.npcs && this.world.npcs.length > 0) {
       for (const npc of this.world.npcs) {
+        if (npc.interactable === false) continue;
         const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
         if (dist < 3.8) {
           let prompt = `Tekan [F] / Sentuh untuk Bicara dengan ${npc.nameId} (${npc.role})`;
           if (npc.id === 'blacksmith_torvald') {
             prompt = `Tekan [F] / Sentuh: Toko Senjata & Tempa Master Torvald 🔨`;
           } else if (npc.id === 'alchemist_anya') {
-            prompt = `Tekan [F] / Sentuh: Toko Ramuan Alkimia Anya 🧪`;
+            prompt = `Tekan [F] / Sentuh: Kios Alkemis & Herbal Anya 🧪`;
           } else if (npc.id === 'villager_maya') {
             prompt = `Tekan [F] / Sentuh: Toko Zirah & Perlengkapan Maya 🛡️`;
           } else if (npc.id === 'fisherman_joko') {
             prompt = `Tekan [F] / Sentuh: Kios Hasil Laut & Bekal Pak Joko 🐟`;
           } else if (npc.id === 'villager_kael') {
             prompt = `Tekan [F] / Sentuh: Pasar Gelap Artefak Kael 🗣️`;
-          } else if (npc.id === 'commander_brann') {
-            prompt = `Tekan [F] / Sentuh: Komandan Brann (Panglima Benteng Val-Kragor) 🏰`;
-          } else if (npc.id === 'seer_elora') {
+          } else if (npc.id === 'astraea_baker_marie') {
+            prompt = `Tekan [F] / Sentuh: Toko Roti Kerajaan Marie 🥐`;
+          } else if (npc.id === 'astraea_potions_claire') {
+            prompt = `Tekan [F] / Sentuh: Apotek & Ramuan Claire 🧪`;
+          } else if (npc.id === 'npc_astraea_herald') {
+            prompt = `Tekan [F] / Sentuh: Herald Alun-Alun Astraea 🎺`;
+          } else if (npc.id === 'npc_elora') {
             prompt = `Tekan [F] / Sentuh: Peramal Elora (Pemulihan & Berkat Bintang) 🔮`;
-          } else if (npc.id === 'frostsmith_goran') {
-            prompt = `Tekan [F] / Sentuh: Bengkel Senjata Dataran Tinggi Goran 🔨`;
-          } else if (npc.id === 'guard_valkragor') {
-            prompt = `Tekan [F] / Sentuh: Prajurit Penjaga Gerbang Val-Kragor 🛡️`;
-          } else if (npc.id === 'emperor_aurelius') {
-            prompt = `Tekan [F] / Sentuh: Paduka Kaisar Aurelius Astraea 👑`;
-          } else if (npc.id === 'marshal_vane') {
-            prompt = `Tekan [F] / Sentuh: Panglima Perang Vane (Legiun Kekaisaran) ⚔️`;
-          } else if (npc.id === 'merchant_lyra') {
-            prompt = `Tekan [F] / Sentuh: Saudagar Lyra (Toko Pusaka & Elixir Astraea) 💎`;
-          } else if (npc.id === 'guard_astraea') {
-            prompt = `Tekan [F] / Sentuh: Penjaga Gerbang Emas Astraea 🛡️`;
-          } else if (npc.id === 'sultan_malik') {
-            prompt = `Tekan [F] / Sentuh: Paduka Sultan Malik al-Solaria (Istana Kubah Emas) 👑`;
-          } else if (npc.id === 'merchant_tariq') {
-            prompt = `Tekan [F] / Sentuh: Toko Rempah & Sutra Saudagar Tariq 👳‍♂️`;
-          } else if (npc.id === 'oasis_amina') {
+          } else if (npc.id === 'npc_tariq') {
+            prompt = `Tekan [F] / Sentuh: Toko & Misi Saudagar Tariq 👳‍♂️`;
+          } else if (npc.id === 'npc_amina') {
             prompt = `Tekan [F] / Sentuh: Amina Gadis Pembawa Air Oase 🧕`;
-          } else if (npc.id === 'weaver_zahra') {
-            prompt = `Tekan [F] / Sentuh: Kios Karpet & Sutra Pengrajin Zahra 🧕`;
-          } else if (npc.id === 'guard_solaria' || npc.id === 'guard_throne_1' || npc.id === 'guard_throne_2') {
-            prompt = `Tekan [F] / Sentuh: Prajurit Pengawal Gurun Solaria 🛡️`;
-          } else if (npc.id === 'grand_mage_eldrin') {
-            prompt = `Tekan [F] / Sentuh: Grand Mage Eldrin (Penjaga Kitab Halilintar) 🧙‍♂️`;
-          } else if (npc.id === 'archmage_pyro') {
-            prompt = `Tekan [F] / Sentuh: Archmage Pyro (Ahli Alkimia Api) 🔥`;
-          } else if (npc.id === 'sorceress_maya') {
-            prompt = `Tekan [F] / Sentuh: Sorceress Maya (Pengkaji Kitab Kuno) ✨`;
           }
 
           this.setNearbyPrompt(prompt, () => {
-            this.callbacks.onInteractNPC(npc.dialogueId || npc.id);
+            this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+            this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
           });
           return;
         }
@@ -18082,6 +18104,15 @@ export class GameEngine {
     if (!isMobileRenderDevice() || this.graphicsSettings.preset !== 'low' || this.frameCount % 2 === 0) {
       this.worldEnvironment?.update(delta, this.clock.getElapsedTime());
     }
+    const dayState = this.dayNightSystem.getState();
+    const isNpcNightRoutine = dayState.hours >= 18.5 || dayState.hours < 5.5;
+    this.npcSystem?.update(
+      delta,
+      this.clock.getElapsedTime(),
+      this.playerPos,
+      this.world?.interiorManager?.activeRoom ?? null,
+      isNpcNightRoutine
+    );
     this.updateSparks(delta);
     this.updateCombatVfxPools(delta);
     this.updateAstralEagle(delta);
@@ -18633,6 +18664,7 @@ export class GameEngine {
           marshal: '⚔️',
         };
         this.world.npcs.forEach((npc) => {
+          if (npc.interactable === false) return;
           let customIcon = roleIcons[npc.roleType] || '👤';
           let customColor = '#fbbf24';
           if (npc.id === 'blacksmith_torvald') {

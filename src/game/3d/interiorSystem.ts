@@ -5,12 +5,13 @@ import {
   createImperialKnightStatueMesh,
   createImperialBanquetTableMesh,
   createImperialWarTableMesh,
-  createCustomNPCMesh,
   createWeaponRackMesh,
   createGrandMageEldrinMesh,
   createSorceressMayaMesh,
   createArchmagePyroMesh,
 } from './models';
+import { createNpcModel, NpcArchetype } from './npcModels';
+import { NpcWorkActivity } from '../data/npcs';
 const _interiorRaycaster = new THREE.Raycaster();
 const _interiorRayOrigin = new THREE.Vector3();
 const _interiorDownVec = new THREE.Vector3(0, -1, 0);
@@ -27,6 +28,12 @@ export interface InteriorNPCData {
   name: string;
   nameId: string;
   role: string;
+  archetype?: NpcArchetype;
+  interactable?: boolean;
+  workActivity?: NpcWorkActivity;
+  workTarget?: [number, number];
+  shopType?: 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
+  questIds?: string[];
   group: THREE.Group;
   position: [number, number, number];
   dialogueId: string;
@@ -1290,10 +1297,32 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
   const chest = createChestProp('chest_vk_command', -16.8, upperY, -14.8, origin, colliders);
   rootGroup.add(chest.group);
 
-  const captainGroup = createCustomNPCMesh('commander');
+  const captainGroup = createNpcModel({
+    archetype: 'commander',
+    theme: 'valkragor',
+    indicator: 'quest_avail',
+  });
   captainGroup.position.set(0, 0, -7.2);
   captainGroup.rotation.y = 0;
-  rootGroup.add(captainGroup);
+
+  const indoorGuard1 = createNpcModel({
+    archetype: 'guard',
+    theme: 'valkragor',
+    indicator: 'none',
+  });
+  indoorGuard1.position.set(-7.8, 0, -4.5);
+  indoorGuard1.rotation.y = -Math.PI / 2;
+
+  const messCook = createNpcModel({
+    archetype: 'cook',
+    theme: 'valkragor',
+    workProp: 'ladle',
+    indicator: 'none',
+  });
+  messCook.position.set(17.2, 0, -10.5);
+  messCook.rotation.y = -Math.PI / 2;
+
+  rootGroup.add(captainGroup, indoorGuard1, messCook);
 
   const room: InteriorRoom = {
     id: 'valkragor_command_hall',
@@ -1311,12 +1340,38 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
       {
         id: 'vk_command_officer',
         name: 'Tactician Haldor',
-        nameId: 'Perwira Taktik Benteng Haldor',
+        nameId: 'Komandan Taktik Benteng',
         role: 'Panglima Meja Perang',
+        archetype: 'commander',
+        interactable: true,
+        questIds: ['quest_frostpeak_wolves', 'side_brann_wolves'],
         group: captainGroup,
         position: [origin.x, origin.y, origin.z - 7.2],
         dialogueId: 'commander_brann',
         icon: '⚔️',
+      },
+      {
+        id: 'vk_indoor_guard_1',
+        name: 'Penjaga Gudang Senjata',
+        nameId: 'Garda Dalam Val-Kragor',
+        role: 'Pengawal Gudang Senjata',
+        archetype: 'guard',
+        interactable: false,
+        group: indoorGuard1,
+        position: [origin.x - 7.8, origin.y, origin.z - 4.5],
+        dialogueId: 'guard_valkragor',
+      },
+      {
+        id: 'vk_indoor_mess_cook',
+        name: 'Koki Asrama Perwira',
+        nameId: 'Juru Masak Benteng',
+        role: 'Koki Ruang Makan Perwira',
+        archetype: 'cook',
+        interactable: false,
+        workActivity: 'cooking',
+        group: messCook,
+        position: [origin.x + 17.2, origin.y, origin.z - 10.5],
+        dialogueId: 'guard_valkragor',
       },
     ],
     chests: [chest],
@@ -1452,9 +1507,14 @@ function createValKragorBlacksmith(origin: Transform): { room: InteriorRoom; exi
   ch.position.set(0, h - 0.2, 0.5);
   rootGroup.add(ch);
 
-  const smithGroup = createCustomNPCMesh('frostsmith');
-  smithGroup.position.set(-1.5, 0, -4.6);
-  smithGroup.rotation.y = 0;
+  const smithGroup = createNpcModel({
+    archetype: 'blacksmith',
+    theme: 'valkragor',
+    workProp: 'hammer',
+    indicator: 'trader',
+  });
+  smithGroup.position.set(-1.6, 0, -4.4);
+  smithGroup.rotation.y = -0.35;
   rootGroup.add(smithGroup);
 
   const chest = createChestProp('chest_vk_smith', 7.5, 0, -6.8, origin, colliders);
@@ -1476,10 +1536,14 @@ function createValKragorBlacksmith(origin: Transform): { room: InteriorRoom; exi
       {
         id: 'vk_indoor_smith',
         name: 'Master Smith Torin',
-        nameId: 'Pandai Besi Bengkel Val-Kragor',
+        nameId: 'Pandai Besi Goran Val-Kragor',
         role: 'Ahli Senjata & Zirah Baja',
+        archetype: 'blacksmith',
+        interactable: true,
+        workActivity: 'smithing',
+        shopType: 'blacksmith',
         group: smithGroup,
-        position: [origin.x - 1.5, origin.y, origin.z - 4.6],
+        position: [origin.x - 1.6, origin.y, origin.z - 4.4],
         dialogueId: 'frostsmith_goran',
         icon: '🔨',
       },
@@ -1919,15 +1983,37 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
   const chest = createChestProp('chest_astraea_palace', 21.8, balcY, -21.5, origin, colliders);
   rootGroup.add(chest.group);
 
-  const emperorNPC = createCustomNPCMesh('emperor');
+  const emperorNPC = createNpcModel({
+    archetype: 'royalty',
+    theme: 'astraea',
+    indicator: 'quest_avail',
+  });
   emperorNPC.position.set(0, 1.4, -31.0);
   emperorNPC.rotation.y = 0;
-  rootGroup.add(emperorNPC);
 
-  const stewardNPC = createCustomNPCMesh('marshal');
+  const stewardNPC = createNpcModel({
+    archetype: 'commander',
+    theme: 'astraea',
+    indicator: 'dialogue',
+  });
   stewardNPC.position.set(5.5, 0, 16.0);
   stewardNPC.rotation.y = -Math.PI / 4;
-  rootGroup.add(stewardNPC);
+
+  const palGuardL = createNpcModel({ archetype: 'guard', theme: 'astraea', indicator: 'none' });
+  palGuardL.position.set(-5.2, 1.4, -29.5);
+  const palGuardR = createNpcModel({ archetype: 'guard', theme: 'astraea', indicator: 'none' });
+  palGuardR.position.set(5.2, 1.4, -29.5);
+
+  const libScholar = createNpcModel({
+    archetype: 'scholar_mage',
+    theme: 'astraea',
+    hatStyle: 'hood',
+    indicator: 'none',
+  });
+  libScholar.position.set(-19.5, 0, -8.5);
+  libScholar.rotation.y = -Math.PI / 2;
+
+  rootGroup.add(emperorNPC, stewardNPC, palGuardL, palGuardR, libScholar);
 
   const room: InteriorRoom = {
     id: 'astraea_imperial_palace',
@@ -1947,6 +2033,9 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
         name: 'Emperor Aurelius',
         nameId: 'Paduka Kaisar Aurelius Astraea',
         role: 'Kaisar Kekaisaran Astraea',
+        archetype: 'royalty',
+        interactable: true,
+        questIds: ['side_astraea_chronicle'],
         group: emperorNPC,
         position: [origin.x, origin.y + 1.4, origin.z - 31.0],
         dialogueId: 'emperor_aurelius',
@@ -1954,13 +2043,48 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
       },
       {
         id: 'astraea_indoor_steward',
-        name: 'Royal Chamberlain Vance',
-        nameId: 'Kepala Rumah Tangga Istana',
-        role: 'Penasihat Istana Kaisar',
+        name: 'Marshal Vane',
+        nameId: 'Panglima Perang Vane',
+        role: 'Panglima Legiun Istana',
+        archetype: 'commander',
+        interactable: true,
         group: stewardNPC,
         position: [origin.x + 5.5, origin.y, origin.z + 16.0],
         dialogueId: 'marshal_vane',
-        icon: '📜',
+        icon: '⚔️',
+      },
+      {
+        id: 'astraea_palace_guard_l',
+        name: 'Pengawal Singgasana Barat',
+        nameId: 'Garda Emas Istana',
+        role: 'Pengawal Kaisar',
+        archetype: 'guard',
+        interactable: false,
+        group: palGuardL,
+        position: [origin.x - 5.2, origin.y + 1.4, origin.z - 29.5],
+        dialogueId: 'guard_astraea',
+      },
+      {
+        id: 'astraea_palace_guard_r',
+        name: 'Pengawal Singgasana Timur',
+        nameId: 'Garda Emas Istana',
+        role: 'Pengawal Kaisar',
+        archetype: 'guard',
+        interactable: false,
+        group: palGuardR,
+        position: [origin.x + 5.2, origin.y + 1.4, origin.z - 29.5],
+        dialogueId: 'guard_astraea',
+      },
+      {
+        id: 'astraea_palace_scholar',
+        name: 'Arsiparis Istana',
+        nameId: 'Cendekiawan Perpustakaan Istana',
+        role: 'Pengkaji Arsip Kerajaan',
+        archetype: 'scholar_mage',
+        interactable: false,
+        group: libScholar,
+        position: [origin.x - 19.5, origin.y, origin.z - 8.5],
+        dialogueId: 'astraea_herald_lore',
       },
     ],
     chests: [chest],
@@ -2112,10 +2236,34 @@ function createAstraeaTavernInterior(origin: Transform): { room: InteriorRoom; e
   ch.position.set(0, h - 0.2, 0.5);
   rootGroup.add(ch);
 
-  const barkeep = createCustomNPCMesh('alchemist');
+  const barkeep = createNpcModel({
+    archetype: 'merchant',
+    theme: 'astraea',
+    variantSeed: 3,
+    indicator: 'trader',
+  });
   barkeep.position.set(0, 0, -7.8);
   barkeep.rotation.y = 0;
-  rootGroup.add(barkeep);
+
+  const tavCook = createNpcModel({
+    archetype: 'cook',
+    theme: 'astraea',
+    workProp: 'ladle',
+    indicator: 'none',
+  });
+  tavCook.position.set(-halfW + 2.5, 0, -1.2);
+  tavCook.rotation.y = -Math.PI / 2;
+
+  const tavGuest = createNpcModel({
+    archetype: 'villager',
+    theme: 'astraea',
+    variantSeed: 5,
+    indicator: 'none',
+  });
+  tavGuest.position.set(-5.0, 0, 2.0);
+  tavGuest.rotation.y = -Math.PI / 2;
+
+  rootGroup.add(barkeep, tavCook, tavGuest);
 
   const chest = createChestProp('chest_astraea_tavern', 9.2, 0, -8.5, origin, colliders);
   rootGroup.add(chest.group);
@@ -2135,13 +2283,39 @@ function createAstraeaTavernInterior(origin: Transform): { room: InteriorRoom; e
     npcs: [
       {
         id: 'astraea_tavern_keeper',
-        name: 'Proprietor Selene',
-        nameId: 'Pemilik Tavern & Toko Ramuan Ibukota',
-        role: 'Saudagar & Pengelola Tavern',
+        name: 'Saudagar Lyra Tavern',
+        nameId: 'Saudagar & Pengelola Tavern Lyra',
+        role: 'Saudagar Pusaka & Tavern',
+        archetype: 'merchant',
+        interactable: true,
+        shopType: 'mystic',
         group: barkeep,
         position: [origin.x, origin.y, origin.z - 7.8],
         dialogueId: 'merchant_lyra',
         icon: '🍺',
+      },
+      {
+        id: 'astraea_tavern_chef',
+        name: 'Koki Tavern Astraea',
+        nameId: 'Juru Masak Perapian Tavern',
+        role: 'Koki Penginapan',
+        archetype: 'cook',
+        interactable: false,
+        workActivity: 'cooking',
+        group: tavCook,
+        position: [origin.x - halfW + 2.5, origin.y, origin.z - 1.2],
+        dialogueId: 'merchant_lyra',
+      },
+      {
+        id: 'astraea_tavern_guest',
+        name: 'Tamu Tavern',
+        nameId: 'Petualang Beristirahat',
+        role: 'Tamu Penginapan',
+        archetype: 'villager',
+        interactable: false,
+        group: tavGuest,
+        position: [origin.x - 5.0, origin.y, origin.z + 2.0],
+        dialogueId: 'merchant_lyra',
       },
     ],
     chests: [chest],
@@ -2589,18 +2763,33 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
   const chest = createChestProp('chest_sultan_interior', 21.8, galY, -21.0, origin, colliders);
   rootGroup.add(chest.group);
 
-  const sultanNPC = createCustomNPCMesh('emperor');
+  const sultanNPC = createNpcModel({
+    archetype: 'royalty',
+    theme: 'desert',
+    isSultan: true,
+    indicator: 'dialogue',
+  });
   sultanNPC.position.set(0, 1.5, -29.8);
   sultanNPC.rotation.y = 0;
-  rootGroup.add(sultanNPC);
 
-  const guard1 = createCustomNPCMesh('guard');
+  const guard1 = createNpcModel({ archetype: 'guard', theme: 'desert', indicator: 'none' });
   guard1.position.set(-4.2, 1.5, -29.0);
   guard1.rotation.y = 0.2;
-  const guard2 = createCustomNPCMesh('guard');
+  const guard2 = createNpcModel({ archetype: 'guard', theme: 'desert', indicator: 'none' });
   guard2.position.set(4.2, 1.5, -29.0);
   guard2.rotation.y = -0.2;
-  rootGroup.add(guard1, guard2);
+
+  const majlisServant = createNpcModel({
+    archetype: 'villager',
+    theme: 'desert',
+    hatStyle: 'turban',
+    workProp: 'basket',
+    indicator: 'none',
+  });
+  majlisServant.position.set(-18.2, 0, -6.0);
+  majlisServant.rotation.y = -Math.PI / 2;
+
+  rootGroup.add(sultanNPC, guard1, guard2, majlisServant);
 
   const room: InteriorRoom = {
     id: 'solaria_sultan_palace',
@@ -2620,10 +2809,45 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
         name: 'Sultan Malik al-Solaria',
         nameId: 'Paduka Sultan Malik al-Solaria',
         role: 'Penguasa Gurun Pasir Emas',
+        archetype: 'royalty',
+        interactable: true,
         group: sultanNPC,
         position: [origin.x, origin.y + 1.5, origin.z - 29.8],
         dialogueId: 'sultan_malik',
         icon: '👑',
+      },
+      {
+        id: 'solaria_palace_guard_1',
+        name: 'Pengawal Sultan Kiri',
+        nameId: 'Pengawal Emas Istana Sultan',
+        role: 'Garda Singgasana Gurun',
+        archetype: 'guard',
+        interactable: false,
+        group: guard1,
+        position: [origin.x - 4.2, origin.y + 1.5, origin.z - 29.0],
+        dialogueId: 'guard_solaria',
+      },
+      {
+        id: 'solaria_palace_guard_2',
+        name: 'Pengawal Sultan Kanan',
+        nameId: 'Pengawal Emas Istana Sultan',
+        role: 'Garda Singgasana Gurun',
+        archetype: 'guard',
+        interactable: false,
+        group: guard2,
+        position: [origin.x + 4.2, origin.y + 1.5, origin.z - 29.0],
+        dialogueId: 'guard_solaria',
+      },
+      {
+        id: 'solaria_majlis_servant',
+        name: 'Pelayan Jamuan Majlis',
+        nameId: 'Pelayan Teh & Majlis',
+        role: 'Pelayan Ruang Majlis',
+        archetype: 'villager',
+        interactable: false,
+        group: majlisServant,
+        position: [origin.x - 18.2, origin.y, origin.z - 6.0],
+        dialogueId: 'oasis_amina',
       },
     ],
     chests: [chest],
@@ -2759,7 +2983,12 @@ function createSolariaMerchantBazaarInterior(origin: Transform): { room: Interio
   ch.position.set(0, h - 0.2, 0);
   rootGroup.add(ch);
 
-  const merchantNPC = createCustomNPCMesh('bard');
+  const merchantNPC = createNpcModel({
+    archetype: 'merchant',
+    theme: 'desert',
+    hatStyle: 'turban',
+    indicator: 'trader',
+  });
   merchantNPC.position.set(0, 0, -7.2);
   merchantNPC.rotation.y = 0;
   rootGroup.add(merchantNPC);
@@ -2782,9 +3011,12 @@ function createSolariaMerchantBazaarInterior(origin: Transform): { room: Interio
     npcs: [
       {
         id: 'solaria_indoor_merchant',
-        name: 'Merchant Tariq & Zahra',
-        nameId: 'Saudagar Besar Gurun Solaria',
-        role: 'Pedagang Permadani, Emas, & Rempah',
+        name: 'Penenun Sutra Zahra',
+        nameId: 'Zahra Penenun Sutra Solaria',
+        role: 'Pedagang Permadani, Emas, & Zirah',
+        archetype: 'merchant',
+        interactable: true,
+        shopType: 'equipment',
         group: merchantNPC,
         position: [origin.x, origin.y, origin.z - 7.2],
         dialogueId: 'weaver_zahra',
@@ -3018,7 +3250,13 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
   });
 
   // Grand Mage Eldrin & Sorceress Maya on Floor 1
-  const eldrin = createGrandMageEldrinMesh();
+  const eldrin = createNpcModel({
+    archetype: 'scholar_mage',
+    theme: 'mage_tower',
+    isElder: true,
+    hatStyle: 'wizard',
+    indicator: 'quest_avail',
+  });
   eldrin.position.set(-4.5, f1Y, -5.0);
   eldrin.rotation.y = 0.35;
   rootGroup.add(eldrin);
@@ -3027,13 +3265,22 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     name: 'Grand Mage Eldrin',
     nameId: 'Grand Mage Eldrin (Perpustakaan Agung)',
     role: 'Penjaga Kitab Halilintar',
+    archetype: 'scholar_mage',
+    interactable: true,
+    questIds: ['side_eldrin_arcane'],
     group: eldrin,
     position: [origin.x - 4.5, origin.y + f1Y, origin.z - 5.0],
     dialogueId: 'grand_mage_eldrin',
     icon: '🧙‍♂️',
   });
 
-  const maya = createSorceressMayaMesh();
+  const maya = createNpcModel({
+    archetype: 'scholar_mage',
+    theme: 'mage_tower',
+    hatStyle: 'hood',
+    variantSeed: 4,
+    indicator: 'dialogue',
+  });
   maya.position.set(4.5, f1Y, -5.0);
   maya.rotation.y = -0.35;
   rootGroup.add(maya);
@@ -3042,6 +3289,8 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     name: 'Sorceress Maya',
     nameId: 'Sorceress Maya (Astrologi & Sihir)',
     role: 'Pengkaji Kitab Kuno',
+    archetype: 'scholar_mage',
+    interactable: true,
     group: maya,
     position: [origin.x + 4.5, origin.y + f1Y, origin.z - 5.0],
     dialogueId: 'sorceress_maya',
@@ -3142,21 +3391,54 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     rootGroup.add(pad);
   }
 
-  // Archmage Pyro on Floor 2
-  const pyro = createArchmagePyroMesh();
+  // Archmage Pyro & Training Apprentice on Floor 2
+  const pyro = createNpcModel({
+    archetype: 'scholar_mage',
+    theme: 'mage_tower',
+    hatStyle: 'wizard',
+    variantSeed: 2,
+    indicator: 'dialogue',
+  });
   pyro.position.set(0, f2Y, -7.2);
   pyro.rotation.y = 0;
-  rootGroup.add(pyro);
-  npcs.push({
-    id: 'mt_indoor_pyro',
-    name: 'Archmage Pyro',
-    nameId: 'Archmage Pyro (Lab Penelitian & Latihan)',
-    role: 'Ahli Alkimia & Tempur Sihir',
-    group: pyro,
-    position: [origin.x, origin.y + f2Y, origin.z - 7.2],
-    dialogueId: 'archmage_pyro',
-    icon: '🔥',
+
+  const apprentice = createNpcModel({
+    archetype: 'scholar_mage',
+    theme: 'mage_tower',
+    hatStyle: 'hood',
+    variantSeed: 7,
+    indicator: 'none',
   });
+  apprentice.position.set(1.2, f2Y, 3.0);
+  apprentice.rotation.y = Math.atan2(3.8, 4.5);
+
+  rootGroup.add(pyro, apprentice);
+  npcs.push(
+    {
+      id: 'mt_indoor_pyro',
+      name: 'Archmage Pyro',
+      nameId: 'Archmage Pyro (Lab Penelitian & Latihan)',
+      role: 'Ahli Alkimia & Tempur Sihir',
+      archetype: 'scholar_mage',
+      interactable: true,
+      group: pyro,
+      position: [origin.x, origin.y + f2Y, origin.z - 7.2],
+      dialogueId: 'archmage_pyro',
+      icon: '🔥',
+    },
+    {
+      id: 'mt_indoor_apprentice',
+      name: 'Murid Penyihir Menara',
+      nameId: 'Murid Akademi Menara',
+      role: 'Penyihir Latihan Lab',
+      archetype: 'scholar_mage',
+      interactable: false,
+      workActivity: 'casting_practice',
+      group: apprentice,
+      position: [origin.x + 1.2, origin.y + f2Y, origin.z + 3.0],
+      dialogueId: 'archmage_pyro',
+    }
+  );
 
   // -----------------------------------------------------------
   // FLOOR 3 (localY = 28): ARCHMAGE OBSERVATORY SANCTUM
@@ -3374,24 +3656,24 @@ export class InteriorManager {
       built: { room: InteriorRoom; exitPos?: Transform; spawnInPos?: Transform; portals?: InteriorPortalDef[] };
       customEntryOffset?: Transform;
     }> = [
-      { id: 'valkragor_command_hall', built: createValKragorCommandHall(origins.valkragor_command_hall) },
-      { id: 'valkragor_blacksmith', built: createValKragorBlacksmith(origins.valkragor_blacksmith) },
-      { id: 'astraea_imperial_palace', built: createAstraeaImperialPalaceInterior(origins.astraea_imperial_palace) },
-      { id: 'astraea_tavern', built: createAstraeaTavernInterior(origins.astraea_tavern) },
-      { id: 'solaria_sultan_palace', built: createSolariaSultanPalaceInterior(origins.solaria_sultan_palace) },
-      { id: 'solaria_merchant_bazaar', built: createSolariaMerchantBazaarInterior(origins.solaria_merchant_bazaar) },
-      {
-        id: 'mage_tower_interior',
-        built: createMageTowerMultiFloorInterior(origins.mage_tower_interior),
-        // Enter onto Floor 1 Library at clean origin y=0 near south doorway
-        customEntryOffset: {
-          x: 0,
-          y: 0.05,
-          z: 14.5,
-          rotationY: Math.PI,
+        { id: 'valkragor_command_hall', built: createValKragorCommandHall(origins.valkragor_command_hall) },
+        { id: 'valkragor_blacksmith', built: createValKragorBlacksmith(origins.valkragor_blacksmith) },
+        { id: 'astraea_imperial_palace', built: createAstraeaImperialPalaceInterior(origins.astraea_imperial_palace) },
+        { id: 'astraea_tavern', built: createAstraeaTavernInterior(origins.astraea_tavern) },
+        { id: 'solaria_sultan_palace', built: createSolariaSultanPalaceInterior(origins.solaria_sultan_palace) },
+        { id: 'solaria_merchant_bazaar', built: createSolariaMerchantBazaarInterior(origins.solaria_merchant_bazaar) },
+        {
+          id: 'mage_tower_interior',
+          built: createMageTowerMultiFloorInterior(origins.mage_tower_interior),
+          // Enter onto Floor 1 Library at clean origin y=0 near south doorway
+          customEntryOffset: {
+            x: 0,
+            y: 0.05,
+            z: 14.5,
+            rotationY: Math.PI,
+          },
         },
-      },
-    ];
+      ];
 
     for (const item of builders) {
       const { room, exitPos, spawnInPos, portals: extraPortals } = item.built;

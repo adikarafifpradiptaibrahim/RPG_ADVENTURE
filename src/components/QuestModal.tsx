@@ -69,7 +69,24 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                     )}
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-stone-100">{quest.titleId}</h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-stone-100">{quest.titleId}</h3>
+                      <span
+                        className={`text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                          quest.category === 'side_quest'
+                            ? 'bg-sky-950/80 text-sky-300 border-sky-500/40'
+                            : quest.category === 'world_quest'
+                              ? 'bg-purple-950/80 text-purple-300 border-purple-500/40'
+                              : 'bg-amber-950/80 text-amber-300 border-amber-500/40'
+                        }`}
+                      >
+                        {quest.category === 'side_quest'
+                          ? 'Sampingan'
+                          : quest.category === 'world_quest'
+                            ? 'Dunia'
+                            : 'Utama'}
+                      </span>
+                    </div>
                     <p className="text-xs text-stone-400 mt-1 leading-relaxed">
                       {quest.descriptionId}
                     </p>
