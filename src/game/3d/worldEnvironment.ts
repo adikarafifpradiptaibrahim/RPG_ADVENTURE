@@ -99,7 +99,7 @@ function isPointDryLand(px: number, pz: number, extraMargin = 0): boolean {
   if (isInsideWalledCityBounds(px, pz, extraMargin)) return false;
   const biome = getBiomeAt(px, pz);
   if (biome === 'ocean' || biome === 'lake') return false;
-  if (getWorldDistanceToRiver(px, pz) < 8.5 + extraMargin) return false;
+  if (getWorldDistanceToRiver(px, pz) < 12.0 + extraMargin) return false;
   if (Math.hypot(px - 60, pz - -820) < 58 + extraMargin) return false;
   for (const pond of NATURAL_POND_SITES) {
     if (Math.hypot(px - pond.x, pz - pond.z) < pond.radius + 1.5 + extraMargin) return false;
@@ -1044,13 +1044,15 @@ export async function buildWorldEnvironmentAsync(
   const outpostGroup = new THREE.Group();
   outpostGroup.name = 'ZoneD_EnemyOutpost';
 
-  const outpostCenterX = -260;
-  const outpostCenterZ = -95;
+  const outpostOffsetX = 38;
+  const outpostOffsetZ = -43;
+  const outpostCenterX = -260 + outpostOffsetX; // -222 (bebas sungai >= 74u)
+  const outpostCenterZ = -95 + outpostOffsetZ;  // -138
   const outpostBaseY = getTerrainHeight(outpostCenterX, outpostCenterZ);
 
   // Menara Pantau (Watchtower) Menyatu di Dalam Kamp
-  const towerX = -276;
-  const towerZ = -102;
+  const towerX = -276 + outpostOffsetX;
+  const towerZ = -102 + outpostOffsetZ;
   const towerY = getTerrainHeight(towerX, towerZ);
   const tower = new THREE.Group();
   tower.position.set(towerX, towerY, towerZ);
@@ -1112,13 +1114,13 @@ export async function buildWorldEnvironmentAsync(
 
   // 3 Tenda Kain Lusuh Menghadap Api Unggun Sentral
   const tents = [
-    { x: -272, z: -86, rotY: 2.35, scale: 1.15 }, // Tenda Barat Laut
-    { x: -248, z: -94, rotY: -1.55, scale: 1.05 }, // Tenda Timur
-    { x: -262, z: -108, rotY: 0.15, scale: 1.25 }, // Tenda Selatan
+    { x: -272 + outpostOffsetX, z: -86 + outpostOffsetZ, rotY: 2.35, scale: 1.15 }, // Tenda Barat Laut
+    { x: -248 + outpostOffsetX, z: -94 + outpostOffsetZ, rotY: -1.55, scale: 1.05 }, // Tenda Timur
+    { x: -262 + outpostOffsetX, z: -108 + outpostOffsetZ, rotY: 0.15, scale: 1.25 }, // Tenda Selatan
   ];
 
   tents.forEach((td) => {
-    if (isPointNearRoad(td.x, td.z, 6.5)) return;
+    if (isPointNearRoad(td.x, td.z, 6.5) || getWorldDistanceToRiver(td.x, td.z) < 12.0) return;
     const ty = getTerrainHeight(td.x, td.z);
     const tent = new THREE.Group();
     tent.position.set(td.x, ty, td.z);
@@ -1140,18 +1142,18 @@ export async function buildWorldEnvironmentAsync(
     colliders.push({ type: 'circle', x: td.x, z: td.z, radius: 2.4 * td.scale, label: 'Tenda Bandit' });
   });
 
-  // Barikade Kayu Runcing Mengelilingi Kamp (Perimeter Barricades)
+  // Barikade Kayu Runcing Mengelilingi Kamp (Perimeter Barricades, riverClearance >= 12)
   const barricades = [
-    { x: -278, z: -78, rotY: -0.4, len: 7.0 },
-    { x: -258, z: -76, rotY: 0.05, len: 7.0 },
-    { x: -286, z: -95, rotY: 1.57, len: 7.5 },
-    { x: -276, z: -114, rotY: 2.6, len: 7.0 },
-    { x: -256, z: -116, rotY: 3.14, len: 7.0 },
-    { x: -242, z: -108, rotY: -2.4, len: 6.5 },
+    { x: -278 + outpostOffsetX, z: -78 + outpostOffsetZ, rotY: -0.4, len: 7.0 },
+    { x: -258 + outpostOffsetX, z: -76 + outpostOffsetZ, rotY: 0.05, len: 7.0 },
+    { x: -286 + outpostOffsetX, z: -95 + outpostOffsetZ, rotY: 1.57, len: 7.5 },
+    { x: -276 + outpostOffsetX, z: -114 + outpostOffsetZ, rotY: 2.6, len: 7.0 },
+    { x: -256 + outpostOffsetX, z: -116 + outpostOffsetZ, rotY: 3.14, len: 7.0 },
+    { x: -242 + outpostOffsetX, z: -108 + outpostOffsetZ, rotY: -2.4, len: 6.5 },
   ];
 
   barricades.forEach((bc) => {
-    if (isPointNearRoad(bc.x, bc.z, 6.5)) return;
+    if (isPointNearRoad(bc.x, bc.z, 6.5) || getWorldDistanceToRiver(bc.x, bc.z) < 12.0) return;
     const by = getTerrainHeight(bc.x, bc.z);
     const bGroup = new THREE.Group();
     bGroup.position.set(bc.x, by, bc.z);
@@ -1235,21 +1237,21 @@ export async function buildWorldEnvironmentAsync(
   // Peti Kayu Rampasan (Loot Crates)
   const lootStacks = [
     {
-      x: -274, z: -88, crates: [
+      x: -274 + outpostOffsetX, z: -88 + outpostOffsetZ, crates: [
         { dx: 0, dz: 0, w: 0.8, h: 0.65, dy: 0 },
         { dx: 0.7, dz: 0.1, w: 0.65, h: 0.6, dy: 0 },
         { dx: 0.3, dz: 0.05, w: 0.6, h: 0.55, dy: 0.65 },
       ]
     },
     {
-      x: -258, z: -104, crates: [
+      x: -258 + outpostOffsetX, z: -104 + outpostOffsetZ, crates: [
         { dx: 0, dz: 0, w: 0.9, h: 0.75, dy: 0 },
         { dx: 0.8, dz: -0.15, w: 0.7, h: 0.65, dy: 0 },
         { dx: 0.35, dz: 0.0, w: 0.65, h: 0.6, dy: 0.75 },
       ]
     },
     {
-      x: -273, z: -106, crates: [
+      x: -273 + outpostOffsetX, z: -106 + outpostOffsetZ, crates: [
         { dx: 0, dz: 0, w: 0.75, h: 0.6, dy: 0 },
         { dx: 0.65, dz: 0.1, w: 0.65, h: 0.55, dy: 0 },
       ]
@@ -1257,7 +1259,7 @@ export async function buildWorldEnvironmentAsync(
   ];
 
   lootStacks.forEach((ls) => {
-    if (isPointNearRoad(ls.x, ls.z, 6.5)) return;
+    if (isPointNearRoad(ls.x, ls.z, 6.5) || getWorldDistanceToRiver(ls.x, ls.z) < 12.0) return;
     const ly = getTerrainHeight(ls.x, ls.z);
     ls.crates.forEach((c) => {
       const box = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.h, c.w), matWoodDark);
@@ -1273,13 +1275,13 @@ export async function buildWorldEnvironmentAsync(
 
   // Tong Anggur Kayu Rusak (Broken Wine Barrels)
   const wineBarrels = [
-    { x: -257, z: -91, rotX: 0, rotY: 0.2, rotZ: 0 }, // Tegak
-    { x: -265, z: -98, rotX: 0.2, rotY: 0.8, rotZ: 1.45 }, // Tergeletak miring
-    { x: -252, z: -99, rotX: -0.15, rotY: 1.2, rotZ: 0.2 }, // Sedikit miring pecah
+    { x: -257 + outpostOffsetX, z: -91 + outpostOffsetZ, rotX: 0, rotY: 0.2, rotZ: 0 }, // Tegak
+    { x: -265 + outpostOffsetX, z: -98 + outpostOffsetZ, rotX: 0.2, rotY: 0.8, rotZ: 1.45 }, // Tergeletak miring
+    { x: -252 + outpostOffsetX, z: -99 + outpostOffsetZ, rotX: -0.15, rotY: 1.2, rotZ: 0.2 }, // Sedikit miring pecah
   ];
 
   wineBarrels.forEach((wb) => {
-    if (isPointNearRoad(wb.x, wb.z, 6.5)) return;
+    if (isPointNearRoad(wb.x, wb.z, 6.5) || getWorldDistanceToRiver(wb.x, wb.z) < 12.0) return;
     const wy = getTerrainHeight(wb.x, wb.z);
     const bGroup = new THREE.Group();
     bGroup.position.set(wb.x, wy + 0.45, wb.z);
@@ -1298,10 +1300,10 @@ export async function buildWorldEnvironmentAsync(
 
   // Obor Tiang Kayu Berkobar (Standing Wooden Torches)
   const campTorches = [
-    { x: -244, z: -84 }, // Gerbang kamp sisi utara
-    { x: -244, z: -92 }, // Gerbang kamp sisi selatan
-    { x: -274, z: -98 }, // Dekat menara pengawas
-    { x: -268, z: -82 }, // Dekat tenda 1
+    { x: -244 + outpostOffsetX, z: -84 + outpostOffsetZ }, // Gerbang kamp sisi utara
+    { x: -244 + outpostOffsetX, z: -92 + outpostOffsetZ }, // Gerbang kamp sisi selatan
+    { x: -274 + outpostOffsetX, z: -98 + outpostOffsetZ }, // Dekat menara pengawas
+    { x: -268 + outpostOffsetX, z: -82 + outpostOffsetZ }, // Dekat tenda 1
   ];
 
   campTorches.forEach((ct, tIdx) => {
@@ -1790,8 +1792,8 @@ export async function buildWorldEnvironmentAsync(
   colosseumGroup.name = 'ZoneH_AncientColosseumBossArena';
 
   const golemLayout = getLandmarkLayout('bossGolem') || getLandmarkLayout('kawah_boss');
-  const colosseumCenterX = golemLayout?.x ?? 180;
-  const colosseumCenterZ = golemLayout?.z ?? -560;
+  const colosseumCenterX = golemLayout?.x ?? 205;
+  const colosseumCenterZ = golemLayout?.z ?? -518;
   const craterCenterX = colosseumCenterX;
   const craterCenterZ = colosseumCenterZ;
   const colosseumFloorY = golemLayout?.y ?? 4.50;
@@ -2268,7 +2270,7 @@ export async function buildWorldEnvironmentAsync(
     poolMesh.userData.isWaterMesh = true;
     canyonGroup.add(poolMesh);
   };
-  createSpringPool(60, -764, 9.5); // Muara aliran keluar Danau Titan Kuno
+  createSpringPool(60, -766, 7.4); // Tepi mulut saluran keluar selatan Danau Titan Kuno
 
   const pondReedGeo = new THREE.ConeGeometry(0.14, 1.35, 4);
   pondReedGeo.translate(0, 0.67, 0);
@@ -3226,14 +3228,14 @@ export async function buildWorldEnvironmentAsync(
     pineFoliageMesh3.computeBoundingSphere();
     envGroup.add(pineTrunkMesh, pineFoliageMesh1, pineFoliageMesh2, pineFoliageMesh3);
 
-    // Pinus Salju Bertingkat Khusus Bioma Salju Utara (getSnowWeight > 0.45)
+    // Pinus Salju Bertingkat Khusus Bioma Salju Utara & Wilayah Ekspansi NW/NE (getSnowWeight > 0.45)
     snowPineTrunkMesh = new THREE.InstancedMesh(snowPineTrunkGeo, matWoodDark, SNOW_PINE_COUNT);
     snowPineFoliageMesh = new THREE.InstancedMesh(snowPineFoliageGeo, matSnowPineFoliage, SNOW_PINE_COUNT);
     snowPineSnowCapMesh = new THREE.InstancedMesh(snowPineCapGeo, matSnowPineCap, SNOW_PINE_COUNT);
     let spAssigned = 0;
-    const spStep = 14;
-    for (let x = -280; x <= 320 && spAssigned < SNOW_PINE_COUNT; x += spStep) {
-      for (let z = -980; z <= -640 && spAssigned < SNOW_PINE_COUNT; z += spStep) {
+    const spStep = 13;
+    for (let x = -360; x <= 380 && spAssigned < SNOW_PINE_COUNT; x += spStep) {
+      for (let z = -1020; z <= -620 && spAssigned < SNOW_PINE_COUNT; z += spStep) {
         if (performance.now() - tLastEnvYield >= 6) {
           await hardYield();
           tLastEnvYield = performance.now();
@@ -3242,7 +3244,7 @@ export async function buildWorldEnvironmentAsync(
         const sz = z + (0.15 + Math.random() * 0.7) * spStep;
         if (getSnowWeight(sx, sz) <= 0.45) continue;
         if (Math.hypot(sx - 60, sz - -820) < 64) continue; // Tepi danau
-        if (Math.hypot(sx - 180, sz - -560) < 88) continue; // Colosseum
+        if (Math.hypot(sx - 205, sz - -518) < 92) continue; // Colosseum Titan Kuno
         if (isFarOcean(sx, sz) || spatialGrid.isOcean(sx, sz) || spatialGrid.isNearRiver(sx, sz) || !isValidDryLand(sx, sz, 1.5) || getDistanceToNearestRoad(sx, sz) < 10.0) continue;
         const sy = getTerrainHeight(sx, sz);
         if (sy < 0.35 || sy > 26.0) continue;
@@ -3768,7 +3770,7 @@ export async function buildWorldEnvironmentAsync(
 
   function addSnowCappedAlpinePine(px: number, pz: number, s: number, label: string) {
     if (!isValidDryLand(px, pz, 1.5) || getDistanceToNearestRoad(px, pz) < 9.5) return;
-    if (Math.hypot(px - 60, pz - -820) < 62 || Math.hypot(px - 180, pz - -560) < 68) return;
+    if (Math.hypot(px - 60, pz - -820) < 62 || Math.hypot(px - 205, pz - -518) < 92) return;
     const py = getTerrainHeight(px, pz);
     if (py < 0.2) return;
 
@@ -3892,9 +3894,11 @@ export async function buildWorldEnvironmentAsync(
   });
 
   const alpinePeaks: [number, number, number, number][] = [
+    [-265, -830, 46, 88],  [-235, -895, 50, 98],  [-250, -765, 38, 72],
     [-195, -915, 48, 96],  [-160, -965, 52, 110], [-110, -990, 50, 106],
     [-45, -1010, 54, 114], [25, -1015, 52, 108],  [95, -995, 50, 104],
-    [160, -960, 48, 95],   [215, -905, 46, 90],   [245, -840, 42, 82],
+    [160, -960, 48, 95],   [215, -905, 46, 90],   [275, -875, 48, 92],
+    [320, -810, 44, 80],   [290, -745, 38, 68],   [245, -840, 42, 82],
     [-210, -835, 40, 78],  [-170, -790, 36, 70],  [-135, -890, 40, 84],
     [-85, -935, 44, 92],   [125, -925, 38, 76],   [188, -875, 42, 86],
     [220, -785, 36, 66],   [-185, -745, 34, 58],  [-125, -735, 32, 54],
@@ -3903,18 +3907,29 @@ export async function buildWorldEnvironmentAsync(
   alpinePeaks.forEach(([mx, mz, baseR, peakH], idx) => {
     if (!isValidDryLand(mx, mz, 5.0)) return;
     if (Math.hypot(mx - 60, mz - -820) < 84) return;
-    if (Math.hypot(mx - 180, mz - -560) < 130) return; // Garansi lembah bebas >=50u dari dinding Colosseum Titan
+    if (Math.hypot(mx - 205, mz - -518) < 142) return; // Garansi lembah bebas salju >= 55+u dari Colosseum Titan
     if (Math.hypot(mx - -49, mz - -828) < 48) return;
     if (getDistanceToNearestRoad(mx, mz) < 22) return;
 
-    const my = getTerrainHeight(mx, mz);
+    // Hitung elevasi terendah dari pusat + 8 titik keliling radius dasar agar 0% gunung melayang di lereng miring
+    const groundCenterY = getTerrainHeight(mx, mz);
+    let minGroundY = groundCenterY;
+    for (let sIdx = 0; sIdx < 8; sIdx++) {
+      const ang = (sIdx / 8) * Math.PI * 2;
+      const sampleR = baseR * 0.95;
+      const gy = getTerrainHeight(mx + Math.cos(ang) * sampleR, mz + Math.sin(ang) * sampleR);
+      if (gy < minGroundY) minGroundY = gy;
+    }
+    const embedBaseY = minGroundY - 22.0;
+    const adjustedPeakH = peakH + Math.max(0, groundCenterY - embedBaseY);
+
     const mGroup = new THREE.Group();
-    mGroup.position.set(mx, my - 2.5, mz);
+    mGroup.position.set(mx, embedBaseY, mz);
     mGroup.rotation.y = (idx * 1.27) % (Math.PI * 2);
 
     const primaryGeo = ridgedPeakVariants[idx % ridgedPeakVariants.length];
     const mainMassif = new THREE.Mesh(primaryGeo, matRidgedMassif);
-    mainMassif.scale.set(baseR, peakH, baseR * (0.82 + (idx % 3) * 0.08));
+    mainMassif.scale.set(baseR, adjustedPeakH, baseR * (0.82 + (idx % 3) * 0.08));
     mainMassif.castShadow = true;
     mainMassif.receiveShadow = true;
     mGroup.add(mainMassif);
@@ -3923,7 +3938,7 @@ export async function buildWorldEnvironmentAsync(
     const flankRidge = new THREE.Mesh(flankGeo, matRidgedMassif);
     flankRidge.position.set(baseR * 0.42, 0, -baseR * 0.22);
     flankRidge.rotation.set(0.06, 0.9 + idx * 0.4, -0.05);
-    flankRidge.scale.set(baseR * 0.68, peakH * 0.72, baseR * 0.62);
+    flankRidge.scale.set(baseR * 0.68, adjustedPeakH * 0.72, baseR * 0.62);
     flankRidge.receiveShadow = true;
     mGroup.add(flankRidge);
 
@@ -3931,7 +3946,7 @@ export async function buildWorldEnvironmentAsync(
     const spurRidge = new THREE.Mesh(spurGeo, matRidgedMassif);
     spurRidge.position.set(-baseR * 0.34, 0, baseR * 0.25);
     spurRidge.rotation.set(-0.04, 2.2 - idx * 0.3, 0.05);
-    spurRidge.scale.set(baseR * 0.56, peakH * 0.54, baseR * 0.52);
+    spurRidge.scale.set(baseR * 0.56, adjustedPeakH * 0.54, baseR * 0.52);
     spurRidge.receiveShadow = true;
     mGroup.add(spurRidge);
 
@@ -3939,7 +3954,7 @@ export async function buildWorldEnvironmentAsync(
     colliders.push({ type: 'circle', x: mx, z: mz, radius: baseR * 0.46, label: 'Puncak Gunung Salju Utara' });
   });
 
-  // 4. Pohon Pinus Hijau Gelap Bertopi Salju Mengelilingi Lereng Danau & Pegunungan Utara
+  // 4. Pohon Pinus Hijau Gelap Bertopi Salju Mengelilingi Lereng Danau & Pegunungan Utara (termasuk NW & NE)
   const snowPineCoords: [number, number][] = [
     [50, -880], [60, -760], [70, -885], [90, -870], [120, -855],
     [130, -805], [125, -775], [105, -760], [45, -765], [30, -795],
@@ -3947,6 +3962,8 @@ export async function buildWorldEnvironmentAsync(
     [-55, -800], [-30, -850], [-75, -830], [-60, -870], [-20, -790],
     [-95, -795], [-115, -825], [-85, -855], [-45, -750], [5, -875],
     [10, -745], [85, -735], [140, -740], [160, -815], [148, -860],
+    [-210, -780], [-245, -740], [-175, -815], [-220, -860],
+    [235, -760], [275, -740], [260, -815], [300, -790],
   ];
   snowPineCoords.forEach(([spx, spz], pIdx) => {
     const scale = 1.0 + (pIdx % 4) * 0.16;
@@ -4973,11 +4990,11 @@ export function getExactMeshGroundHeight(x: number, z: number, forVisualMesh = f
     }
   }
 
-  // 2. Coastal Wooden Harbor Pier at [20, 19..56]
+  // 2. Coastal Wooden Harbor Pier Extended Into Open Bay at [20, 19..76]
   if (
-    (Math.abs(x - 20) <= 2.8 && z >= 19 && z <= 56) ||
-    (Math.abs(z - 44) <= 2.2 && Math.abs(x - 20) <= 12.0) ||
-    (Math.abs(x - 20) <= 5.2 && z >= 43 && z <= 56)
+    (Math.abs(x - 20) <= 2.8 && z >= 19 && z <= 76) ||
+    (Math.abs(z - 68) <= 2.2 && x >= 3.5 && x <= 36.5) ||
+    (Math.abs(x - 20) <= 5.2 && z >= 63 && z <= 76)
   ) {
     return 1.85;
   }

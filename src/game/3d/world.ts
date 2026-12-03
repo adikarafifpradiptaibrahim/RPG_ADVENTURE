@@ -653,7 +653,7 @@ export async function buildHarbor(
   scene.add(beachRamp);
   registerWalkableSurface(beachRamp, { label: 'Ramp Tangga Pantai Pelabuhan' });
 
-  // 2. Extended Main Straight Pier (Dermaga Utama Menjorok lurus ke Samudra Selatan Z: 21..49)
+  // 2. Extended Main Straight Pier (Dermaga Utama Diperpanjang menjorok jauh ke Teluk Laut Terbuka Z: 21..75)
   const pierMain1 = createPierDockMesh({ length: 14.0, width: 4.8, pileDepth: 7.5, hasMooringBollards: true });
   pierMain1.position.set(harborX, dockY, harborZ + 1.0);
   scene.add(pierMain1);
@@ -664,63 +664,62 @@ export async function buildHarbor(
   scene.add(pierMain2);
   registerWalkableSurface(pierMain2, { label: 'Dermaga Utama Pelabuhan 2' });
 
-  const pierHeadPlatform = createPierDockMesh({ length: 12.0, width: 10.0, pileDepth: 9.0, hasLantern: true, lanternSide: 'both', hasMooringBollards: true });
-  pierHeadPlatform.position.set(harborX, dockY, harborZ + 29.0);
+  const pierMain3 = createPierDockMesh({ length: 14.0, width: 4.8, pileDepth: 8.5, hasMooringBollards: true });
+  pierMain3.position.set(harborX, dockY, harborZ + 29.0);
+  scene.add(pierMain3);
+  registerWalkableSurface(pierMain3, { label: 'Dermaga Utama Pelabuhan 3' });
+
+  const pierHeadPlatform = createPierDockMesh({ length: 12.0, width: 10.0, pileDepth: 9.5, hasLantern: true, lanternSide: 'both', hasMooringBollards: true });
+  pierHeadPlatform.position.set(harborX, dockY, harborZ + 43.0); // Center [20, 69], Z: 63..75
   scene.add(pierHeadPlatform);
   registerWalkableSurface(pierHeadPlatform, { label: 'Platform Ujung Dermaga Pelabuhan' });
 
-  // 3. Symmetrical Berthing Wings (Cabang Tempat Bersandar Kapal di Z = harborZ + 24)
-  const wingWest1 = createPierDockMesh({ length: 14.0, width: 4.0, pileDepth: 7.5, hasLantern: true, lanternSide: 'left', hasMooringBollards: true });
-  wingWest1.position.set(harborX - 2.4, dockY, harborZ + 24.0);
+  // 3. Symmetrical Berthing Wings (Sayap Barat KOSONG LUAS siap panggil & sandar Kapal Pemain menghadap laut terbuka!)
+  const wingWest1 = createPierDockMesh({ length: 14.0, width: 4.0, pileDepth: 8.0, hasLantern: true, lanternSide: 'left', hasMooringBollards: true });
+  wingWest1.position.set(harborX - 2.4, dockY, harborZ + 48.0);
   wingWest1.rotation.y = Math.PI * 1.5;
   scene.add(wingWest1);
-  registerWalkableSurface(wingWest1, { label: 'Sayap Dermaga Barat' });
+  registerWalkableSurface(wingWest1, { label: 'Dermaga Kosong Sandar Kapal Pemain (Barat)' });
 
-  const wingEast1 = createPierDockMesh({ length: 14.0, width: 4.0, pileDepth: 7.5, hasLantern: true, lanternSide: 'right', hasMooringBollards: true });
-  wingEast1.position.set(harborX + 2.4, dockY, harborZ + 24.0);
+  const wingEast1 = createPierDockMesh({ length: 14.0, width: 4.0, pileDepth: 8.0, hasLantern: true, lanternSide: 'right', hasMooringBollards: true });
+  wingEast1.position.set(harborX + 2.4, dockY, harborZ + 48.0);
   wingEast1.rotation.y = Math.PI / 2;
   scene.add(wingEast1);
   registerWalkableSurface(wingEast1, { label: 'Sayap Dermaga Timur' });
 
-  // 4. Moored Main Ships (100% Mengapung di atas Air Laut Dalam Samudra Selatan Z: 48..60)
+  // 4. Moored Decorative Ships (>= 20+ unit bebas dari tebing/darat di teluk luas; Sisi Barat Dermaga 100% kosong untuk Kapal Pemain!)
   const galleon1 = createMerchantGalleonMesh();
-  galleon1.position.set(harborX + 18.0, WATER_LEVEL - 0.15, harborZ + 24.0);
+  galleon1.position.set(harborX + 21.0, WATER_LEVEL - 0.15, harborZ + 48.0);
   galleon1.rotation.y = 0;
   scene.add(galleon1);
 
   const warship2 = createVikingWarshipMesh();
-  warship2.position.set(harborX - 18.0, WATER_LEVEL - 0.15, harborZ + 24.0);
-  warship2.rotation.y = 0;
+  warship2.position.set(harborX - 38.0, WATER_LEVEL - 0.15, harborZ + 56.0);
+  warship2.rotation.y = 0.25;
   scene.add(warship2);
 
   const rowboatJoko = createRowboatMesh();
-  rowboatJoko.position.set(harborX, WATER_LEVEL - 0.15, harborZ + 43.0);
+  rowboatJoko.position.set(harborX + 12.0, WATER_LEVEL - 0.15, harborZ + 28.0);
   rowboatJoko.rotation.y = Math.PI / 2;
   scene.add(rowboatJoko);
 
-  // Timber boarding gangways
+  // Timber boarding gangway hanya untuk kapal dagang timur (sayap barat tetap terbuka lebar)
   const gangwayMat = new THREE.MeshLambertMaterial({ color: 0x5d4037, flatShading: true });
   const gangwayEast = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.6), gangwayMat);
-  gangwayEast.position.set(harborX + 15.5, 1.86, harborZ + 24.0);
+  gangwayEast.position.set(harborX + 17.5, 1.86, harborZ + 48.0);
   gangwayEast.userData.walkableSurface = true;
   scene.add(gangwayEast);
   registerWalkableSurface(gangwayEast, { label: 'Papan Naik Kapal Timur' });
 
-  const gangwayWest = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.6), gangwayMat);
-  gangwayWest.position.set(harborX - 15.5, 1.86, harborZ + 24.0);
-  gangwayWest.userData.walkableSurface = true;
-  scene.add(gangwayWest);
-  registerWalkableSurface(gangwayWest, { label: 'Papan Naik Kapal Barat' });
-
   colliders.push(
     // Ship Hull Colliders (Outer water boundaries)
-    { type: 'box', minX: harborX + 13.0, maxX: harborX + 23.0, minZ: harborZ + 18, maxZ: harborZ + 32, label: 'Lambung Kapal Dagang Emas 1' },
-    { type: 'box', minX: harborX - 23.0, maxX: harborX - 13.0, minZ: harborZ + 18, maxZ: harborZ + 32, label: 'Lambung Kapal Perang Bershield' },
-    // Pembatas tepi kiri & kanan dermaga utama (membiarkan jalur tengah terbuka untuk dilalui!)
-    { type: 'box', minX: harborX - 2.65, maxX: harborX - 2.38, minZ: harborZ + 1, maxZ: harborZ + 21.8, label: 'Tepi Barat Dermaga Utama' },
-    { type: 'box', minX: harborX + 2.38, maxX: harborX + 2.65, minZ: harborZ + 1, maxZ: harborZ + 21.8, label: 'Tepi Timur Dermaga Utama' },
-    { type: 'box', minX: harborX - 2.65, maxX: harborX - 2.38, minZ: harborZ + 26.2, maxZ: harborZ + 29.0, label: 'Tepi Barat Leher Dermaga' },
-    { type: 'box', minX: harborX + 2.38, maxX: harborX + 2.65, minZ: harborZ + 26.2, maxZ: harborZ + 29.0, label: 'Tepi Timur Leher Dermaga' }
+    { type: 'box', minX: harborX + 16.0, maxX: harborX + 26.0, minZ: harborZ + 42, maxZ: harborZ + 56, label: 'Lambung Kapal Dagang Emas 1' },
+    { type: 'box', minX: harborX - 43.0, maxX: harborX - 33.0, minZ: harborZ + 50, maxZ: harborZ + 64, label: 'Lambung Kapal Perang Bershield' },
+    // Pembatas tepi kiri & kanan dermaga utama (membiarkan jalur tengah & sayap terbuka untuk dilalui!)
+    { type: 'box', minX: harborX - 2.65, maxX: harborX - 2.38, minZ: harborZ + 1, maxZ: harborZ + 45.8, label: 'Tepi Barat Dermaga Utama' },
+    { type: 'box', minX: harborX + 2.38, maxX: harborX + 2.65, minZ: harborZ + 1, maxZ: harborZ + 45.8, label: 'Tepi Timur Dermaga Utama' },
+    { type: 'box', minX: harborX - 2.65, maxX: harborX - 2.38, minZ: harborZ + 50.2, maxZ: harborZ + 53.0, label: 'Tepi Barat Leher Dermaga' },
+    { type: 'box', minX: harborX + 2.38, maxX: harborX + 2.65, minZ: harborZ + 50.2, maxZ: harborZ + 53.0, label: 'Tepi Timur Leher Dermaga' }
   );
 
   await cooperativeYield(4);
@@ -4136,7 +4135,7 @@ async function populateWorldEntities(
         id: 'wp_boss_crater',
         name: 'Ancient Colosseum Ruins (Titan Kuno)',
         nameId: 'Gerbang Luar Colosseum World Boss (Lv. 10)',
-        pos: [180, -478],
+        pos: [205, -436],
       },
       {
         id: 'wp_sandworm',

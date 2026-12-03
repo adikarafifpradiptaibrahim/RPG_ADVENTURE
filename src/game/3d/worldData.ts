@@ -158,9 +158,8 @@ export function getContinentCoastRadius(angle: number, x: number, z: number): nu
   // 3. Barat Daya: Teluk Melengkung Dalam antara semenanjung gurun dan pelabuhan (angle ~ 2.15, inward delta -220)
   const swDeepBay = Math.exp(-Math.pow((angle - 2.15) / 0.28, 2)) * -220;
 
-  // 4. Selatan: Teluk & Garis Pantai Pelabuhan Sanctuary [20, 20] (angle ~ 1.52)
-  // Menghasilkan garis pantai di Z ~ 20 (jarak ~340 unit dari pusat benua [0, -320])
-  const sHarbor = Math.exp(-Math.pow((angle - 1.52) / 0.24, 2)) * -140;
+  // 4. Selatan: Teluk Pelabuhan Sanctuary Luas & Terbuka (angle ~ 1.54, dilebarkan untuk manuver kapal)
+  const sHarbor = Math.exp(-Math.pow((angle - 1.54) / 0.36, 2)) * -185;
 
   // 5. Tenggara: Semenanjung Benteng Val-Kragor [580, 130] (angle ~ 0.62)
   const seCape = Math.exp(-Math.pow((angle - 0.62) / 0.45, 2)) * 380;
@@ -180,8 +179,8 @@ export function getContinentCoastRadius(angle: number, x: number, z: number): nu
   // 9. Utara: Teluk Cekung halus antara Timur Laut dan Pegunungan Titan (angle ~ -1.14)
   const northBay = Math.exp(-Math.pow((angle - (-1.14)) / 0.16, 2)) * -55;
 
-  // 10. Utara: Pesisir Pegunungan Salju Titan Lebar (mengitari Danau Titan di Utara, Barat Laut, & Timur Laut)
-  const northTitan = Math.exp(-Math.pow((angle - (-1.54)) / 0.48, 2)) * 300;
+  // 10. Utara: Pesisir Pegunungan Salju Titan Lebar Barat Laut & Timur Laut
+  const northTitan = Math.exp(-Math.pow((angle - (-1.54)) / 0.60, 2)) * 335;
 
   // 11. Barat Laut: Teluk Cekung sebelum Tanjung Barat Laut (angle ~ -2.05)
   const nwBay = Math.exp(-Math.pow((angle - (-2.05)) / 0.22, 2)) * -170;
@@ -202,6 +201,14 @@ export function getContinentCoastRadius(angle: number, x: number, z: number): nu
  * Pemeriksaan apakah titik (x, z) berada di dalam daratan Benua Utama Eldoria.
  */
 export function isMainContinentLand(x: number, z: number): boolean {
+  // Teluk Pelabuhan Sanctuary terbuka & dalam ke selatan (bebas tebing sempit kiri/kanan di belakang dermaga)
+  if (x > -68 && x < 72 && z > 24 && z < 165) {
+    const bayCurveZ = 21 + Math.pow((x - 16) / 62, 2) * 16;
+    if (z > bayCurveZ) {
+      return false;
+    }
+  }
+
   // Guaranteed continent land around all expanded capitals, fortresses, palaces & eastern landmarks
   if (
     Math.hypot(x - 580, z - 130) < 155 ||
@@ -225,8 +232,8 @@ export function isMainContinentLand(x: number, z: number): boolean {
 
 /**
  * Faktor salju organik domain-warped (0..1) mengikuti lekukan punggungan pegunungan utara.
- * - Tidak pernah membentuk garis lurus/kotak.
- * - Memberi pemisahan lembah berbatu >= 48 unit dari dinding utara Colosseum Titan [180, -560].
+ * - Diperluas ke Barat Laut & Timur Laut dengan transisi noise-warped organik.
+ * - Memberi pemisahan lembah bebas salju >= 55 unit dari dinding luar Colosseum Titan [205, -518].
  */
 export function getSnowWeight(x: number, z: number): number {
   if (!isMainContinentLand(x, z)) return 0;
@@ -234,17 +241,17 @@ export function getSnowWeight(x: number, z: number): number {
   const wX = x + Math.sin(z * 0.011 + x * 0.005) * 44 + Math.cos(z * 0.024 - x * 0.008) * 18;
   const wZ = z + Math.sin(x * 0.015 + z * 0.007) * 28 + Math.cos(x * 0.031 - z * 0.012) * 14;
 
-  const dxNorm = Math.abs(wX - 25) / 265;
-  if (dxNorm >= 1.12) return 0;
+  const dxNorm = Math.abs(wX - 10) / 365;
+  if (dxNorm >= 1.08) return 0;
 
-  // Batas selatan melengkung organik utara Colosseum Titan [180, -560]
-  const southArch = -682 + 24 * Math.cos((wX - 25) * 0.0065) - 38 * dxNorm * dxNorm;
+  // Batas selatan melengkung organik utara Colosseum Titan [205, -518]
+  const southArch = -658 + 26 * Math.cos((wX - 10) * 0.0052) - 34 * dxNorm * dxNorm;
   const zMargin = southArch - wZ;
-  const xMargin = (1.0 - dxNorm) * 240;
+  const xMargin = (1.0 - dxNorm) * 290;
 
-  // Jaga lembah penyangga >= 48-55 unit dari dinding utara Colosseum Titan (radius arena ~65 -> min 118 unit dari pusat)
-  const distTitan = Math.hypot(x - 180, z - -560);
-  const titanClearance = (distTitan - 118) * 1.35;
+  // Jaga lembah penyangga >= 55+ unit dari dinding terluar Colosseum Titan (radius ~68 -> min 134 unit dari pusat)
+  const distTitan = Math.hypot(x - 205, z - -518);
+  const titanClearance = (distTitan - 134) * 1.45;
 
   const signedDist = Math.min(zMargin, xMargin, titanClearance);
   if (signedDist <= 0) return 0;
@@ -253,6 +260,18 @@ export function getSnowWeight(x: number, z: number): number {
 
 export function isSnowBiome(x: number, z: number): boolean {
   return getSnowWeight(x, z) >= 0.45;
+}
+
+/**
+ * Faktor gradasi bioma Gurun Solaria kontinu (0.0 padang rumput -> 1.0 gurun pasir emas).
+ * Digunakan untuk gradasi mulus permukaan jalan Desa Utama <-> Gurun Solaria.
+ */
+export function getDesertFactor(x: number, z: number): number {
+  if (z >= 210 || getSnowWeight(x, z) > 0.35) return 0;
+  const wave = Math.sin(z * 0.006) * 110 + Math.cos(z * 0.015) * 35;
+  const warp = Math.sin(x * 0.01 + z * 0.012) * 45;
+  const signedDesertDist = -240 - (x + wave + warp);
+  return smoothstepBlend(-72, 48, signedDesertDist);
 }
 
 /**
@@ -337,10 +356,10 @@ export interface RiverSplineDef {
 }
 
 export const RIVER_NW_BRANCH: [number, number][] = [
-  [60, -820],   // Outlet Danau Titan Kuno
-  [42, -735],
+  [60, -766],   // Tepi bibir saluran keluar selatan Danau Titan Kuno (0% menembus tengah danau)
+  [44, -732],
   [15, -645],
-  [48, -545],   // Berkelok lembut menjauhi barat Colosseum Titan [180, -560]
+  [46, -545],   // Berkelok lembut menjauhi barat Colosseum Titan [205, -518]
   [-10, -440],
   [-45, -335],
   [-15, -225],
@@ -355,7 +374,9 @@ export const RIVER_DESERT_BRANCH: [number, number][] = [
   [-268, -220], // Mengalir membelok ke selatan gurun
   [-310, -175],
   [-295, -105],
-  [-265, -45],  // Bermuara mulus ke Teluk Dalam Barat Daya (0% ujung buntu)
+  [-265, -45],
+  [-245, -5],
+  [-230, 32],   // Tembus garis pantai bermuara ke Teluk Dalam Barat Daya (+30u ke laut dalam)
 ];
 
 export const RIVER_EAST_BRANCH: [number, number][] = [
@@ -366,11 +387,11 @@ export const RIVER_EAST_BRANCH: [number, number][] = [
   [290, -182],
   [380, -190],  // Lokasi Jembatan 4 Benteng Val-Kragor
   [465, -222],
-  [555, -275],  // Mengalir di antara Ibukota Astraea [575,-495] dan Hutan Kabut [760,-280]
+  [555, -275],  // Mengalir di antara Ibukota Astraea [575,-495] dan Hutan Kabut [668,-265]
   [635, -345],
   [725, -395],
   [835, -395],
-  [915, -365],  // Bermuara mulus ke Pesisir Laut Timur (0% ujung buntu)
+  [948, -360],  // Tembus garis pantai bermuara jauh ke Pesisir Laut Timur (+35u)
 ];
 
 export const RIVER_SOUTH_BRANCH: [number, number][] = [
@@ -379,7 +400,8 @@ export const RIVER_SOUTH_BRANCH: [number, number][] = [
   [95, -60],    // Lokasi Jembatan 2 Poros Timur Astraea
   [92, -25],
   [84, 15],
-  [72, 65],     // Muara Samudra Selatan
+  [74, 65],
+  [68, 102],    // Tembus garis pantai bermuara ke perairan laut dalam selatan (+35u)
 ];
 
 export const RIVER_SPLINES: RiverSplineDef[] = [
@@ -429,7 +451,7 @@ export function isStrictLandForProps(
   if (isFarOcean(x, z)) return false;
   const biome = getBiomeAt(x, z);
   if (biome === 'ocean' || biome === 'lake') return false;
-  if (isRiverZone(x, z, 8.5)) return false;
+  if (isRiverZone(x, z, 12.0)) return false;
   // Perairan Danau Titan Kuno [60, -820]
   if (Math.hypot(x - 60, z - -820) < 58) return false;
   const h = getHeight ? getHeight(x, z) : getProceduralContinentHeight(x, z);
@@ -589,6 +611,22 @@ export function getDistanceToRoad(px: number, pz: number): number {
     }
   }
   return minDist;
+}
+
+function getRoadCorridorInfo(px: number, pz: number): { dist: number; width: number } {
+  let minDist = Infinity;
+  let nearestWidth = 7.2;
+  for (const road of ROAD_SPLINES) {
+    const pts = road.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = distToSegment(px, pz, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+      if (d < minDist) {
+        minDist = d;
+        nearestWidth = road.width;
+      }
+    }
+  }
+  return { dist: minDist, width: nearestWidth };
 }
 
 export const getDistanceToNearestRoad = getDistanceToRoad;
@@ -756,8 +794,8 @@ const RAW_WORLD_LANDMARKS: LandmarkDef[] = [
     id: 'kawah_boss',
     name: 'Ancient Titan Colosseum Arena',
     nameId: 'Arena Colosseum Titan Kuno (Lv. 10)',
-    x: 180,
-    z: -560,
+    x: 205,
+    z: -518,
     level: 10,
     type: 'boss',
     icon: '🗿',
@@ -1267,19 +1305,34 @@ export function getProceduralContinentHeight(x: number, z: number): number {
     const edgeFromRuinsOut = Math.hypot(x - 600, z - -50) - 150;
     const edgeFromAstraeaOut = Math.hypot(x - 575, z - -495) - 165;
     const edgeFromSultanOut = Math.hypot(x - -540, z - -505) - 145;
-    const dCoast = Math.min(distCenter - coastR, edgeFromValOut, edgeFromRuinsOut, edgeFromAstraeaOut, edgeFromSultanOut);
-    if (dCoast <= 18) {
-      return lerpVal(0.05, -4.50, Math.max(0, dCoast) / 18); // Garis pantai pasir landai turun ke laut
+    const dBayCarve = x > -68 && x < 72 && z > 24 && z < 165 ? z - (21 + Math.pow((x - 16) / 62, 2) * 16) : -999;
+    const dCoast = dBayCarve > 0
+      ? Math.max(dBayCarve, distCenter - coastR)
+      : Math.min(distCenter - coastR, edgeFromValOut, edgeFromRuinsOut, edgeFromAstraeaOut, edgeFromSultanOut);
+    let oceanH = dCoast <= 18 ? lerpVal(0.05, -4.50, Math.max(0, dCoast) / 18) : -4.50;
+    // Pastikan palung muara seluruh sungai tetap tergali mulus menembus garis pantai ke laut dalam!
+    const dRivOcean = getDistanceToRiver(x, z);
+    if (dRivOcean < 12.5) {
+      const tRivBank = smoothstepBlend(3.2, 12.5, dRivOcean);
+      oceanH = Math.min(oceanH, lerpVal(-2.45, oceanH, tRivBank));
     }
-    return -4.50; // Kedalaman samudra terbuka
+    return oceanH;
   }
 
-  // D. Danau Air Tawar Titan Kuno [60, -820]
+  // D. Danau Air Tawar Titan Kuno [60, -820] & celah saluran keluar selatan menuju sungai
   if (biome === 'lake') {
     const distLake = Math.hypot(x - (lm.danau_titan?.x ?? 60), z - (lm.danau_titan?.z ?? -820));
-    if (distLake <= 42) return lm.danau_titan?.y ?? -2.50;
-    const t = smoothstepBlend(42, 60, distLake);
-    return lerpVal(lm.danau_titan?.y ?? -2.50, 2.20, t);
+    const dOutlet = distToSegment(x, z, 60, -792, 60, -752);
+    let lakeH = lm.danau_titan?.y ?? -2.50;
+    if (distLake > 42) {
+      const t = smoothstepBlend(42, 60, distLake);
+      lakeH = lerpVal(lm.danau_titan?.y ?? -2.50, 2.20, t);
+    }
+    if (dOutlet < 12.0) {
+      const tOut = smoothstepBlend(3.0, 12.0, dOutlet);
+      lakeH = Math.min(lakeH, lerpVal(-2.40, lakeH, tOut));
+    }
+    return lakeH;
   }
 
   const grassSample = sampleGrasslandFbm(x, z);
@@ -1383,9 +1436,9 @@ export function getProceduralContinentHeight(x: number, z: number): number {
       // Ibukota Kerajaan Emas Astraea [575, -495] — Box Plateau 170x170 (half 85 + 26 = 111, skirt 35)
       applyBoxPlateau(lm.astraea?.x ?? 575, lm.astraea?.z ?? -495, 85 + 26, 85 + 26, 35, lm.astraea?.y ?? 3.20);
 
-      // Arena Colosseum Reruntuhan Boss Titan Kuno [180, -560]
-      const titanX = lm.bossGolem?.x ?? lm.kawah_boss?.x ?? 180;
-      const titanZ = lm.bossGolem?.z ?? lm.kawah_boss?.z ?? -560;
+      // Arena Colosseum Reruntuhan Boss Titan Kuno [205, -518]
+      const titanX = lm.bossGolem?.x ?? lm.kawah_boss?.x ?? 205;
+      const titanZ = lm.bossGolem?.z ?? lm.kawah_boss?.z ?? -518;
       const titanR = lm.bossGolem?.flattenRadius ?? lm.kawah_boss?.flattenRadius ?? 68;
       applyPlateau(titanX, titanZ, titanR, 34, 4.50);
 
@@ -1424,15 +1477,24 @@ export function getProceduralContinentHeight(x: number, z: number): number {
       }
     }
 
-    // Perataan Koridor Jalan Raya mengikuti lekuk bukit lembut (0% parit dalam / gundukan patah)
-    const distRoad = getDistanceToRoad(x, z);
-    if (distRoad < 10.5) {
-      let roadGrade = slowFieldH;
+    // Perataan Koridor Jalan Raya (selebar roadWidth + 6 unit + bahu smoothstep) & pangkal mulut jembatan
+    const roadInfo = getRoadCorridorInfo(x, z);
+    const flatHalfSpan = roadInfo.width * 0.5 + 3.0; // Total lebar rata = roadWidth + 6.0 unit
+    const roadOuterSpan = flatHalfSpan + 4.8;
+    if (roadInfo.dist < roadOuterSpan) {
+      let roadGrade = slowFieldH * 0.65 + (biome === 'desert' ? 2.6 : 2.95) * 0.35;
       if (z > -20 && Math.abs(x - 20) < 18) {
         const harborT = smoothstepBlend(-18, 16, z);
         roadGrade = lerpVal(2.10, 0.30, harborT);
       }
-      const roadBlend = smoothstepBlend(3.8, 10.5, distRoad);
+      for (const b of BRIDGE_CONFIGS) {
+        const dBr = Math.hypot(x - b.x, z - b.z);
+        if (dBr < b.length * 0.5 + 32.0) {
+          const tBr = smoothstepBlend(b.length * 0.5 + 32.0, b.length * 0.5 + 2.0, dBr);
+          roadGrade = lerpVal(roadGrade, Math.max(1.95, b.y - 0.10), tBr);
+        }
+      }
+      const roadBlend = smoothstepBlend(flatHalfSpan, roadOuterSpan, roadInfo.dist);
       fieldH = lerpVal(roadGrade, fieldH, roadBlend);
     }
 
@@ -1443,32 +1505,34 @@ export function getProceduralContinentHeight(x: number, z: number): number {
   let rawSlowH = biome === 'desert' ? duneSample.slowDuneH : smoothRoadPlainsH;
   let landH = applySettlementAndRoadHeight(rawLandH, rawSlowH);
 
-  // E. Pegunungan Salju Utara Domain-Warped (Bebas Kotak & Jauh Utara dari Colosseum Titan)
+  // E. Pegunungan Salju Utara Domain-Warped (Diperluas Barat Laut & Timur Laut, Jauh dari Colosseum Titan)
   const snowMask = getSnowWeight(x, z);
   if (snowMask > 0.001) {
     const distLake = Math.hypot(x - (lm.danau_titan?.x ?? 60), z - (lm.danau_titan?.z ?? -820));
     const peakSum =
-      52 * Math.exp(-((x - -145) * (x - -145) + (z - -865) * (z - -865)) / (2 * 64 * 64)) +
-      62 * Math.exp(-((x - -90) * (x - -90) + (z - -955) * (z - -955)) / (2 * 70 * 70)) +
+      52 * Math.exp(-((x - -230) * (x - -230) + (z - -830) * (z - -830)) / (2 * 70 * 70)) +
+      56 * Math.exp(-((x - -155) * (x - -155) + (z - -880) * (z - -880)) / (2 * 68 * 68)) +
+      64 * Math.exp(-((x - -90) * (x - -90) + (z - -960) * (z - -960)) / (2 * 72 * 72)) +
       68 * Math.exp(-((x - 45) * (x - 45) + (z - -995) * (z - -995)) / (2 * 78 * 78)) +
-      60 * Math.exp(-((x - 155) * (x - 155) + (z - -945) * (z - -945)) / (2 * 68 * 68)) +
-      52 * Math.exp(-((x - 210) * (x - 210) + (z - -855) * (z - -855)) / (2 * 62 * 62)) +
-      36 * Math.exp(-((x - -150) * (x - -150) + (z - -775) * (z - -775)) / (2 * 54 * 54)) +
-      34 * Math.exp(-((x - 185) * (x - 185) + (z - -770) * (z - -770)) / (2 * 52 * 52));
+      62 * Math.exp(-((x - 165) * (x - 165) + (z - -945) * (z - -945)) / (2 * 72 * 72)) +
+      55 * Math.exp(-((x - 245) * (x - 245) + (z - -870) * (z - -870)) / (2 * 68 * 68)) +
+      46 * Math.exp(-((x - 310) * (x - 310) + (z - -810) * (z - -810)) / (2 * 62 * 62)) +
+      36 * Math.exp(-((x - -155) * (x - -155) + (z - -760) * (z - -760)) / (2 * 56 * 56)) +
+      34 * Math.exp(-((x - 235) * (x - 235) + (z - -745) * (z - -745)) / (2 * 54 * 54));
 
     const ridged1 = (1.0 - Math.abs(Math.sin(x * 0.020 + z * 0.015))) * 10.5;
     const ridged2 = (1.0 - Math.abs(Math.cos(x * 0.036 - z * 0.030))) * 6.5;
     const microDetail = Math.sin((x + z) * 0.055) * 2.2;
-    const targetPeakH = Math.max(8.0, Math.min(72.0, peakSum + ridged1 + ridged2 + microDetail));
+    const targetPeakH = Math.max(8.0, Math.min(74.0, peakSum + ridged1 + ridged2 + microDetail));
 
     let mountainTargetH = targetPeakH;
     if (distLake < 118) {
       const lakeValleyT = smoothstepBlend(58, 118, distLake);
       mountainTargetH = lerpVal(2.35, targetPeakH, lakeValleyT);
     }
-    const distTitanArena = Math.hypot(x - (lm.bossGolem?.x ?? 180), z - (lm.bossGolem?.z ?? -560));
-    if (distTitanArena < 128) {
-      mountainTargetH = lerpVal(4.50, mountainTargetH, smoothstepBlend(68, 128, distTitanArena));
+    const distTitanArena = Math.hypot(x - (lm.bossGolem?.x ?? 205), z - (lm.bossGolem?.z ?? -518));
+    if (distTitanArena < 138) {
+      mountainTargetH = lerpVal(4.50, mountainTargetH, smoothstepBlend(68, 138, distTitanArena));
     }
 
     landH = lerpVal(landH, mountainTargetH, snowMask);
@@ -1483,6 +1547,13 @@ export function getProceduralContinentHeight(x: number, z: number): number {
   if (inCoast < 16) {
     const tBeach = smoothstepBlend(0, 16, Math.max(0, inCoast));
     landH = lerpVal(0.05, landH, tBeach);
+  }
+
+  // Celah saluran keluar Danau Titan Kuno di bibir selatan [60, -766] agar air sungai menyambung tanpa gundukan salju
+  const distOutletCut = distToSegment(x, z, 60, -786, 60, -756);
+  if (distOutletCut < 12.0) {
+    const tOutCut = smoothstepBlend(3.0, 12.0, distOutletCut);
+    landH = Math.min(landH, lerpVal(-2.35, landH, tOutCut));
   }
 
   // A. Palung Sungai Halus & Area Bawah Jembatan (smoothstep bank falloff tanpa gigi gergaji)

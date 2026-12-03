@@ -4133,7 +4133,7 @@ export class GameEngine {
       targetX = BOSS_SAFE_ENTRANCES.boss_dragonfang.x;
       targetZ = BOSS_SAFE_ENTRANCES.boss_dragonfang.z;
       redirectRotY = BOSS_SAFE_ENTRANCES.boss_dragonfang.rotationY;
-    } else if (Math.hypot(targetX - 180, targetZ - -560) < 25) {
+    } else if (Math.hypot(targetX - 205, targetZ - -518) < 28) {
       targetX = BOSS_SAFE_ENTRANCES.boss_titan.x;
       targetZ = BOSS_SAFE_ENTRANCES.boss_titan.z;
       redirectRotY = BOSS_SAFE_ENTRANCES.boss_titan.rotationY;

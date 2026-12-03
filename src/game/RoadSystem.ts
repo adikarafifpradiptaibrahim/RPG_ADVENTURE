@@ -15,6 +15,7 @@ import {
   BridgeDef,
   isPointOnBridgeDeck,
   getDistanceToRiver,
+  getDesertFactor,
   WATER_LEVEL,
 } from './3d/worldData';
 
@@ -327,9 +328,13 @@ function createContinuousRibbonMesh(
   biome: RoadBiomeType
 ): THREE.Mesh {
   const positions: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
   const uvs: number[] = [];
   const halfW = width * 0.5;
+  const stoneColor = new THREE.Color(0x7c7972); // Batu abu-abu alami Desa Utama & padang rumput
+  const desertColor = new THREE.Color(0xd9be8b); // Pasir keemasan Gurun Solaria
+  const tmpColor = new THREE.Color();
 
   let totalDist = 0;
 
@@ -356,11 +361,11 @@ function createContinuousRibbonMesh(
     const rightX = cur.x - nx * halfW;
     const rightZ = cur.z - nz * halfW;
 
-    // Requirement 3: vertex.y = getTerrainHeight(x, z) + 0.05
-    let leftY = yFunc(leftX, leftZ) + 0.05;
-    let rightY = yFunc(rightX, rightZ) + 0.05;
+    const centerY = yFunc(cur.x, cur.z);
+    let leftY = Math.max(yFunc(leftX, leftZ), centerY) + 0.065;
+    let rightY = Math.max(yFunc(rightX, rightZ), centerY) + 0.065;
 
-    // PENYELARASAN ABUTMENT KEPALA JEMBATAN:
+    // PENYELARASAN HALUS PANGKAL JEMBATAN AGAR TIDAK ADA PUNCAK TANAH MENEMBUS JALAN:
     for (const b of BRIDGE_CONFIGS) {
       const dxB = cur.x - b.x;
       const dzB = cur.z - b.z;
@@ -368,15 +373,24 @@ function createContinuousRibbonMesh(
       const sin = Math.sin(b.rotationY);
       const lx = dxB * cos - dzB * sin;
       const lz = dxB * sin + dzB * cos;
-      if (Math.abs(lx) <= b.length * 0.5 + 4.5 && Math.abs(lz) <= b.width * 0.85) {
-        const approachTargetY = b.y - 0.12;
-        leftY = Math.min(approachTargetY, leftY);
-        rightY = Math.min(approachTargetY, rightY);
+      if (Math.abs(lx) <= b.length * 0.5 + 8.0 && Math.abs(lz) <= b.width * 0.95) {
+        const edgeDist = Math.max(0, Math.abs(lx) - b.length * 0.5);
+        const lipT = Math.max(0, Math.min(1, 1 - edgeDist / 8.0));
+        const targetBridgeY = b.y + 0.04;
+        leftY = leftY + (targetBridgeY - leftY) * lipT;
+        rightY = rightY + (targetBridgeY - rightY) * lipT;
       }
     }
 
     positions.push(leftX, leftY, leftZ, rightX, rightY, rightZ);
     uvs.push(0, totalDist / 3.2, 1, totalDist / 3.2);
+
+    const dFactorL = biome === 'desert' ? Math.max(getDesertFactor(leftX, leftZ), leftX < -310 ? 1 : 0) : getDesertFactor(leftX, leftZ);
+    const dFactorR = biome === 'desert' ? Math.max(getDesertFactor(rightX, rightZ), rightX < -310 ? 1 : 0) : getDesertFactor(rightX, rightZ);
+    tmpColor.copy(stoneColor).lerp(desertColor, dFactorL);
+    colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+    tmpColor.copy(stoneColor).lerp(desertColor, dFactorR);
+    colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
 
     // Quad Strip Triangles: Hentikan pita jalan di bentang jembatan, ramp, dan zona air sungai agar 0% tembusan
     if (i < points.length - 1) {
@@ -402,19 +416,21 @@ function createContinuousRibbonMesh(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
   const isPlains = biome === 'plains';
   const mat = new THREE.MeshStandardMaterial({
-    color: isPlains ? 0x8c7a65 : 0xd9be8b, // Cokelat hangat (#8c7a65) / Krem pasir padat (#d9be8b)
-    roughness: isPlains ? 0.96 : 0.92,
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: isPlains ? 0.95 : 0.92,
     metalness: 0.04,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
@@ -452,14 +468,13 @@ function createCobblestoneDetailMesh(
   }
 
   roads.forEach((road) => {
-    if (road.def.biome !== 'plains') return;
-
     const pts = road.points;
     const halfW = road.def.width * 0.5;
 
     for (let i = 0; i < pts.length - 1; i++) {
       const cur = pts[i];
       const next = pts[i + 1];
+      if (getDesertFactor(cur.x, cur.z) >= 0.65) continue;
 
       // Jangan spawn batu di atas jembatan, ramp pendekatan, zona air sungai, atau di dalam tembok benteng/istana
       if (Math.abs(cur.z - 47) <= 3.0 && cur.x >= 135.5 && cur.x <= 154.5) continue;
@@ -560,6 +575,7 @@ function createSandstonePaversMesh(
     const next = pts[i + 1];
 
     // Bebaskan pita jembatan, ramp pendekatan, dan zona perairan dari taburan batu pasir
+    if (getDesertFactor(cur.x, cur.z) < 0.45) continue;
     if (isPointOnBridgeDeck(cur.x, cur.z, 3.8)) continue;
     if (isRiverZone(cur.x, cur.z, 9.0)) continue;
     if (yFunc(cur.x, cur.z) <= WATER_LEVEL + 0.25) continue;

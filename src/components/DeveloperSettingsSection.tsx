@@ -313,11 +313,11 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
               disabled={actionsDisabled || !onTeleportPreset}
               onClick={() => {
                 const res = onTeleportPreset?.('titan');
-                showTempFeedback(true, res ? `Teleport ke ${res.label}` : 'Teleport ke Gerbang Colosseum Titan [180, -478]');
+                showTempFeedback(true, res ? `Teleport ke ${res.label}` : 'Teleport ke Gerbang Colosseum Titan [205, -436]');
               }}
               className="rounded-lg border border-emerald-500/40 bg-emerald-950/45 hover:bg-emerald-900/60 disabled:opacity-40 disabled:cursor-not-allowed px-2.5 py-2 text-xs font-semibold text-emerald-200 transition cursor-pointer text-left"
             >
-              🗿 Titan Kuno <span className="block text-[10px] text-emerald-300/75 font-mono">Gerbang Luar [180, -478]</span>
+              🗿 Titan Kuno <span className="block text-[10px] text-emerald-300/75 font-mono">Gerbang Luar [205, -436]</span>
             </button>
 
             <button

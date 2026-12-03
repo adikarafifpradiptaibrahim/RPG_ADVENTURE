@@ -491,40 +491,40 @@ void main() {
   float edgeFoam = 0.0;
   if (uQualityTier >= 0.5) {
     float detailFade = 1.0 - smoothstep(18.0, 90.0, camDist);
-    float r1 = sin(vWorldPos.x * 0.55 + uTime * 1.2) * cos(vWorldPos.z * 0.50 + uTime * 1.0);
-    float r2 = cos(vWorldPos.x * 0.38 - vWorldPos.z * 0.45 - uTime * 1.3);
-    N = normalize(vec3(r1 * 0.045 * detailFade, 1.0, r2 * 0.045 * detailFade));
+    float r1 = sin(vWorldPos.x * 0.55 + uTime * 1.1) * cos(vWorldPos.z * 0.50 + uTime * 0.9);
+    float r2 = cos(vWorldPos.x * 0.38 - vWorldPos.z * 0.45 - uTime * 1.1);
+    N = normalize(vec3(r1 * 0.015 * detailFade, 1.0, r2 * 0.015 * detailFade));
 
-    float rimNoise = 0.65 + 0.35 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.75 + uTime * 1.2);
-    edgeFoam = (1.0 - smoothstep(0.0, 0.09, centerFactor)) * rimNoise * 0.28;
+    float rimNoise = 0.65 + 0.35 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.75 + uTime * 1.1);
+    edgeFoam = (1.0 - smoothstep(0.0, 0.08, centerFactor)) * rimNoise * 0.09;
   }
 
-  // Mirror-like Fresnel reflection of active sky zenith & horizon
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+  // Natural flat pond/lake Fresnel reflection without harsh spherical bulge highlights
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
   vec3 skyReflect = mix(uSkyHorizon, uSkyZenith, 0.45);
-  col = mix(col, skyReflect, fresnel * 0.64);
+  col = mix(col, skyReflect, fresnel * 0.34);
 
   if (uSunDir.y > 0.02) {
     vec3 H = normalize(normalize(uSunDir) + V);
     float ndoth = max(dot(N, H), 0.0);
-    float spec = pow(ndoth, 22.0) * 0.26 + pow(ndoth, 88.0) * 0.82;
+    float spec = pow(ndoth, 96.0) * 0.16;
     col += uSunColor * spec * smoothstep(0.02, 0.20, uSunDir.y);
   }
   if (uMoonDir.y > 0.02) {
     vec3 H = normalize(normalize(uMoonDir) + V);
     float ndoth = max(dot(N, H), 0.0);
-    float spec = pow(ndoth, 18.0) * 0.24 + pow(ndoth, 64.0) * 0.48;
+    float spec = pow(ndoth, 64.0) * 0.14;
     col += uMoonColor * spec * smoothstep(0.02, 0.20, uMoonDir.y) * (0.35 + 0.65 * uIsNight);
   }
 
   if (edgeFoam > 0.001) {
     vec3 foamCol = mix(vec3(0.90, 0.96, 1.0), vec3(0.42, 0.55, 0.72), uIsNight * 0.78);
-    col = mix(col, foamCol, clamp(edgeFoam, 0.0, 0.42));
+    col = mix(col, foamCol, clamp(edgeFoam, 0.0, 0.18));
   }
 
-  // Soft shoreline translucency so stones/sandbeds remain clearly visible near banks
-  float alpha = mix(0.56, 0.85, smoothstep(0.0, 0.42, centerFactor));
-  alpha = max(alpha, edgeFoam * 0.45);
+  // Feathered translucent shore edge so valley ponds sit naturally inside the terrain basin
+  float alpha = mix(0.12, 0.76, smoothstep(0.0, 0.28, centerFactor));
+  alpha = max(alpha, edgeFoam * 0.25);
 
   col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, camDist));
 
@@ -826,9 +826,9 @@ export class WaterSystem {
     this.registerCalmCircle({
       id: 'titan_outlet_pool',
       x: 60,
-      z: -764,
-      radius: 9.5,
-      surfaceY: -0.22,
+      z: -766,
+      radius: 7.4,
+      surfaceY: -0.26,
       waterType: 'pond',
       preset: 'glacial_titan',
     });

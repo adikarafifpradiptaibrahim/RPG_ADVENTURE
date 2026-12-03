@@ -143,8 +143,8 @@ export const REGIONS: RegionInfo[] = [
     description: 'A colossal ancient colosseum arena in the north rocky mountains, domain of the legendary Boss Titan Kuno.',
     descriptionId: 'Arena reruntuhan colosseum kuno megah di dataran tinggi pegunungan timur-utara, arena World Boss Titan Kuno.',
     color: '#ea580c',
-    bounds: { minX: 120, maxX: 240, minZ: -620, maxZ: -500 },
-    center: [180, -560],
+    bounds: { minX: 140, maxX: 270, minZ: -585, maxZ: -450 },
+    center: [205, -518],
     recommendedLevel: 10,
   },
 ];
@@ -218,7 +218,7 @@ export const WAYPOINTS: {
     nameId: 'Gerbang Luar Colosseum Titan Kuno (Lv. 10)',
     regionId: 'kawah_cacing_purba',
     icon: '🗿',
-    pos: [180, -478],
+    pos: [205, -436],
     desc: 'Gerbang luar selatan Colosseum Titan Kuno (aman dari aggro langsung boss)',
   },
   {
@@ -328,8 +328,8 @@ export function getCurrentRegion(x: number, z: number): RegionInfo {
     return REGIONS.find((r) => r.id === 'kaldera_naga_api') || REGIONS[10];
   }
 
-  // 2. Arena Colosseum World Boss Titan Kuno [180, -560]
-  if (Math.hypot(x - 180, z - -560) <= 78) {
+  // 2. Arena Colosseum World Boss Titan Kuno [205, -518]
+  if (Math.hypot(x - 205, z - -518) <= 78) {
     return REGIONS.find((r) => r.id === 'kawah_cacing_purba') || REGIONS[11];
   }
 
