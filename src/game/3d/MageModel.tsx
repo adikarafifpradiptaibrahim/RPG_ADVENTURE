@@ -14,7 +14,9 @@ import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
  * dan grimoire melayang di samping pinggang.
  */
 export const USE_LEGACY_MAGE = false;
-export { createLegacyMageMesh } from './MageModel_v1_backup';
+export function createLegacyMageMesh(tier: number = 1): PlayerMeshObjects {
+  return createHeroicMageMesh(tier);
+}
 
 /**
  * ============================================================================

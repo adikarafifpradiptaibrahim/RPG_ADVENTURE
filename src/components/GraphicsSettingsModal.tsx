@@ -130,20 +130,32 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
     };
   }, []);
 
-  // Sync profile & audio settings when opened
+  // Sync profile, audio, and control settings when opened or when another modal updates settings
   useEffect(() => {
-    if (isOpen) {
+    const syncAll = () => {
       const data = getGuestSaveData();
       setGuestProfileState(data.guestProfile);
       setDisplayNameInput(data.guestProfile.displayName);
       setSettings(loadGraphicsSettings(isMobileProfile));
-      setResetConfirmStep('none');
-      setResetSuccessNotice(false);
-      setManualSyncMsg(null);
       setIsMuted(soundManager.getMuted());
       setBgmVolumeState(soundManager.getBgmVolume());
       setSfxVolumeState(soundManager.getSfxVolume());
+      setControlModeState(getSavedControlMode());
+      setMouseSensitivityState(getMouseSensitivityMultiplier());
+    };
+
+    if (isOpen) {
+      syncAll();
+      setResetConfirmStep('none');
+      setResetSuccessNotice(false);
+      setManualSyncMsg(null);
     }
+
+    const onChanged = () => {
+      if (isOpen) syncAll();
+    };
+    window.addEventListener('eldoria_guest_save_changed', onChanged);
+    return () => window.removeEventListener('eldoria_guest_save_changed', onChanged);
   }, [isOpen, isMobileProfile]);
 
   if (!isOpen) return null;
@@ -471,7 +483,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                     <span className="text-[10px] text-stone-400 leading-tight">
                       {isMobileProfile
                         ? '0 Shadow • DPR 0.75 • Far 160'
-                        : '0 Shadow • DPR 1.0 • Far 320'}
+                        : '0 Shadow • DPR 0.8 • Far 180'}
                     </span>
                   </button>
 
@@ -490,7 +502,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                     <span className="text-[10px] text-stone-400 leading-tight">
                       {isMobileProfile
                         ? 'Shadow 512 • DPR 1.0 • Far 250'
-                        : 'Shadow 1024 • DPR 1.25 • Far 520'}
+                        : 'Shadow 1024 • DPR 1.0 • Far 270'}
                     </span>
                   </button>
 
@@ -509,7 +521,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                     <span className="text-[10px] text-stone-400 leading-tight">
                       {isMobileProfile
                         ? 'Shadow 1024 • DPR 1.4 • Far 380'
-                        : 'Shadow 1536 • DPR 1.6 • Far 740'}
+                        : 'Shadow 1536 • DPR 1.5 • Far 480'}
                     </span>
                   </button>
 
@@ -527,7 +539,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                         {settings.preset === 'ultra' && <Check className="w-3.5 h-3.5 text-purple-400" />}
                       </div>
                       <span className="text-[10px] text-stone-400 leading-tight">
-                        Shadow 2048 • DPR 2.0 • Far 950 • Bloom
+                        Shadow 2048 • DPR 2.0 • Far 850 • Bloom
                       </span>
                     </button>
                   )}
@@ -562,9 +574,9 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={isMobileProfile ? '140' : '320'}
-                    max={isMobileProfile ? '380' : '950'}
-                    step={isMobileProfile ? '10' : '20'}
+                    min={isMobileProfile ? '140' : '180'}
+                    max={isMobileProfile ? '380' : '850'}
+                    step={isMobileProfile ? '10' : '10'}
                     value={settings.renderDistance}
                     onChange={(e) => handleUpdateGraphics({ renderDistance: parseInt(e.target.value, 10) })}
                     className="w-full accent-amber-500 cursor-pointer"

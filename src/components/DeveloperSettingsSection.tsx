@@ -21,7 +21,7 @@ import {
   updateDevTestingSettings,
 } from '../game/storage/devTestingManager';
 
-export type DevTeleportPreset = 'ignis' | 'jarrus' | 'titan' | 'village';
+export type DevTeleportPreset = 'ignis' | 'jarrus' | 'titan' | 'village' | 'mage_tower';
 
 export interface DeveloperSettingsSectionProps {
   isInGameplay?: boolean;
@@ -330,6 +330,18 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
               className="rounded-lg border border-stone-500/40 bg-stone-800/75 hover:bg-stone-700/80 disabled:opacity-40 disabled:cursor-not-allowed px-2.5 py-2 text-xs font-semibold text-stone-200 transition cursor-pointer text-left"
             >
               🏘️ Desa Eldoria <span className="block text-[10px] text-stone-400 font-mono">Titik Aman</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={actionsDisabled || !onTeleportPreset}
+              onClick={() => {
+                const res = onTeleportPreset?.('mage_tower');
+                showTempFeedback(true, res ? `Teleport ke ${res.label}` : 'Teleport ke Pelataran Mage Tower [270, -236]');
+              }}
+              className="col-span-2 rounded-lg border border-indigo-500/40 bg-indigo-950/45 hover:bg-indigo-900/60 disabled:opacity-40 disabled:cursor-not-allowed px-2.5 py-2 text-xs font-semibold text-indigo-200 transition cursor-pointer text-left"
+            >
+              ⚡ Mage Tower Puncak Halilintar <span className="block text-[10px] text-indigo-300/75 font-mono">Pelataran Pintu [270, -236]</span>
             </button>
           </div>
         </div>

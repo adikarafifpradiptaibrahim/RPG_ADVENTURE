@@ -35,11 +35,13 @@ import { getLandmarkLayout } from './worldLayoutConfig';
 import { SmoothLoadScheduler } from '../utils/asyncLoader';
 import type { WorldCachePayload } from '../storage/worldCacheManager';
 import type { WaterSystem } from './waterSystem';
+import { mergeStaticMeshesInGroup } from './meshMergeUtils';
 
 export { getTerrainVertexColor };
 
 export interface WorldEnvironmentResult {
   group: THREE.Group;
+  zoneGroups?: Array<{ id: string; group: THREE.Group; centerX: number; centerZ: number }>;
   colliders: WorldCollider[];
   update: (delta: number, time: number) => void;
   setVegetationVisible: (visible: boolean) => void;
@@ -417,8 +419,8 @@ export async function buildWorldEnvironmentAsync(
 
   const animatedLights: { light: THREE.PointLight; baseIntensity: number; speed: number }[] = [];
   const animatedFlames: { mesh: THREE.Mesh; baseScale: THREE.Vector3; speed: number }[] = [];
-  const animatedMistPlanes: { mesh: THREE.Mesh; baseY: number; speed: number }[] = [];
   const animatedSpores: { mesh: THREE.Mesh; basePos: THREE.Vector3; speed: number; phase: number }[] = [];
+  const animatedWindmillBlades: THREE.Group[] = [];
   let windmillBladesGroup: THREE.Group | null = null;
 
   let tLastEnvYield = performance.now();
@@ -2102,6 +2104,7 @@ export async function buildWorldEnvironmentAsync(
 
     const flameMesh = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.8, 8), matOrangeFire);
     flameMesh.position.y = 3.9;
+    flameMesh.userData.isAnimated = true;
     brazierGroup.add(flameMesh);
 
     animatedFlames.push({
@@ -2114,6 +2117,7 @@ export async function buildWorldEnvironmentAsync(
     colliders.push({ type: 'circle', x: brX, z: brZ, radius: 1.7, label: `Anglo Api Kuno Colosseum ${bIdx + 1}` });
   }
 
+  mergeStaticMeshesInGroup(colosseumGroup, { namePrefix: 'Colosseum' });
   envGroup.add(colosseumGroup);
 
   // ============================================================================
@@ -3307,7 +3311,12 @@ export async function buildWorldEnvironmentAsync(
           dummy.updateMatrix();
           boulderMesh.setMatrixAt(boulderAssigned, dummy.matrix);
           boulderAssigned++;
-        } else if (sw < 0.2 && logAssigned < FALLEN_LOG_COUNT && Math.random() > 0.72) {
+        } else if (
+          sw < 0.12 &&
+          logAssigned < FALLEN_LOG_COUNT &&
+          Math.random() > 0.65 &&
+          (Math.hypot(bx - 668, bz - -265) < 88 || (bx >= 160 && bx <= 340 && bz >= 10 && bz <= 135))
+        ) {
           const lScale = 0.8 + Math.random() * 0.55;
           dummy.position.set(bx, by - 0.05, bz);
           dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
@@ -4054,62 +4063,474 @@ export async function buildWorldEnvironmentAsync(
   const mistForestGroup = new THREE.Group();
   mistForestGroup.name = 'ZoneO_MistForest';
 
+  const mfCx = 668;
+  const mfCz = -265;
   const matDeepPine = new THREE.MeshStandardMaterial({
     color: 0x14532d,
-    roughness: 0.85,
+    roughness: 0.88,
     flatShading: true,
   });
-  const matMistPlane = new THREE.MeshBasicMaterial({
-    color: 0xe2e8f0,
-    transparent: true,
-    opacity: 0.18,
-    depthWrite: false,
-    side: THREE.DoubleSide,
+  const matMossCanopy = new THREE.MeshStandardMaterial({
+    color: 0x365314,
+    roughness: 0.9,
+    flatShading: true,
+  });
+  const matDarkFern = new THREE.MeshStandardMaterial({
+    color: 0x1a4731,
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const matGlowMushroom = new THREE.MeshStandardMaterial({
+    color: 0x5eead4,
+    emissive: 0x14b8a6,
+    emissiveIntensity: 1.35,
+    roughness: 0.4,
+  });
+  const matLanternGlow = new THREE.MeshStandardMaterial({
+    color: 0xa7f3d0,
+    emissive: 0x34d399,
+    emissiveIntensity: 1.65,
+    roughness: 0.3,
   });
 
-  // 1. Kumpulan Pohon Pinus Gelap Rapat
-  for (let px = 730; px <= 790; px += 14) {
-    for (let pz = -310; pz <= -250; pz += 14) {
-      const offsetX = px + (Math.sin(px * 1.5 + pz) * 5.0);
-      const offsetZ = pz + (Math.cos(pz * 1.8 + px) * 5.0);
-      if (isDesertBiome(offsetX, offsetZ)) continue;
-      const py = getTerrainHeight(offsetX, offsetZ);
+  // 1A. InstancedMesh Pohon Pinus Tinggi (radius 11..77, koridor jalan tetap bersih)
+  const MF_PINE_MAX = 115;
+  const mfPineTrunkGeo = new THREE.CylinderGeometry(0.28, 0.48, 4.6, 5);
+  mfPineTrunkGeo.translate(0, 2.3, 0);
+  const mfPineConeLowGeo = new THREE.ConeGeometry(2.5, 4.4, 6);
+  mfPineConeLowGeo.translate(0, 5.2, 0);
+  const mfPineConeTopGeo = new THREE.ConeGeometry(1.75, 3.8, 6);
+  mfPineConeTopGeo.translate(0, 7.6, 0);
 
-      const tree = new THREE.Group();
-      tree.position.set(offsetX, py, offsetZ);
-      const s = 1.0 + Math.random() * 0.45;
-      tree.scale.set(s, s, s);
+  const mfPineTrunks = new THREE.InstancedMesh(mfPineTrunkGeo, matWoodDark, MF_PINE_MAX);
+  const mfPineConesLow = new THREE.InstancedMesh(mfPineConeLowGeo, matDeepPine, MF_PINE_MAX);
+  const mfPineConesTop = new THREE.InstancedMesh(mfPineConeTopGeo, matDeepPine, MF_PINE_MAX);
+  mfPineTrunks.castShadow = false;
+  mfPineConesLow.castShadow = false;
+  mfPineConesTop.castShadow = false;
+  mfPineTrunks.userData.isFarFoliage = true;
+  mfPineConesLow.userData.isFarFoliage = true;
+  mfPineConesTop.userData.isFarFoliage = true;
 
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 3.5, 5), matWoodDark);
-      trunk.position.y = 1.75;
-      trunk.castShadow = true;
-      tree.add(trunk);
+  let mfPineCount = 0;
+  for (let i = 0; i < 180 && mfPineCount < MF_PINE_MAX; i++) {
+    const ang = i * 2.39996;
+    const rad = 11 + Math.sqrt((i + 1) / 180) * 66;
+    const tx = mfCx + Math.cos(ang) * rad;
+    const tz = mfCz + Math.sin(ang) * rad;
+    if (isDesertBiome(tx, tz) || !isValidDryLand(tx, tz, 1.5) || getDistanceToNearestRoad(tx, tz) < 7.2) continue;
+    const ty = getTerrainHeight(tx, tz);
+    if (ty < 0.6) continue;
+    const s = 0.95 + ((i * 7) % 10) * 0.065;
+    dummy.position.set(tx, ty, tz);
+    dummy.rotation.set(0, (i * 1.13) % (Math.PI * 2), 0);
+    dummy.scale.set(s, s * (1.0 + ((i % 3) * 0.12)), s);
+    dummy.updateMatrix();
+    mfPineTrunks.setMatrixAt(mfPineCount, dummy.matrix);
+    mfPineConesLow.setMatrixAt(mfPineCount, dummy.matrix);
+    mfPineConesTop.setMatrixAt(mfPineCount, dummy.matrix);
+    mfPineCount++;
+    colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.72 * s, label: 'Pinus Tinggi Hutan Kabut' });
+  }
+  mfPineTrunks.count = mfPineCount;
+  mfPineConesLow.count = mfPineCount;
+  mfPineConesTop.count = mfPineCount;
+  mfPineTrunks.instanceMatrix.needsUpdate = true;
+  mfPineConesLow.instanceMatrix.needsUpdate = true;
+  mfPineConesTop.instanceMatrix.needsUpdate = true;
+  mistForestGroup.add(mfPineTrunks, mfPineConesLow, mfPineConesTop);
 
-      const foliage = new THREE.Mesh(new THREE.ConeGeometry(2.4, 5.5, 5), matDeepPine);
-      foliage.position.y = 5.2;
-      foliage.castShadow = true;
-      tree.add(foliage);
+  // 1B. InstancedMesh Pohon Tua Berlumut
+  const MF_OLD_MAX = 48;
+  const mfOldTrunkGeo = new THREE.CylinderGeometry(0.42, 0.72, 3.8, 6);
+  mfOldTrunkGeo.translate(0, 1.9, 0);
+  const mfOldCrownGeo = new THREE.DodecahedronGeometry(2.7, 1);
+  mfOldCrownGeo.translate(0, 4.9, 0);
+  const mfOldTrunks = new THREE.InstancedMesh(mfOldTrunkGeo, matWoodRustic, MF_OLD_MAX);
+  const mfOldCrowns = new THREE.InstancedMesh(mfOldCrownGeo, matMossCanopy, MF_OLD_MAX);
+  mfOldTrunks.castShadow = false;
+  mfOldCrowns.castShadow = false;
+  mfOldTrunks.userData.isFarFoliage = true;
+  mfOldCrowns.userData.isFarFoliage = true;
 
-      mistForestGroup.add(tree);
-      colliders.push({ type: 'circle', x: offsetX, z: offsetZ, radius: 0.9 * s, label: 'Pinus Hutan Kabut' });
-    }
+  let mfOldCount = 0;
+  for (let i = 0; i < 90 && mfOldCount < MF_OLD_MAX; i++) {
+    const ang = i * 2.39996 + 0.85;
+    const rad = 14 + Math.sqrt((i + 1) / 90) * 60;
+    const tx = mfCx + Math.cos(ang) * rad;
+    const tz = mfCz + Math.sin(ang) * rad;
+    if (isDesertBiome(tx, tz) || !isValidDryLand(tx, tz, 1.5) || getDistanceToNearestRoad(tx, tz) < 7.8) continue;
+    const ty = getTerrainHeight(tx, tz);
+    if (ty < 0.6) continue;
+    const s = 0.9 + ((i * 5) % 8) * 0.08;
+    dummy.position.set(tx, ty, tz);
+    dummy.rotation.set(0, (i * 0.97) % (Math.PI * 2), 0);
+    dummy.scale.set(s, s, s);
+    dummy.updateMatrix();
+    mfOldTrunks.setMatrixAt(mfOldCount, dummy.matrix);
+    mfOldCrowns.setMatrixAt(mfOldCount, dummy.matrix);
+    mfOldCount++;
+    colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.95 * s, label: 'Pohon Tua Berlumut' });
+  }
+  mfOldTrunks.count = mfOldCount;
+  mfOldCrowns.count = mfOldCount;
+  mfOldTrunks.instanceMatrix.needsUpdate = true;
+  mfOldCrowns.instanceMatrix.needsUpdate = true;
+  mistForestGroup.add(mfOldTrunks, mfOldCrowns);
+
+  // 2. Batu Besar Berlumut, Pakis Gelap, & Jamur Berpijar Redup (0 PointLight)
+  const MF_ROCK_MAX = 36;
+  const mfRockGeo = new THREE.DodecahedronGeometry(1.7, 1);
+  const mfRocksMesh = new THREE.InstancedMesh(mfRockGeo, matMossStone, MF_ROCK_MAX);
+  mfRocksMesh.castShadow = false;
+  let mfRockCount = 0;
+  for (let i = 0; i < 65 && mfRockCount < MF_ROCK_MAX; i++) {
+    const ang = i * 1.91;
+    const rad = 10 + ((i * 19) % 62);
+    const rx = mfCx + Math.cos(ang) * rad;
+    const rz = mfCz + Math.sin(ang) * rad;
+    if (!isValidDryLand(rx, rz, 1.8) || getDistanceToNearestRoad(rx, rz) < 7.0) continue;
+    const ry = getTerrainHeight(rx, rz);
+    const rs = 0.85 + (i % 5) * 0.32;
+    dummy.position.set(rx, ry + rs * 0.5, rz);
+    dummy.rotation.set((i % 3) * 0.25, i * 0.8, (i % 4) * 0.15);
+    dummy.scale.set(rs * 1.25, rs * 0.82, rs);
+    dummy.updateMatrix();
+    mfRocksMesh.setMatrixAt(mfRockCount, dummy.matrix);
+    mfRockCount++;
+    colliders.push({ type: 'circle', x: rx, z: rz, radius: rs * 1.5, label: 'Batu Besar Berlumut' });
+  }
+  mfRocksMesh.count = mfRockCount;
+  mfRocksMesh.instanceMatrix.needsUpdate = true;
+  mistForestGroup.add(mfRocksMesh);
+
+  const MF_FERN_MAX = 140;
+  const mfFernGeo = new THREE.ConeGeometry(0.85, 0.72, 5);
+  mfFernGeo.translate(0, 0.36, 0);
+  const mfFernsMesh = new THREE.InstancedMesh(mfFernGeo, matDarkFern, MF_FERN_MAX);
+  mfFernsMesh.castShadow = false;
+  mfFernsMesh.userData.noCastShadow = true;
+  let mfFernCount = 0;
+  for (let i = 0; i < 200 && mfFernCount < MF_FERN_MAX; i++) {
+    const ang = i * 2.39996 + 0.3;
+    const rad = 6 + Math.sqrt((i + 1) / 200) * 68;
+    const fx = mfCx + Math.cos(ang) * rad;
+    const fz = mfCz + Math.sin(ang) * rad;
+    if (!isValidDryLand(fx, fz, 1.0) || getDistanceToNearestRoad(fx, fz) < 5.0) continue;
+    const fy = getTerrainHeight(fx, fz);
+    const fs = 0.75 + (i % 5) * 0.2;
+    dummy.position.set(fx, fy - 0.05, fz);
+    dummy.rotation.set(0, i * 0.7, 0);
+    dummy.scale.set(fs * 1.25, fs, fs * 1.25);
+    dummy.updateMatrix();
+    mfFernsMesh.setMatrixAt(mfFernCount, dummy.matrix);
+    mfFernCount++;
+  }
+  mfFernsMesh.count = mfFernCount;
+  mfFernsMesh.instanceMatrix.needsUpdate = true;
+  mistForestGroup.add(mfFernsMesh);
+
+  const MF_SHROOM_MAX = 72;
+  const mfShroomGeo = new THREE.ConeGeometry(0.26, 0.24, 6);
+  mfShroomGeo.translate(0, 0.26, 0);
+  const mfShroomsMesh = new THREE.InstancedMesh(mfShroomGeo, matGlowMushroom, MF_SHROOM_MAX);
+  mfShroomsMesh.castShadow = false;
+  mfShroomsMesh.userData.noCastShadow = true;
+  let mfShroomCount = 0;
+  for (let i = 0; i < 110 && mfShroomCount < MF_SHROOM_MAX; i++) {
+    const ang = i * 2.13;
+    const rad = 7 + ((i * 17) % 58);
+    const sx = mfCx + Math.cos(ang) * rad;
+    const sz = mfCz + Math.sin(ang) * rad;
+    if (!isValidDryLand(sx, sz, 1.0) || getDistanceToNearestRoad(sx, sz) < 4.8) continue;
+    const sy = getTerrainHeight(sx, sz);
+    const ss = 0.8 + (i % 4) * 0.3;
+    dummy.position.set(sx, sy, sz);
+    dummy.rotation.set(0, i * 1.1, 0);
+    dummy.scale.set(ss, ss, ss);
+    dummy.updateMatrix();
+    mfShroomsMesh.setMatrixAt(mfShroomCount, dummy.matrix);
+    mfShroomCount++;
+  }
+  mfShroomsMesh.count = mfShroomCount;
+  mfShroomsMesh.instanceMatrix.needsUpdate = true;
+  mistForestGroup.add(mfShroomsMesh);
+
+  // 3. Lentera Batu Kuno Tepi Jalan Hutan Kabut (Emissive ringan, 0 PointLight)
+  const lanternCoords: [number, number][] = [
+    [605, -162], [622, -196], [642, -218], [656, -242], [676, -252], [662, -278],
+  ];
+  for (const [lx, lz] of lanternCoords) {
+    if (!isValidDryLand(lx, lz, 1.2) || getDistanceToNearestRoad(lx, lz) < 3.5) continue;
+    const ly = getTerrainHeight(lx, lz);
+    const lanternGroup = new THREE.Group();
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.85, 0.62), matMossStone);
+    pillar.position.y = 0.92;
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.48, 0.44), matLanternGlow);
+    core.position.y = 2.08;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.48, 4), matStoneDarkCrag);
+    cap.rotation.y = Math.PI / 4;
+    cap.position.y = 2.52;
+    lanternGroup.add(pillar, core, cap);
+    lanternGroup.position.set(lx, ly, lz);
+    mistForestGroup.add(lanternGroup);
+    colliders.push({ type: 'circle', x: lx, z: lz, radius: 0.65, label: 'Lentera Batu Hutan Kabut' });
   }
 
-  // 2. Lembaran Kabut Tipis Melayang (Mist Planes)
-  const mistCenters = [
-    [745, -295], [775, -290], [760, -265], [740, -260], [785, -275],
-  ];
-  mistCenters.forEach(([mx, mz], idx) => {
-    const my = getTerrainHeight(mx, mz);
-    const planeGeo = new THREE.PlaneGeometry(28, 28);
-    planeGeo.rotateX(-Math.PI / 2);
-    const plane = new THREE.Mesh(planeGeo, matMistPlane);
-    plane.position.set(mx, my + 1.2 + idx * 0.2, mz);
-    mistForestGroup.add(plane);
-    animatedMistPlanes.push({ mesh: plane, baseY: my + 1.2, speed: 0.6 + idx * 0.15 });
-  });
-
   envGroup.add(mistForestGroup);
+  await checkEnvYield();
+
+  // ============================================================================
+  // ZONA O2: REVITALISASI PADANG RUMPUT TIMUR (X: 340..760, Astraea - Val-Kragor)
+  // 1) Distrik Pertanian & 2 Kincir Angin Astraea, 2) Padang Bunga & Berry Timur,
+  // 3) Batu Bijih Mineral & Kristal Puncak Bukit, 4) Pos Jaga & Kemah Tepi Jalan Val-Kragor
+  // ============================================================================
+  await checkEnvYield(79, 'Menghidupkan Padang Rumput Timur, Kincir Angin & Tambang Kristal (79%)...');
+  const eastGrasslandsGroup = new THREE.Group();
+  eastGrasslandsGroup.name = 'ZoneO2_EastGrasslandsPolish';
+
+  // 1. Distrik Pertanian & 2 Kincir Angin di Luar Gerbang Selatan-Timur Astraea
+  const astraeaFarmPlots: Array<{ cx: number; cz: number; halfW: number; halfD: number }> = [
+    { cx: 618, cz: -380, halfW: 11, halfD: 9 },
+    { cx: 528, cz: -366, halfW: 10, halfD: 8 },
+  ];
+  const EAST_WHEAT_MAX = 320;
+  const eastWheatGeo = new THREE.CylinderGeometry(0.05, 0.12, 0.95, 4);
+  eastWheatGeo.translate(0, 0.48, 0);
+  const eastWheatInst = new THREE.InstancedMesh(eastWheatGeo, matWheat, EAST_WHEAT_MAX);
+  eastWheatInst.castShadow = false;
+  eastWheatInst.userData.noCastShadow = true;
+  let eastWheatCount = 0;
+
+  for (const plot of astraeaFarmPlots) {
+    if (!isValidDryLand(plot.cx, plot.cz, 8) || getDistanceToNearestRoad(plot.cx, plot.cz) < 11) continue;
+    const py = getTerrainHeight(plot.cx, plot.cz);
+    const soilPatch = new THREE.Mesh(
+      new THREE.BoxGeometry(plot.halfW * 2, 0.14, plot.halfD * 2),
+      matFarmSoil
+    );
+    soilPatch.position.set(plot.cx, py + 0.05, plot.cz);
+    soilPatch.receiveShadow = true;
+    eastGrasslandsGroup.add(soilPatch);
+
+    const fConfigs: Array<[number, number, number, number]> = [
+      [plot.cx, plot.cz - plot.halfD, plot.halfW * 2, 0.22],
+      [plot.cx, plot.cz + plot.halfD, plot.halfW * 2, 0.22],
+      [plot.cx - plot.halfW, plot.cz, 0.22, plot.halfD * 2],
+      [plot.cx + plot.halfW, plot.cz, 0.22, plot.halfD * 2],
+    ];
+    for (const [fx, fz, fw, fd] of fConfigs) {
+      const fence = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.85, fd), matWoodRustic);
+      fence.position.set(fx, getTerrainHeight(fx, fz) + 0.42, fz);
+      fence.userData.noCastShadow = true;
+      fence.castShadow = false;
+      eastGrasslandsGroup.add(fence);
+    }
+
+    for (let wx = plot.cx - plot.halfW + 1.1; wx <= plot.cx + plot.halfW - 1.1; wx += 1.55) {
+      for (let wz = plot.cz - plot.halfD + 1.1; wz <= plot.cz + plot.halfD - 1.1 && eastWheatCount < EAST_WHEAT_MAX; wz += 1.55) {
+        const wy = getTerrainHeight(wx, wz);
+        const ws = 0.85 + ((eastWheatCount % 4) * 0.12);
+        dummy.position.set(wx + ((eastWheatCount % 3) - 1) * 0.12, wy + 0.06, wz);
+        dummy.rotation.set(0, eastWheatCount * 0.45, 0);
+        dummy.scale.set(ws, ws, ws);
+        dummy.updateMatrix();
+        eastWheatInst.setMatrixAt(eastWheatCount, dummy.matrix);
+        eastWheatCount++;
+      }
+    }
+  }
+  eastWheatInst.count = eastWheatCount;
+  eastWheatInst.instanceMatrix.needsUpdate = true;
+  eastGrasslandsGroup.add(eastWheatInst);
+
+  // 2 Lumbung Desa Kayu & 2 Kincir Angin Berputar di Distrik Pertanian Astraea
+  const barnCoords: Array<[number, number, number]> = [
+    [635, -390, -0.45],
+    [514, -372, 0.4],
+  ];
+  for (const [bx, bz, rotY] of barnCoords) {
+    if (!isValidDryLand(bx, bz, 4.0) || getDistanceToNearestRoad(bx, bz) < 10.5) continue;
+    const by = getTerrainHeight(bx, bz);
+    const barn = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.2, 5.6), matWoodRustic);
+    body.position.y = 2.1;
+    body.castShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.2, 2.8, 4), matWoodDark);
+    roof.position.y = 5.6;
+    roof.rotation.y = Math.PI / 4;
+    roof.scale.set(1.0, 1.0, 1.3);
+    const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.4, 7), matHay);
+    hay.rotation.z = Math.PI / 2;
+    hay.position.set(4.5, 0.75, 1.4);
+    barn.add(body, roof, hay);
+    barn.position.set(bx, by, bz);
+    barn.rotation.y = rotY;
+    eastGrasslandsGroup.add(barn);
+    colliders.push({ type: 'circle', x: bx, z: bz, radius: 4.5, label: 'Lumbung Tani Astraea' });
+  }
+
+  const eastWindmillCoords: Array<[number, number, number]> = [
+    [606, -365, -0.3],
+    [645, -374, 0.25],
+  ];
+  const sailMatEast = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, side: THREE.DoubleSide });
+  for (const [wx, wz, rotY] of eastWindmillCoords) {
+    if (!isValidDryLand(wx, wz, 3.8) || getDistanceToNearestRoad(wx, wz) < 10.5) continue;
+    const wy = getTerrainHeight(wx, wz);
+    const wm = new THREE.Group();
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.65, 10.5, 8), matStoneRuins);
+    tower.position.y = 5.25;
+    tower.castShadow = true;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.35, 3.0, 8), matWoodDark);
+    roof.position.y = 12.0;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.1, 8), matWoodDark);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(0, 9.8, 2.1);
+    const blades = new THREE.Group();
+    blades.position.set(0, 9.8, 2.65);
+    for (let b = 0; b < 4; b++) {
+      const arm = new THREE.Group();
+      arm.rotation.z = (b / 4) * Math.PI * 2;
+      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 5.4, 0.16), matWoodRustic);
+      spar.position.y = 2.7;
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 4.4), sailMatEast);
+      sail.position.set(0.58, 2.9, 0.04);
+      sail.rotation.y = 0.14;
+      arm.add(spar, sail);
+      blades.add(arm);
+    }
+    wm.add(tower, roof, hub, blades);
+    wm.position.set(wx, wy, wz);
+    wm.rotation.y = rotY;
+    eastGrasslandsGroup.add(wm);
+    animatedWindmillBlades.push(blades);
+    colliders.push({ type: 'circle', x: wx, z: wz, radius: 3.1, label: 'Kincir Angin Tani Astraea' });
+  }
+
+  // 2. Hamparan Padang Bunga Liar & Semak Berry Timur (InstancedMesh mengikuti kontur terrain)
+  const EAST_FLOWER_MAX = 280;
+  const EAST_BERRY_MAX = 140;
+  const eastFlowerGeo = new THREE.DodecahedronGeometry(0.32, 0);
+  eastFlowerGeo.translate(0, 0.25, 0);
+  const matEastFlower = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.7, flatShading: true });
+  const eastFlowerInst = new THREE.InstancedMesh(eastFlowerGeo, matEastFlower, EAST_FLOWER_MAX);
+  eastFlowerInst.castShadow = false;
+  eastFlowerInst.userData.noCastShadow = true;
+
+  const eastBerryGeo = new THREE.DodecahedronGeometry(0.75, 0);
+  eastBerryGeo.translate(0, 0.45, 0);
+  const eastBerryInst = new THREE.InstancedMesh(eastBerryGeo, matBerryBush, EAST_BERRY_MAX);
+  eastBerryInst.castShadow = false;
+  eastBerryInst.userData.noCastShadow = true;
+
+  let eastFlowerCount = 0;
+  let eastBerryCount = 0;
+  for (let gx = 335; gx <= 745; gx += 16) {
+    for (let gz = -445; gz <= 40; gz += 16) {
+      const fx = gx + (((gx * 13 + gz * 7) % 11) - 5);
+      const fz = gz + (((gx * 5 + gz * 17) % 11) - 5);
+      if (getSnowWeight(fx, fz) > 0.2 || isInsideCastleOrFort(fx, fz) || isDesertBiome(fx, fz)) continue;
+      if (!isValidDryLand(fx, fz, 1.5) || getDistanceToNearestRoad(fx, fz) < 7.5 || isNearBridge(fx, fz)) continue;
+      const fy = getTerrainHeight(fx, fz);
+      if (fy < 0.8 || fy > 16) continue;
+      if ((Math.abs(gx + gz) % 3) !== 0 && eastFlowerCount < EAST_FLOWER_MAX) {
+        const fs = 0.8 + ((eastFlowerCount % 5) * 0.14);
+        dummy.position.set(fx, fy, fz);
+        dummy.rotation.set(0, (fx + fz) * 0.3, 0);
+        dummy.scale.set(fs, fs, fs);
+        dummy.updateMatrix();
+        eastFlowerInst.setMatrixAt(eastFlowerCount, dummy.matrix);
+        eastFlowerCount++;
+      } else if (eastBerryCount < EAST_BERRY_MAX) {
+        const bs = 0.78 + ((eastBerryCount % 4) * 0.16);
+        dummy.position.set(fx, fy, fz);
+        dummy.rotation.set(0, fx * 0.5, 0);
+        dummy.scale.set(bs * 1.15, bs * 0.85, bs * 1.15);
+        dummy.updateMatrix();
+        eastBerryInst.setMatrixAt(eastBerryCount, dummy.matrix);
+        eastBerryCount++;
+      }
+    }
+  }
+  eastFlowerInst.count = eastFlowerCount;
+  eastFlowerInst.instanceMatrix.needsUpdate = true;
+  eastBerryInst.count = eastBerryCount;
+  eastBerryInst.instanceMatrix.needsUpdate = true;
+  eastGrasslandsGroup.add(eastFlowerInst, eastBerryInst);
+
+  // 3. Formasi Batu Bijih Mineral & Urat Kristal Puncak Bukit Timur (InstancedMesh)
+  const EAST_ORE_MAX = 48;
+  const oreHostGeo = new THREE.DodecahedronGeometry(1.55, 0);
+  const oreCrystalGeo = new THREE.OctahedronGeometry(0.55, 0);
+  oreCrystalGeo.translate(0.45, 0.95, 0.25);
+  const matOreVein = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 1.1,
+    roughness: 0.25,
+    metalness: 0.35,
+    flatShading: true,
+  });
+  const eastOreHostInst = new THREE.InstancedMesh(oreHostGeo, matStoneDarkCrag, EAST_ORE_MAX);
+  const eastOreCrystalInst = new THREE.InstancedMesh(oreCrystalGeo, matOreVein, EAST_ORE_MAX);
+  eastOreHostInst.castShadow = false;
+  eastOreCrystalInst.castShadow = false;
+
+  let eastOreCount = 0;
+  for (let ox = 415; ox <= 775 && eastOreCount < EAST_ORE_MAX; ox += 26) {
+    for (let oz = -585; oz <= -120 && eastOreCount < EAST_ORE_MAX; oz += 26) {
+      if (isInsideCastleOrFort(ox, oz) || getSnowWeight(ox, oz) > 0.25) continue;
+      if (!isValidDryLand(ox, oz, 2.2) || getDistanceToNearestRoad(ox, oz) < 11) continue;
+      const oy = getTerrainHeight(ox, oz);
+      if (oy < 5.0 || oy > 22.0) continue;
+      const os = 0.9 + ((eastOreCount % 5) * 0.2);
+      dummy.position.set(ox, oy + os * 0.45, oz);
+      dummy.rotation.set((eastOreCount % 3) * 0.2, eastOreCount * 1.05, 0);
+      dummy.scale.set(os * 1.2, os * 0.95, os);
+      dummy.updateMatrix();
+      eastOreHostInst.setMatrixAt(eastOreCount, dummy.matrix);
+      eastOreCrystalInst.setMatrixAt(eastOreCount, dummy.matrix);
+      eastOreCount++;
+      colliders.push({ type: 'circle', x: ox, z: oz, radius: os * 1.5, label: 'Batu Bijih Kristal Timur' });
+    }
+  }
+  eastOreHostInst.count = eastOreCount;
+  eastOreCrystalInst.count = eastOreCount;
+  eastOreHostInst.instanceMatrix.needsUpdate = true;
+  eastOreCrystalInst.instanceMatrix.needsUpdate = true;
+  eastGrasslandsGroup.add(eastOreHostInst, eastOreCrystalInst);
+
+  // 4. Pos Jaga & Kemah Reruntuhan Kecil Tepi Jalan menuju Val-Kragor
+  const guardCampCoords: Array<[number, number, number]> = [
+    [462, -138, 0.7],
+    [544, 24, -0.5],
+  ];
+  for (const [gx, gz, gRot] of guardCampCoords) {
+    if (!isValidDryLand(gx, gz, 3.5) || getDistanceToNearestRoad(gx, gz) < 10.5) continue;
+    const gy = getTerrainHeight(gx, gz);
+    const camp = new THREE.Group();
+    const post = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 3.4), matStoneRuins);
+    post.position.y = 1.4;
+    post.castShadow = true;
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.8, 4), matTentFabric);
+    canopy.rotation.y = Math.PI / 4;
+    canopy.position.y = 3.5;
+    const brokenPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 2.6, 6), matMossStone);
+    brokenPillar.position.set(3.2, 1.3, 1.2);
+    const fireRing = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.22, 6, 8), matStoneDarkCrag);
+    fireRing.rotation.x = Math.PI / 2;
+    fireRing.position.set(-2.8, 0.16, 1.5);
+    const ember = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.85, 5), matOrangeFire);
+    ember.position.set(-2.8, 0.55, 1.5);
+    camp.add(post, canopy, brokenPillar, fireRing, ember);
+    camp.position.set(gx, gy, gz);
+    camp.rotation.y = gRot;
+    eastGrasslandsGroup.add(camp);
+    colliders.push({ type: 'circle', x: gx, z: gz, radius: 2.6, label: 'Pos Jaga Jalan Val-Kragor' });
+  }
+
+  envGroup.add(eastGrasslandsGroup);
   await checkEnvYield();
 
   // ============================================================================
@@ -4285,6 +4706,9 @@ export async function buildWorldEnvironmentAsync(
     if (windmillBladesGroup) {
       windmillBladesGroup.rotation.z += delta * 0.55;
     }
+    for (let i = 0; i < animatedWindmillBlades.length; i++) {
+      animatedWindmillBlades[i].rotation.z += delta * 0.48;
+    }
 
     // Animasi aliran arus air sungai jernih (UV scrolling)
     if (riverWaterTexture) {
@@ -4292,12 +4716,6 @@ export async function buildWorldEnvironmentAsync(
     }
 
     if (!ambientEffectsEnabled) return;
-
-    // Animasi kabut melayang perlahan di Hutan Kabut Eldoria
-    animatedMistPlanes.forEach((mp) => {
-      mp.mesh.position.y = mp.baseY + Math.sin(time * mp.speed) * 0.35;
-      mp.mesh.rotation.z = Math.sin(time * (mp.speed * 0.5)) * 0.08;
-    });
 
     // Animasi denyut dan goyangan spora bercahaya Lembah Batu Lumut
     animatedSpores.forEach((sp) => {
@@ -4331,6 +4749,7 @@ export async function buildWorldEnvironmentAsync(
     titanLakeGroup,
     ancientCanyonGroup,
     mistForestGroup,
+    eastGrasslandsGroup,
     castleRuinsGroup,
     valkragorGroup,
     mossValleyGroup,
@@ -4403,9 +4822,6 @@ export async function buildWorldEnvironmentAsync(
     for (let i = 0; i < animatedSpores.length; i++) {
       animatedSpores[i].mesh.visible = visible;
     }
-    for (let i = 0; i < animatedMistPlanes.length; i++) {
-      animatedMistPlanes[i].mesh.visible = visible;
-    }
   };
 
   const setVegetationVisible = (visible: boolean) => {
@@ -4417,8 +4833,47 @@ export async function buildWorldEnvironmentAsync(
     }
   };
 
+  // Mark grass, small rocks, and far foliage so shadow passes never waste GPU on them in Low/Medium
+  const noShadowMeshes: THREE.Object3D[] = [
+    plainsGrassMesh,
+    wildflowerMesh,
+    shrubMesh,
+    berryBushMesh,
+    desertGrassMesh,
+    beachGrassMesh,
+    boulderMesh,
+    snowBoulderMesh,
+    desertRockMesh,
+    reefStoneMesh,
+    fallenLogMesh,
+  ];
+  for (const m of noShadowMeshes) {
+    if (m) {
+      m.castShadow = false;
+      m.userData.noCastShadow = true;
+    }
+  }
+  const farFoliageMeshes: THREE.Object3D[] = [
+    oakTrunkMesh,
+    oakCrownMesh,
+    pineTrunkMesh,
+    pineFoliageMesh1,
+    pineFoliageMesh2,
+    pineFoliageMesh3,
+    snowPineTrunkMesh,
+    snowPineFoliageMesh,
+    snowPineSnowCapMesh,
+  ];
+  for (const m of farFoliageMeshes) {
+    if (m) {
+      m.castShadow = false;
+      m.userData.isFarFoliage = true;
+    }
+  }
+
   return {
     group: envGroup,
+    zoneGroups: [{ id: 'colosseum', group: colosseumGroup, centerX: colosseumCenterX, centerZ: colosseumCenterZ }],
     colliders,
     update,
     setVegetationVisible,

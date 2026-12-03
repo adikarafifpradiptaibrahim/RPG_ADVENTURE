@@ -83,8 +83,8 @@ export const REGIONS: RegionInfo[] = [
     description: 'Dense dark spruce wilderness draped in perpetual mysterious fog in the eastern hills.',
     descriptionId: 'Hutan pinus lebat yang senantiasa diselimuti kabut tebal misterius di perbukitan timur.',
     color: '#15803d',
-    bounds: { minX: 680, maxX: 840, minZ: -360, maxZ: -200 },
-    center: [760, -280],
+    bounds: { minX: 590, maxX: 760, minZ: -345, maxZ: -185 },
+    center: [668, -265],
     recommendedLevel: 4,
   },
   {
@@ -199,11 +199,11 @@ export const WAYPOINTS: {
   },
   {
     id: 'wp_pyramid',
-    nameId: 'Piramida Emas Solaria',
+    nameId: 'Kompleks Piramida Agung Solaria',
     regionId: 'gurun_solaria',
     icon: '🏛️',
-    pos: [-360, -520],
-    desc: 'Monumen piramida emas kuno di tengah bukit pasir emas Solaria barat',
+    pos: [-358, -455],
+    desc: 'Kompleks Piramida Agung Solaria dengan obelisk pasir kuno di gurun emas timur',
   },
   {
     id: 'wp_oasis',
@@ -250,8 +250,8 @@ export const WAYPOINTS: {
     nameId: 'Hutan Kabut Eldoria',
     regionId: 'hutan_kabut',
     icon: '🌲',
-    pos: [760, -280],
-    desc: 'Hutan pinus lebat berkabut tebal misterius di perbukitan timur',
+    pos: [668, -265],
+    desc: 'Hutan pinus lebat berkabut hijau-kelabu atmosferik di pedalaman perbukitan timur',
   },
   {
     id: 'wp_abandoned_castle',
@@ -348,8 +348,8 @@ export function getCurrentRegion(x: number, z: number): RegionInfo {
     return REGIONS.find((r) => r.id === 'kerajaan_astraea') || REGIONS[3];
   }
 
-  // 6. Hutan Kabut Eldoria [760, -280]
-  if (Math.hypot(x - 760, z - -280) <= 85) {
+  // 6. Hutan Kabut Eldoria [668, -265]
+  if (Math.hypot(x - 668, z - -265) <= 90) {
     return REGIONS.find((r) => r.id === 'hutan_kabut') || REGIONS[6];
   }
 

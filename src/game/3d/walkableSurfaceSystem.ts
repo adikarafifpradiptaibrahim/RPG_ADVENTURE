@@ -29,6 +29,11 @@ export interface RegisterWalkableOptions {
 
 /** Daftar global seluruh permukaan solid walkable di dunia aktif. */
 export const walkableEntries: WalkableEntry[] = [];
+const walkableMeshSet = new Set<THREE.Object3D>();
+
+export function isRegisteredWalkableMesh(obj: THREE.Object3D): boolean {
+  return walkableMeshSet.has(obj);
+}
 
 // Pre-allocated zero-allocation scratch buffers untuk kueri tinggi permukaan per frame
 const _raycaster = new THREE.Raycaster();
@@ -51,6 +56,7 @@ const MAX_STEP_UP_HEIGHT = 1.8;
  */
 export function clearWalkableSurfaces(): void {
   walkableEntries.length = 0;
+  walkableMeshSet.clear();
   _candidateMeshes.length = 0;
   _candidateEntries.length = 0;
   _rayHits.length = 0;
@@ -137,6 +143,7 @@ export function registerWalkableSurface(
     }
 
     const entryBox = _scratchBox.clone();
+    walkableMeshSet.add(mesh);
     walkableEntries.push({
       mesh,
       box: entryBox,

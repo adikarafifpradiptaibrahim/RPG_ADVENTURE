@@ -1,3 +1,5 @@
+import { getDeviceProfile } from './utils/deviceProfiler';
+
 export type GraphicsPresetId = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 export type SkyQuality = 'low' | 'medium' | 'high';
 
@@ -15,7 +17,7 @@ export interface GraphicsSettings {
   enableBloomGlow?: boolean;
   skyQuality?: SkyQuality;
   particleDensity: 'low' | 'medium' | 'high';
-  renderDistance: number; // PC: 320..950 | Mobile: 160..380
+  renderDistance: number; // PC: 180..850 | Mobile: 140..380
   targetFps: number; // 30, 60, 0
   fxaa?: boolean;
 }
@@ -27,11 +29,11 @@ export function isMobileRenderDevice(): boolean {
   return uaMobile || window.innerWidth < 768 || (hasTouch && window.innerHeight <= 580 && window.innerWidth <= 1100);
 }
 
-// 1. Desktop / PC Profile Presets (Low, Medium, High, Ultra)
+// 1. Desktop / PC Profile Presets (Tuned for iGPU 60 FPS on Medium + Scalable High/Ultra)
 export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', GraphicsSettings> = {
   low: {
     preset: 'low',
-    renderScale: 1.0,
+    renderScale: 0.8,
     shadows: false,
     enableShadows: false,
     shadowQuality: 'low',
@@ -39,47 +41,47 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableGrass: false,
     grassDensity: 0,
     enableParticles: false,
-    enableFog: false,
+    enableFog: true,
     enableBloomGlow: false,
     skyQuality: 'low',
     particleDensity: 'low',
-    renderDistance: 320,
+    renderDistance: 180,
     targetFps: 60,
     fxaa: false,
   },
   medium: {
     preset: 'medium',
-    renderScale: 1.25,
+    renderScale: 1.0, // Locked 1.0 DPR ignoring Windows Display Scaling 125%/150%
     shadows: true,
     enableShadows: true,
     shadowQuality: 'medium',
     shadowResolution: 1024,
     enableGrass: true,
-    grassDensity: 0.55,
+    grassDensity: 0.4,
     enableParticles: true,
     enableFog: true,
-    enableBloomGlow: true,
+    enableBloomGlow: false, // EffectComposer disabled on Medium for 50-60 FPS on Intel UHD 620
     skyQuality: 'medium',
     particleDensity: 'medium',
-    renderDistance: 520,
+    renderDistance: 270,
     targetFps: 60,
-    fxaa: true,
+    fxaa: false,
   },
   high: {
     preset: 'high',
-    renderScale: 1.6,
+    renderScale: 1.5,
     shadows: true,
     enableShadows: true,
     shadowQuality: 'high',
     shadowResolution: 1536,
     enableGrass: true,
-    grassDensity: 0.85,
+    grassDensity: 0.8,
     enableParticles: true,
     enableFog: true,
     enableBloomGlow: true,
     skyQuality: 'high',
     particleDensity: 'high',
-    renderDistance: 740,
+    renderDistance: 480,
     targetFps: 0,
     fxaa: true,
   },
@@ -97,7 +99,7 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableBloomGlow: true,
     skyQuality: 'high',
     particleDensity: 'high',
-    renderDistance: 950,
+    renderDistance: 850,
     targetFps: 0,
     fxaa: true,
   },
@@ -183,6 +185,17 @@ export function getGraphicsPresetForDevice(
   return { ...PC_GRAPHICS_PRESETS[preset] };
 }
 
+function getDefaultGraphicsForDevice(isMobile: boolean): GraphicsSettings {
+  if (isMobile) {
+    const prof = getDeviceProfile();
+    return prof.tier === 'low' ? { ...MOBILE_GRAPHICS_PRESETS.low } : { ...MOBILE_GRAPHICS_PRESETS.medium };
+  }
+  const prof = getDeviceProfile();
+  if (prof.tier === 'low') return { ...PC_GRAPHICS_PRESETS.low };
+  if (prof.isIntegratedGpu) return { ...PC_GRAPHICS_PRESETS.medium };
+  return { ...PC_GRAPHICS_PRESETS.medium };
+}
+
 function sanitizeGraphicsForDevice(rawParsed: Partial<GraphicsSettings>, isMobile: boolean): GraphicsSettings {
   const defaultSettings = isMobile ? MOBILE_GRAPHICS_PRESETS.medium : PC_GRAPHICS_PRESETS.medium;
   const presetName = (rawParsed.preset || 'medium') as GraphicsPresetId;
@@ -196,8 +209,8 @@ function sanitizeGraphicsForDevice(rawParsed: Partial<GraphicsSettings>, isMobil
 
   const maxDpr = isMobile ? 1.4 : 2.0;
   const minDpr = isMobile ? 0.6 : 0.75;
-  const minDist = isMobile ? 140 : 320;
-  const maxDist = isMobile ? 380 : 950;
+  const minDist = isMobile ? 140 : 180;
+  const maxDist = isMobile ? 380 : 850;
   const rawShadow = Boolean(rawParsed.enableShadows ?? rawParsed.shadows ?? defaultSettings.shadows);
   const rawGrass = rawParsed.enableGrass !== undefined ? Boolean(rawParsed.enableGrass) : Boolean(defaultSettings.enableGrass);
   const fallbackShadowRes = rawShadow ? (isMobile ? 512 : 1024) : 0;
@@ -229,8 +242,9 @@ function sanitizeGraphicsForDevice(rawParsed: Partial<GraphicsSettings>, isMobil
 }
 
 export function loadGraphicsSettings(forMobile = isMobileRenderDevice()): GraphicsSettings {
-  const defaultSettings = forMobile ? MOBILE_GRAPHICS_PRESETS.medium : PC_GRAPHICS_PRESETS.medium;
-  if (typeof window === 'undefined') return { ...defaultSettings };
+  if (typeof window === 'undefined') {
+    return forMobile ? { ...MOBILE_GRAPHICS_PRESETS.medium } : { ...PC_GRAPHICS_PRESETS.medium };
+  }
 
   const storageKey = getActiveGraphicsProfileKey(forMobile);
   try {
@@ -255,7 +269,7 @@ export function loadGraphicsSettings(forMobile = isMobileRenderDevice()): Graphi
   } catch (e) {
     console.warn('Failed to load graphics settings from localStorage:', e);
   }
-  return { ...defaultSettings };
+  return getDefaultGraphicsForDevice(forMobile);
 }
 
 export function saveGraphicsSettings(settings: GraphicsSettings, forMobile = isMobileRenderDevice()): void {

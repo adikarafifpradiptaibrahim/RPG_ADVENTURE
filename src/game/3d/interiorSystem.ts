@@ -282,7 +282,8 @@ function addStaircase(
   centerX: number,
   stepMat: THREE.Material,
   trimMat: THREE.Material,
-  railMat: THREE.Material
+  railMat: THREE.Material,
+  solidInfo?: { colliders: WorldCollider[]; origin: Transform; label?: string }
 ) {
   const totalRise = endY - startY;
   const totalRun = endZ - startZ;
@@ -306,6 +307,21 @@ function addStaircase(
     trim.position.set(centerX, topY + 0.015, zCenter - dirZ * stepRun * 0.44);
     trim.userData.nonWalkable = true;
     parent.add(trim);
+
+    // Height-aware solid under-stair foundation colliders (prevents clipping under stairs from Floor 1 while letting climber walk over ramp)
+    if (solidInfo && topY - startY >= 1.1) {
+      const { colliders, origin, label } = solidInfo;
+      colliders.push({
+        type: 'box',
+        minX: origin.x + centerX - width * 0.5 - 0.12,
+        maxX: origin.x + centerX + width * 0.5 + 0.12,
+        minZ: origin.z + zCenter - stepRun * 0.54,
+        maxZ: origin.z + zCenter + stepRun * 0.54,
+        minY: origin.y + startY - 0.45,
+        maxY: origin.y + topY - 0.65,
+        label: label ?? 'Fondasi Bawah Tangga',
+      });
+    }
   }
 
   // Smooth continuous walkable ramp slab spanning startY -> endY with slight lip extensions
@@ -319,7 +335,7 @@ function addStaircase(
   ramp.userData.walkableSurface = true;
   parent.add(ramp);
 
-  // Non-walkable decorative side balustrades
+  // Non-walkable decorative side balustrades + side-edge solid colliders
   const slopeAngle = Math.atan2(totalRise, Math.abs(totalRun));
   const diagLen = Math.hypot(totalRise, Math.abs(totalRun)) + 0.5;
   const midY = (startY + endY) * 0.5 + 0.7;
@@ -330,6 +346,19 @@ function addStaircase(
     rail.rotation.x = dirZ > 0 ? -slopeAngle : slopeAngle;
     rail.userData.nonWalkable = true;
     parent.add(rail);
+
+    if (solidInfo) {
+      solidInfo.colliders.push({
+        type: 'box',
+        minX: solidInfo.origin.x + centerX + side - 0.18,
+        maxX: solidInfo.origin.x + centerX + side + 0.18,
+        minZ: solidInfo.origin.z + Math.min(startZ, endZ),
+        maxZ: solidInfo.origin.z + Math.max(startZ, endZ),
+        minY: solidInfo.origin.y + startY - 0.4,
+        maxY: solidInfo.origin.y + endY + 1.4,
+        label: 'Pagar Samping Tangga',
+      });
+    }
   }
 }
 
@@ -1210,8 +1239,12 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
   addWalkableSlab(rootGroup, 10.2, 0.45, 24.0, 14.9, upperY - 0.225, -5.0, upperFloorMat, 'Balkon Atas Timur Benteng');
   addWalkableSlab(rootGroup, 20.0, 0.45, 6.2, 0, upperY - 0.225, -13.9, upperFloorMat, 'Jembatan Balkon Atas Utara');
 
-  // Timber Staircase ascending East Wing from Y=0 (Z=15.0) to Y=5.4 (Z=6.8) with Smooth Ramp
-  addStaircase(rootGroup, 3.8, 16, 0, upperY, 15.0, 6.8, 15.0, woodMat, goldMat, ironMat);
+  // Timber Staircase ascending East Wing from Y=0 (Z=15.0) to Y=5.4 (Z=7.0) with Stairwell Cutout & Solid Foundation
+  addStaircase(rootGroup, 3.8, 16, 0, upperY, 15.0, 7.0, 15.0, woodMat, goldMat, ironMat, {
+    colliders,
+    origin,
+    label: 'Fondasi Tangga Aula Val-Kragor',
+  });
 
   // Upper Balcony Guardrails (strictly height-aware: Y >= upperY - 0.3)
   const addUpperRail = (rw: number, rd: number, rx: number, rz: number) => {
@@ -1233,6 +1266,8 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
   addUpperRail(0.32, 17.8, 10.0, -1.9); // East overlook edge
   addUpperRail(0.32, 17.8, -10.0, -1.9); // West overlook edge (with North open bridge!)
   addUpperRail(20.0, 0.32, 0, -10.8); // North bridge inner edge
+  addUpperRail(3.0, 0.32, 11.4, 7.0); // East stairwell left mouth flank
+  addUpperRail(2.8, 0.32, 18.5, 7.0); // East stairwell right mouth flank
 
   // Commander's Private Quarters Partition + Archway on Floor 2 West (-20..-10, -17..+6)
   addPartitionWallWithArch(rootGroup, colliders, origin, 'z', -10.0, -halfD + 0.4, -1.0, -13.6, 4.4, upperY, h - upperY, 0.5, wallMat, woodMat, 'Pintu Kamar Pribadi Komandan');
@@ -1637,9 +1672,41 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
   runner.position.set(0, 0, 6.0);
   rootGroup.add(runner);
 
-  // Stepped Throne Dais at North End + Ornate Silk Canopy Pavilion
+  // Stepped Throne Dais at North End + Ornate Silk Canopy Pavilion + Solid Under-Podium Colliders
   addStaircase(rootGroup, 14.0, 4, 0, 1.4, -22.5, -26.5, 0, whiteMarble, goldTrim, goldTrim);
   addWalkableSlab(rootGroup, 20.0, 1.4, 12.0, 0, 0.7, -32.5, whiteMarble, 'Podium Singgasana Kaisar');
+  colliders.push(
+    {
+      type: 'box',
+      minX: origin.x - 10.0,
+      maxX: origin.x - 7.1,
+      minZ: origin.z - 38.5,
+      maxZ: origin.z - 26.5,
+      minY: origin.y - 0.4,
+      maxY: origin.y + 1.05,
+      label: 'Fondasi Kiri Podium Singgasana Kaisar',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 7.1,
+      maxX: origin.x + 10.0,
+      minZ: origin.z - 38.5,
+      maxZ: origin.z - 26.5,
+      minY: origin.y - 0.4,
+      maxY: origin.y + 1.05,
+      label: 'Fondasi Kanan Podium Singgasana Kaisar',
+    },
+    {
+      type: 'box',
+      minX: origin.x - 7.2,
+      maxX: origin.x + 7.2,
+      minZ: origin.z - 38.5,
+      maxZ: origin.z - 27.0,
+      minY: origin.y - 0.4,
+      maxY: origin.y + 1.05,
+      label: 'Fondasi Belakang Podium Singgasana Kaisar',
+    }
+  );
 
   const throne = createImperialThroneMesh();
   throne.scale.set(1.35, 1.35, 1.35);
@@ -1821,46 +1888,51 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
     rootGroup.add(pFrame, pArt);
   }
 
-  // FLOOR 2 (balcY = 5.6): WALKABLE U-GALLERY BALCONIES + ROYAL BEDCHAMBER & CROWN TREASURY
-  addWalkableSlab(rootGroup, 13.2, 0.45, 66.0, -21.4, balcY - 0.225, -5.0, whiteMarble, 'Balkon Lantai 2 Sayap Barat');
-  addWalkableSlab(rootGroup, 13.2, 0.45, 66.0, 21.4, balcY - 0.225, -5.0, whiteMarble, 'Balkon Lantai 2 Sayap Timur');
-  addWalkableSlab(rootGroup, 29.6, 0.45, 9.6, 0, balcY - 0.225, -33.2, whiteMarble, 'Balkon Lantai 2 Sayap Utara');
+  // FLOOR 2 (balcY = 5.6): BALKON HURUF U TERBUKA DI DEPAN SINGGASANA KAISAR + BUKAAN LUBANG TANGGA BERSIH
+  // Sayap Barat & Timur (Z: -39.5..+23.5, berhenti tepat di ujung atas tangga Z=+23.5)
+  addWalkableSlab(rootGroup, 13.2, 0.45, 63.0, -21.4, balcY - 0.225, -8.0, whiteMarble, 'Balkon Lantai 2 Sayap Barat');
+  addWalkableSlab(rootGroup, 13.2, 0.45, 63.0, 21.4, balcY - 0.225, -8.0, whiteMarble, 'Balkon Lantai 2 Sayap Timur');
+  // Jalur selasar dalam mengitari lubang tangga menuju Balkon Selatan (X: ±[14.8..19.0], Z: +23.5..+39.5)
+  addWalkableSlab(rootGroup, 4.2, 0.45, 16.0, -16.9, balcY - 0.225, 31.5, whiteMarble, 'Selasar Tangga Lantai 2 Barat');
+  addWalkableSlab(rootGroup, 4.2, 0.45, 16.0, 16.9, balcY - 0.225, 31.5, whiteMarble, 'Selasar Tangga Lantai 2 Timur');
+  // Sayap Penghubung Selatan di Atas Pintu Masuk (Huruf U terbuka menghadap Singgasana Kaisar di Utara!)
+  addWalkableSlab(rootGroup, 29.6, 0.45, 9.5, 0, balcY - 0.225, 34.75, whiteMarble, 'Balkon Lantai 2 Sayap Selatan');
 
-  // Balcony Protective Railings & Height-Aware Colliders (Y >= balcY - 0.3)
-  for (const bx of [-15.0, 15.0]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.05, 56.5), goldTrim);
-    rail.position.set(bx, balcY + 0.55, 0.2);
+  // Helper Pagar Balkon Lantai 2 (Height-Aware)
+  const addAstraeaBalconyRail = (rw: number, rd: number, rx: number, rz: number, label: string) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 1.05, rd), goldTrim);
+    rail.position.set(rx, balcY + 0.55, rz);
     rail.userData.nonWalkable = true;
     rootGroup.add(rail);
     colliders.push({
       type: 'box',
-      minX: origin.x + bx - 0.25,
-      maxX: origin.x + bx + 0.25,
-      minZ: origin.z - 28.0,
-      maxZ: origin.z + 28.5,
+      minX: origin.x + rx - rw * 0.5 - 0.1,
+      maxX: origin.x + rx + rw * 0.5 + 0.1,
+      minZ: origin.z + rz - rd * 0.5 - 0.1,
+      maxZ: origin.z + rz + rd * 0.5 + 0.1,
       minY: origin.y + balcY - 0.4,
       maxY: origin.y + balcY + 3.0,
-      label: 'Pagar Balkon Istana',
+      label,
     });
-  }
-  const northRail = new THREE.Mesh(new THREE.BoxGeometry(29.8, 1.05, 0.35), goldTrim);
-  northRail.position.set(0, balcY + 0.55, -28.4);
-  northRail.userData.nonWalkable = true;
-  rootGroup.add(northRail);
-  colliders.push({
-    type: 'box',
-    minX: origin.x - 15.0,
-    maxX: origin.x + 15.0,
-    minZ: origin.z - 28.7,
-    maxZ: origin.z - 28.1,
-    minY: origin.y + balcY - 0.4,
-    maxY: origin.y + balcY + 3.0,
-    label: 'Pagar Balkon Utara Istana',
-  });
+  };
+  // Pagar sisi dalam Barat & Timur (Z: -39.5..+30.0) + Pagar penghubung Selatan (+30.0) + Pagar tepi lubang tangga (X=±19.0)
+  addAstraeaBalconyRail(0.35, 69.5, -15.0, -4.75, 'Pagar Balkon Barat Istana');
+  addAstraeaBalconyRail(0.35, 69.5, 15.0, -4.75, 'Pagar Balkon Timur Istana');
+  addAstraeaBalconyRail(30.0, 0.35, 0, 30.0, 'Pagar Balkon Selatan Istana');
+  addAstraeaBalconyRail(0.35, 16.0, -19.0, 31.5, 'Pagar Lubang Tangga Barat');
+  addAstraeaBalconyRail(0.35, 16.0, 19.0, 31.5, 'Pagar Lubang Tangga Timur');
 
-  // Twin Wide Marble Staircases Ascending from Ground (Y=0, Z=35) to Balcony Decks (Y=5.6, Z=23.5) with Smooth Ramps
-  addStaircase(rootGroup, 4.6, 16, 0, balcY, 35.0, 23.5, -21.5, whiteMarble, goldTrim, blueMarble);
-  addStaircase(rootGroup, 4.6, 16, 0, balcY, 35.0, 23.5, 21.5, whiteMarble, goldTrim, blueMarble);
+  // Twin Wide Marble Staircases Ascending from Ground (Y=0, Z=35) to Balcony Decks (Y=5.6, Z=23.5) with Solid Foundation
+  addStaircase(rootGroup, 4.6, 16, 0, balcY, 35.0, 23.5, -21.5, whiteMarble, goldTrim, blueMarble, {
+    colliders,
+    origin,
+    label: 'Fondasi Tangga Marmer Barat Astraea',
+  });
+  addStaircase(rootGroup, 4.6, 16, 0, balcY, 35.0, 23.5, 21.5, whiteMarble, goldTrim, blueMarble, {
+    colliders,
+    origin,
+    label: 'Fondasi Tangga Marmer Timur Astraea',
+  });
 
   // Floor 2 Side Luxury Room Partitions (Y = balcY..balcY + 6.4, Open Arch from Front Gallery Z = -1 & Overlook!)
   addPartitionWallWithArch(rootGroup, colliders, origin, 'x', -1.0, -halfW + 0.5, -15.2, -21.5, 4.8, balcY, 6.2, 0.5, wallMat, goldTrim, 'Gerbang Kamar Tidur Kaisar');
@@ -2481,9 +2553,41 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
   arabDome.scale.set(1, 0.45, 1);
   rootGroup.add(domeHalo, arabDome);
 
-  // Stepped Sultan Dais & Ornate Canopy Golden Throne at North End
+  // Stepped Sultan Dais & Ornate Canopy Golden Throne at North End + Solid Under-Podium Colliders
   addStaircase(rootGroup, 15.0, 4, 0, 1.5, -21.5, -25.5, 0, ivoryMarble, goldMat, goldMat);
   addWalkableSlab(rootGroup, 22.0, 1.5, 12.0, 0, 0.75, -31.5, ivoryMarble, 'Podium Singgasana Sultan');
+  colliders.push(
+    {
+      type: 'box',
+      minX: origin.x - 11.0,
+      maxX: origin.x - 7.6,
+      minZ: origin.z - 37.5,
+      maxZ: origin.z - 25.5,
+      minY: origin.y - 0.4,
+      maxY: origin.y + 1.12,
+      label: 'Fondasi Kiri Podium Singgasana Sultan',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 7.6,
+      maxX: origin.x + 11.0,
+      minZ: origin.z - 37.5,
+      maxZ: origin.z - 25.5,
+      minY: origin.y - 0.4,
+      maxY: origin.y + 1.12,
+      label: 'Fondasi Kanan Podium Singgasana Sultan',
+    },
+    {
+      type: 'box',
+      minX: origin.x - 7.7,
+      maxX: origin.x + 7.7,
+      minZ: origin.z - 37.5,
+      maxZ: origin.z - 26.0,
+      minY: origin.y - 0.4,
+      maxY: origin.y + 1.12,
+      label: 'Fondasi Belakang Podium Singgasana Sultan',
+    }
+  );
 
   const sultanThrone = createImperialThroneMesh();
   sultanThrone.scale.set(1.4, 1.35, 1.4);
@@ -2640,45 +2744,46 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
     label: 'Gulungan Karpet Sutra Mewah',
   });
 
-  // FLOOR 2 (galY = 5.6): UPPER MEZZANINE BALCONIES + SULTAN BEDCHAMBER & DESERT OBSERVATORY
-  addWalkableSlab(rootGroup, 13.0, 0.45, 64.0, -21.5, galY - 0.225, -4.0, warmSandstone, 'Galeri Atas Barat Istana Sultan');
-  addWalkableSlab(rootGroup, 13.0, 0.45, 64.0, 21.5, galY - 0.225, -4.0, warmSandstone, 'Galeri Atas Timur Istana Sultan');
-  addWalkableSlab(rootGroup, 30.0, 0.45, 9.6, 0, galY - 0.225, -32.2, warmSandstone, 'Galeri Atas Utara Istana Sultan');
+  // FLOOR 2 (galY = 5.6): GALERI HURUF U + BUKAAN LUBANG TANGGA BERSIH + BEBAS KANOPI SULTAN
+  addWalkableSlab(rootGroup, 13.0, 0.45, 59.0, -21.5, galY - 0.225, -7.0, warmSandstone, 'Galeri Atas Barat Istana Sultan');
+  addWalkableSlab(rootGroup, 13.0, 0.45, 59.0, 21.5, galY - 0.225, -7.0, warmSandstone, 'Galeri Atas Timur Istana Sultan');
+  addWalkableSlab(rootGroup, 4.0, 0.45, 14.0, -17.0, galY - 0.225, 29.5, warmSandstone, 'Selasar Tangga Atas Barat Istana');
+  addWalkableSlab(rootGroup, 4.0, 0.45, 14.0, 17.0, galY - 0.225, 29.5, warmSandstone, 'Selasar Tangga Atas Timur Istana');
+  addWalkableSlab(rootGroup, 30.0, 0.45, 9.0, 0, galY - 0.225, 32.0, warmSandstone, 'Galeri Atas Selatan Istana Sultan');
 
-  for (const gx of [-15.2, 15.2]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.0, 56.0), goldMat);
-    rail.position.set(gx, galY + 0.5, 0.5);
+  const addSultanGalRail = (rw: number, rd: number, rx: number, rz: number, label: string) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 1.0, rd), goldMat);
+    rail.position.set(rx, galY + 0.5, rz);
     rail.userData.nonWalkable = true;
     rootGroup.add(rail);
     colliders.push({
       type: 'box',
-      minX: origin.x + gx - 0.25,
-      maxX: origin.x + gx + 0.25,
-      minZ: origin.z - 27.5,
-      maxZ: origin.z + 28.5,
+      minX: origin.x + rx - rw * 0.5 - 0.1,
+      maxX: origin.x + rx + rw * 0.5 + 0.1,
+      minZ: origin.z + rz - rd * 0.5 - 0.1,
+      maxZ: origin.z + rz + rd * 0.5 + 0.1,
       minY: origin.y + galY - 0.4,
       maxY: origin.y + galY + 3.0,
-      label: 'Pagar Galeri Atas Istana',
+      label,
     });
-  }
-  const northGalRail = new THREE.Mesh(new THREE.BoxGeometry(30.4, 1.0, 0.35), goldMat);
-  northGalRail.position.set(0, galY + 0.5, -27.4);
-  northGalRail.userData.nonWalkable = true;
-  rootGroup.add(northGalRail);
-  colliders.push({
-    type: 'box',
-    minX: origin.x - 15.2,
-    maxX: origin.x + 15.2,
-    minZ: origin.z - 27.7,
-    maxZ: origin.z - 27.1,
-    minY: origin.y + galY - 0.4,
-    maxY: origin.y + galY + 3.0,
-    label: 'Pagar Galeri Utara Istana',
-  });
+  };
+  addSultanGalRail(0.35, 64.0, -15.2, -4.5, 'Pagar Galeri Barat Istana');
+  addSultanGalRail(0.35, 64.0, 15.2, -4.5, 'Pagar Galeri Timur Istana');
+  addSultanGalRail(30.4, 0.35, 0, 27.5, 'Pagar Galeri Selatan Istana');
+  addSultanGalRail(0.35, 14.0, -19.0, 29.5, 'Pagar Lubang Tangga Barat Sultan');
+  addSultanGalRail(0.35, 14.0, 19.0, 29.5, 'Pagar Lubang Tangga Timur Sultan');
 
-  // Twin Marble Staircases ascending from Ground (Y=0, Z=34) to Gallery (Y=5.6, Z=22.5) with Smooth Ramps
-  addStaircase(rootGroup, 4.6, 16, 0, galY, 34.0, 22.5, -21.5, ivoryMarble, goldMat, turquoiseTile);
-  addStaircase(rootGroup, 4.6, 16, 0, galY, 34.0, 22.5, 21.5, ivoryMarble, goldMat, turquoiseTile);
+  // Twin Marble Staircases ascending from Ground (Y=0, Z=34) to Gallery (Y=5.6, Z=22.5) with Solid Foundation
+  addStaircase(rootGroup, 4.6, 16, 0, galY, 34.0, 22.5, -21.5, ivoryMarble, goldMat, turquoiseTile, {
+    colliders,
+    origin,
+    label: 'Fondasi Tangga Marmer Barat Istana Sultan',
+  });
+  addStaircase(rootGroup, 4.6, 16, 0, galY, 34.0, 22.5, 21.5, ivoryMarble, goldMat, turquoiseTile, {
+    colliders,
+    origin,
+    label: 'Fondasi Tangga Marmer Timur Istana Sultan',
+  });
 
   // Floor 2 Upper Luxury Chambers Partitions (Y = galY..galY + 6.4)
   addPartitionWallWithArch(rootGroup, colliders, origin, 'x', -1.0, -halfW + 0.5, -15.4, -21.5, 4.8, galY, 6.2, 0.5, warmSandstone, goldMat, 'Gerbang Kamar Tidur Sultan');
@@ -3064,10 +3169,10 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
 } {
   const radius = 21.0;
   const floorStep = 14.0;
-  const stairInnerR = 11.4;
-  const stairOuterR = 14.6;
-  const stairHoleStart = -1.16;
-  const stairHoleEnd = 1.16;
+  const stairInnerR = 11.15;
+  const stairOuterR = 14.85;
+  const stairHoleStart = -1.24;
+  const stairHoleEnd = 1.24;
   const slottedFloorGeo = createSlottedTowerFloorGeometry(
     radius,
     stairInnerR,

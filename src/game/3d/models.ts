@@ -4,6 +4,7 @@ import { CharacterClass } from '../../types/game';
 import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
 import {
   createHeroicKnightMesh,
+  createLegacyKnightMesh,
   USE_LEGACY_KNIGHT,
   animateKnightWalk,
   animateKnightCombatPose,
@@ -11,7 +12,6 @@ import {
   setKnightBladeGlow,
   resetKnightBladeGlow,
 } from './KnightModel';
-import { createLegacyKnightMesh } from './KnightModelLegacy';
 import {
   createHeroicMageMesh,
   buildMageModel,

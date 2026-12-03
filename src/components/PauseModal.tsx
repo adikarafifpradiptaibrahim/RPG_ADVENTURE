@@ -33,7 +33,7 @@ import {
   loadGraphicsSettings,
   saveGraphicsSettings,
 } from '../game/graphicsSettings';
-import { updateDeviceSettings } from '../game/storage/guestSaveManager';
+import { getGuestSaveData, updateDeviceSettings } from '../game/storage/guestSaveManager';
 import {
   TouchControlMode,
   getSavedControlMode,
@@ -116,41 +116,92 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   });
 
   useEffect(() => {
-    if (isOpen) {
+    const syncAll = () => {
       setSettings(loadGraphicsSettings(isMobileProfile));
+      setIsMuted(soundManager.getMuted());
+      setBgmVolumeState(soundManager.getBgmVolume());
+      setSfxVolumeState(soundManager.getSfxVolume());
+      setControlModeState(getSavedControlMode());
+      setMouseSensitivityState(getMouseSensitivityMultiplier());
+    };
+
+    if (isOpen) {
+      syncAll();
     }
+
+    const onChanged = () => {
+      if (isOpen) syncAll();
+    };
+    window.addEventListener('eldoria_guest_save_changed', onChanged);
+    return () => window.removeEventListener('eldoria_guest_save_changed', onChanged);
   }, [isOpen, isMobileProfile]);
 
   if (!isOpen) return null;
 
   const isSingle = gameMode === 'singleplayer';
 
-  // Audio Handlers
+  // Audio Handlers (persisted to unified guestSaveManager store)
   const toggleMute = () => {
     const next = !isMuted;
     soundManager.setMuted(next);
     setIsMuted(next);
+    if (!next) {
+      soundManager.playMenuClick();
+    }
+    updateDeviceSettings({
+      audio: {
+        isMuted: next,
+        bgmVolume,
+        sfxVolume,
+      },
+    });
   };
 
   const handleBgmChange = (val: number) => {
     setBgmVolumeState(val);
     soundManager.setBgmVolume(val);
+    updateDeviceSettings({
+      audio: {
+        isMuted,
+        bgmVolume: val,
+        sfxVolume,
+      },
+    });
   };
 
   const handleSfxChange = (val: number) => {
     setSfxVolumeState(val);
     soundManager.setSfxVolume(val);
+    if (!isMuted) {
+      soundManager.playChestOpen();
+    }
+    updateDeviceSettings({
+      audio: {
+        isMuted,
+        bgmVolume,
+        sfxVolume: val,
+      },
+    });
   };
 
-  // Controls Handlers
+  // Controls Handlers (persisted to unified guestSaveManager store)
   const handleControlModeSwitch = (mode: TouchControlMode) => {
     setControlModeState(mode);
     setSavedControlMode(mode);
+    updateDeviceSettings({
+      controls: {
+        touchControlMode: mode,
+        showTouchControls: getGuestSaveData().deviceSettings.controls.showTouchControls,
+      },
+    });
   };
 
   const handleSensitivityChange = (val: number) => {
     setMouseSensitivityState(val);
     setMouseSensitivityMultiplier(val);
+    updateDeviceSettings({
+      cameraSensitivity: val,
+    });
   };
 
   // Graphics Handlers
@@ -450,7 +501,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       {settings.preset === 'low' && <Check className="w-3.5 h-3.5 text-emerald-400" />}
                     </span>
                     <p className="text-[10px] text-stone-400 mt-1">
-                      {isMobileProfile ? '0 Shadow • 0.75x • 160m' : '0 Shadow • 1.0x • 320m'}
+                      {isMobileProfile ? '0 Shadow • 0.75x • 160m' : '0 Shadow • 0.8x • 180m'}
                     </p>
                   </button>
 
@@ -467,7 +518,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       {settings.preset === 'medium' && <Check className="w-3.5 h-3.5 text-amber-400" />}
                     </span>
                     <p className="text-[10px] text-stone-400 mt-1">
-                      {isMobileProfile ? '512px • 1.0x • 250m' : '1024px • 1.25x • 520m'}
+                      {isMobileProfile ? '512px • 1.0x • 250m' : '1024px • 1.0x • 270m'}
                     </p>
                   </button>
 
@@ -484,7 +535,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       {settings.preset === 'high' && <Check className="w-3.5 h-3.5 text-cyan-400" />}
                     </span>
                     <p className="text-[10px] text-stone-400 mt-1">
-                      {isMobileProfile ? '1024px • 1.4x • 380m' : '1536px • 1.6x • 740m'}
+                      {isMobileProfile ? '1024px • 1.4x • 380m' : '1536px • 1.5x • 480m'}
                     </p>
                   </button>
 
@@ -502,7 +553,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         {settings.preset === 'ultra' && <Check className="w-3.5 h-3.5 text-purple-400" />}
                       </span>
                       <p className="text-[10px] text-stone-400 mt-1">
-                        2048px • 2.0x • 950m
+                        2048px • 2.0x • 850m
                       </p>
                     </button>
                   )}
@@ -557,9 +608,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={isMobileProfile ? '140' : '320'}
-                    max={isMobileProfile ? '380' : '950'}
-                    step={isMobileProfile ? '10' : '20'}
+                    min={isMobileProfile ? '140' : '180'}
+                    max={isMobileProfile ? '380' : '850'}
+                    step="10"
                     value={settings.renderDistance}
                     onChange={(e) => handleUpdateGraphics({ renderDistance: parseInt(e.target.value, 10) })}
                     className="w-full accent-amber-500 cursor-pointer"

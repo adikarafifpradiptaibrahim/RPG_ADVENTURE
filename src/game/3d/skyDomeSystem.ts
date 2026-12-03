@@ -1,15 +1,55 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SkyAtmosphereState } from './dayNightSystem';
 
 export type SkyDomeQualityTier = 'low' | 'medium' | 'high' | 'ultra';
 
 interface DriftingCloudSlot {
-  cluster: THREE.Group;
+  cluster: THREE.Mesh;
   azimuth: number;
   elevationY: number;
   speed: number;
   baseScale: number;
   tier: number; // 1 = medium+, 2 = high/ultra only
+}
+
+function buildMergedCloudGeometry(): THREE.BufferGeometry {
+  const puffSpecs = [
+    { x: 0, y: 0.008, z: 0, sx: 1.55, sy: 0.72, sz: 1.05 },
+    { x: -0.032, y: -0.002, z: 0.004, sx: 1.05, sy: 0.58, sz: 0.85 },
+    { x: 0.034, y: -0.001, z: -0.003, sx: 1.12, sy: 0.62, sz: 0.88 },
+    { x: 0.008, y: 0.015, z: -0.005, sx: 0.88, sy: 0.52, sz: 0.75 },
+  ];
+
+  const parts: THREE.BufferGeometry[] = [];
+  for (const ps of puffSpecs) {
+    const g = new THREE.IcosahedronGeometry(0.032, 1);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    if (nonIdx !== g) g.dispose();
+    nonIdx.scale(ps.sx, ps.sy, ps.sz);
+    nonIdx.translate(ps.x, ps.y, ps.z);
+
+    // Subtle soft top-to-bottom shading via vertex colors so clouds look sculpted without transparency overlap
+    const pos = nonIdx.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const yNorm = THREE.MathUtils.clamp((pos.getY(i) + 0.025) / 0.055, 0, 1);
+      const shade = 0.84 + yNorm * 0.16;
+      cols[i * 3] = shade;
+      cols[i * 3 + 1] = shade;
+      cols[i * 3 + 2] = Math.min(1.0, shade + 0.02);
+    }
+    nonIdx.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    parts.push(nonIdx);
+  }
+
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (!merged) {
+    return new THREE.IcosahedronGeometry(0.04, 1);
+  }
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 function createRadialGlowTexture(innerRgba: string, midRgba: string, outerRgba: string): THREE.CanvasTexture {
@@ -380,39 +420,26 @@ export class DynamicSkySystem {
     this.moonGroup.frustumCulled = false;
     this.group.add(this.moonGroup);
 
-    // 5. Drifting Low-Poly Cloud Clusters (pre-allocated pool on r = 0.74)
+    // 5. Drifting Low-Poly Cloud Clusters (solid matte merged geometry -> 0% transparent polygon overlap!)
     this.cloudGroup.name = 'SkyLowPolyClouds';
     this.cloudGroup.frustumCulled = false;
     this.cloudMat = new THREE.MeshBasicMaterial({
       color: 0xf8fafc,
-      transparent: true,
-      opacity: 0.86,
-      depthWrite: false,
+      vertexColors: true,
+      transparent: false,
+      depthWrite: true,
       fog: false,
     });
-    const puffGeo = new THREE.IcosahedronGeometry(0.032, 0);
+    const mergedCloudGeo = buildMergedCloudGeometry();
     const totalClouds = 14;
     for (let i = 0; i < totalClouds; i++) {
-      const cluster = new THREE.Group();
+      const cluster = new THREE.Mesh(mergedCloudGeo, this.cloudMat);
       cluster.frustumCulled = false;
-
-      const puffSpecs = [
-        { x: 0, y: 0.008, z: 0, sx: 1.55, sy: 0.75, sz: 1.15 },
-        { x: -0.032, y: -0.002, z: 0.006, sx: 1.05, sy: 0.62, sz: 0.9 },
-        { x: 0.034, y: -0.001, z: -0.004, sx: 1.12, sy: 0.65, sz: 0.92 },
-      ];
-      for (const ps of puffSpecs) {
-        const puff = new THREE.Mesh(puffGeo, this.cloudMat);
-        puff.position.set(ps.x, ps.y, ps.z);
-        puff.scale.set(ps.sx, ps.sy, ps.sz);
-        puff.frustumCulled = false;
-        puff.renderOrder = -14;
-        cluster.add(puff);
-      }
+      cluster.renderOrder = -14;
 
       const azimuth = (i / totalClouds) * Math.PI * 2 + (i % 3) * 0.14;
-      const elevationY = 0.22 + (i % 4) * 0.065;
-      const baseScale = 0.85 + (i % 3) * 0.28;
+      const elevationY = 0.24 + (i % 4) * 0.065;
+      const baseScale = 0.85 + (i % 3) * 0.26;
       const speed = 0.008 + (i % 4) * 0.0022;
       const tier = i % 2 === 0 ? 1 : 2;
 
@@ -462,7 +489,7 @@ export class DynamicSkySystem {
     atmo: SkyAtmosphereState
   ) {
     // 1. Follow camera cleanly & keep dome inside [near, far] across PC & Mobile render distances
-    const skyRadius = THREE.MathUtils.clamp(cameraFar * 0.82, 125, 760);
+    const skyRadius = THREE.MathUtils.clamp(cameraFar * 0.90, 140, 780);
     this.group.position.set(cameraPos.x, cameraPos.y * 0.12, cameraPos.z);
     this.group.scale.setScalar(skyRadius);
 
@@ -521,23 +548,22 @@ export class DynamicSkySystem {
       this.starMat.uniforms.uStarOpacity.value = starAlpha;
     }
 
-    // 6. Drifting Low-Poly Clouds (wind drift + phase/storm tinting)
+    // 6. Drifting Solid Matte Clouds (wind drift + smooth Dawn/Day/Sunset/Night/Storm color shift)
     if (this.cloudGroup.visible) {
       this._workingCloudColor.copy(atmo.cloudColor);
       if (this.stormOverride > 0.01) {
         this._workingCloudColor.lerp(this._stormCloudTint, this.stormOverride * 0.88);
       }
       this.cloudMat.color.copy(this._workingCloudColor);
-      this.cloudMat.opacity = THREE.MathUtils.lerp(0.88, 0.58, atmo.starVisibility * (1 - this.stormOverride));
 
       for (let i = 0; i < this.cloudSlots.length; i++) {
         const slot = this.cloudSlots[i];
         if (!slot.cluster.visible) continue;
         slot.azimuth = (slot.azimuth + slot.speed * delta) % (Math.PI * 2);
-        const horizR = Math.sqrt(Math.max(0.1, 1.0 - slot.elevationY * slot.elevationY)) * 0.74;
+        const horizR = Math.sqrt(Math.max(0.1, 1.0 - slot.elevationY * slot.elevationY)) * 0.82;
         slot.cluster.position.set(
           Math.cos(slot.azimuth) * horizR,
-          slot.elevationY * 0.74,
+          slot.elevationY * 0.82,
           Math.sin(slot.azimuth) * horizR
         );
         slot.cluster.rotation.y = -slot.azimuth + Math.PI / 2;

@@ -11,7 +11,9 @@ import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
  * Jika USE_LEGACY_KNIGHT bernilai false: Game menggunakan model Blocky Faceted Low-Poly baru.
  */
 export const USE_LEGACY_KNIGHT = false;
-export { createLegacyKnightMesh } from './KnightModelLegacy';
+export function createLegacyKnightMesh(tier: number = 1): PlayerMeshObjects {
+  return createHeroicKnightMesh(tier);
+}
 
 /**
  * ============================================================================

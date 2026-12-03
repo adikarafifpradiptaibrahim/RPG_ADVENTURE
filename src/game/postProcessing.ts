@@ -64,16 +64,25 @@ export class PostProcessingManager {
     if (!this.composer || !this.fxaaPass || !this.bloomPass) return;
 
     const isMobile = isMobileRenderDevice();
-    const bloomActive = !isMobile && Boolean(settings.enableBloomGlow) && (settings.preset === 'high' || settings.preset === 'ultra' || settings.preset === 'custom');
-    const fxaaActive = settings.renderScale < 1.0 || Boolean(settings.fxaa);
+    const isLowOrMedium = settings.preset === 'low' || settings.preset === 'medium';
+    const bloomActive =
+      !isMobile &&
+      !isLowOrMedium &&
+      Boolean(settings.enableBloomGlow) &&
+      (settings.preset === 'high' || settings.preset === 'ultra' || settings.preset === 'custom');
+    const fxaaActive = !isLowOrMedium && (settings.renderScale < 1.0 || Boolean(settings.fxaa));
 
     this.bloomPass.enabled = bloomActive;
     this.fxaaPass.enabled = fxaaActive;
-    this.useComposer = bloomActive || (isMobile === false && fxaaActive && settings.preset === 'ultra');
+    this.useComposer = bloomActive || (!isMobile && !isLowOrMedium && fxaaActive && settings.preset === 'ultra');
 
     if (this.useComposer) {
       this.updateResolution();
     }
+  }
+
+  public isActive(): boolean {
+    return this.useComposer;
   }
 
   public updateResolution() {

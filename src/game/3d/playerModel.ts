@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { PlayerMeshObjects } from './models';
 import { CharacterClass } from '../../types/game';
-import { createLegacyHunterMesh } from './HunterModelLegacy';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
 export type { PlayerMeshObjects };
 export const USE_LEGACY_HUNTER = false;
-export { createLegacyHunterMesh };
+export function createLegacyHunterMesh(tier: number = 1): PlayerMeshObjects {
+  return createBlockyHunterMesh(tier);
+}
 export { createHeroicMageMesh, buildMageModel } from './MageModel';
 
 // 1. TEKSTUR WAJAH KANVAS DETERMINISTIK (CACHED SINGLETON - 0% MEMORY OVERHEAD)

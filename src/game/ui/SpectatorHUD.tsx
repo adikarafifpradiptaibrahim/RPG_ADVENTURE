@@ -91,14 +91,20 @@ export const SpectatorHUD: React.FC<SpectatorHUDProps> = ({
 
         setRealtimePos({ x: posX, y: posY, z: posZ });
 
-        try {
-          const reg = getCurrentRegion(posX, posZ);
-          if (reg) {
-            setRealtimeZone(reg.nameId || reg.name || '');
-          }
-        } catch {
-          if (currentRegion?.nameId || currentRegion?.name) {
-            setRealtimeZone(currentRegion.nameId || currentRegion.name);
+        const activeRoom = gameEngine?.world?.interiorManager?.activeRoom;
+        if (activeRoom) {
+          const floorLabel = typeof activeRoom.getFloorLabel === 'function' ? activeRoom.getFloorLabel(posY) : '';
+          setRealtimeZone(floorLabel ? `${activeRoom.name} — ${floorLabel}` : activeRoom.name);
+        } else {
+          try {
+            const reg = getCurrentRegion(posX, posZ);
+            if (reg) {
+              setRealtimeZone(reg.nameId || reg.name || '');
+            }
+          } catch {
+            if (currentRegion?.nameId || currentRegion?.name) {
+              setRealtimeZone(currentRegion.nameId || currentRegion.name);
+            }
           }
         }
       }

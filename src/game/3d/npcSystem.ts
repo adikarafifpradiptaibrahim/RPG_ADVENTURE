@@ -6,9 +6,11 @@ import { getSolidGroundHeight } from './walkableSurfaceSystem';
 import { InteriorRoom } from './interiorSystem';
 import type { WorldNPC } from './world';
 
-const MAX_ANIM_DIST_SQ = 90 * 90; // Strict 90-unit NPC distance culling for locked 60 FPS
-const MAX_VFX_DIST_SQ = 68 * 68;
-const MAX_PATROL_DIST_SQ = 155 * 155;
+const MAX_VISIBLE_DIST_SQ = 95 * 95; // Hide NPC meshes beyond 95 units
+const MAX_ANIM_DIST_SQ = 65 * 65; // Stop NPC bone animation updates beyond 65 units
+const MAX_SHADOW_DIST_SQ = 32 * 32; // Only cast NPC shadows within near distance
+const MAX_VFX_DIST_SQ = 55 * 55;
+const MAX_PATROL_DIST_SQ = 95 * 95;
 
 interface SparkParticle {
   mesh: THREE.Mesh;
@@ -302,7 +304,8 @@ export class NpcRuntimeController {
     elapsed: number,
     playerPos: THREE.Vector3,
     activeRoom: InteriorRoom | null,
-    isNightRoutine: boolean
+    isNightRoutine: boolean,
+    shadowsEnabled = false
   ): void {
     const dt = Math.min(delta, 0.05);
     if (this.conversationHoldTimer > 0) {
@@ -350,9 +353,24 @@ export class NpcRuntimeController {
       const dz = nz - pz;
       const distSq = dx * dx + dz * dz;
 
-      // Skip all AI & rig updates for very distant NPCs
-      if (distSq > MAX_PATROL_DIST_SQ) {
+      // Distance culling: hide NPC mesh completely beyond 95 units
+      const isVisible = distSq <= MAX_VISIBLE_DIST_SQ;
+      if (npc.group.visible !== isVisible) {
+        npc.group.visible = isVisible;
+      }
+      if (!isVisible || distSq > MAX_PATROL_DIST_SQ) {
         continue;
+      }
+
+      // Near-only shadow casting (castShadow = false for NPCs beyond 32 units)
+      const wantCastShadow = shadowsEnabled && distSq <= MAX_SHADOW_DIST_SQ;
+      if (npc.group.userData._npcCastShadow !== wantCastShadow) {
+        npc.group.userData._npcCastShadow = wantCastShadow;
+        npc.group.traverse((c) => {
+          if ((c as THREE.Mesh).isMesh) {
+            (c as THREE.Mesh).castShadow = wantCastShadow;
+          }
+        });
       }
 
       const isTalking = this.activeConversationNpcId === npc.id && this.conversationHoldTimer > 0;
@@ -376,7 +394,7 @@ export class NpcRuntimeController {
         }
       }
 
-      // Distance culling: strictly skip limb animation & VFX outside 90 units!
+      // Distance culling: stop bone/limb animation updates beyond 65 units
       if (distSq > MAX_ANIM_DIST_SQ) {
         continue;
       }

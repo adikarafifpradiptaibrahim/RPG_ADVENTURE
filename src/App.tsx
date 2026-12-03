@@ -20,6 +20,7 @@ import { CameraControls } from './components/CameraControls';
 import { soundManager } from './game/audio';
 import { multiplayerClient, RemotePlayerData, ChatMessage } from './game/multiplayer';
 import { GraphicsSettings, loadGraphicsSettings } from './game/graphicsSettings';
+import { getSavedControlMode } from './components/VirtualJoystick';
 import {
   CharacterClass,
   DialogueNode,
@@ -233,25 +234,36 @@ export default function App() {
       try {
         localStorage.setItem('eldoria_touch_controls', String(next));
       } catch {}
+      updateDeviceSettings({
+        controls: {
+          touchControlMode: getSavedControlMode(),
+          showTouchControls: next,
+        },
+      });
       return next;
     });
   };
 
-  // Apply saved device settings automatically on initial launch
+  // Apply saved device settings on launch & keep Main Menu <-> In-Game settings 100% synchronized
   useEffect(() => {
-    const devSettings = getDeviceSettings();
-    applyDeviceSettings(devSettings);
-    if (devSettings.graphics) {
-      setGraphicsSettings(devSettings.graphics);
-    }
-    if (typeof devSettings.controls?.showTouchControls === 'boolean') {
-      setShowTouchControls(devSettings.controls.showTouchControls);
-    }
-    if (devSettings.audio) {
-      if (typeof devSettings.audio.isMuted === 'boolean') {
+    const syncFromStore = () => {
+      const devSettings = getDeviceSettings();
+      applyDeviceSettings(devSettings);
+      if (devSettings.graphics) {
+        setGraphicsSettings(devSettings.graphics);
+        engineRef.current?.applyGraphicsSettings(devSettings.graphics);
+      }
+      if (typeof devSettings.controls?.showTouchControls === 'boolean') {
+        setShowTouchControls(devSettings.controls.showTouchControls);
+      }
+      if (devSettings.audio && typeof devSettings.audio.isMuted === 'boolean') {
         setIsMuted(devSettings.audio.isMuted);
       }
-    }
+    };
+
+    syncFromStore();
+    window.addEventListener('eldoria_guest_save_changed', syncFromStore);
+    return () => window.removeEventListener('eldoria_guest_save_changed', syncFromStore);
   }, []);
 
   // Helper: Request Landscape Screen Orientation Lock (Paksa Landscape pada HP)
@@ -658,6 +670,12 @@ export default function App() {
       engineRef.current.clearRemotePlayers();
       engineRef.current.setMenuMode('gameplay');
 
+      // Re-apply latest Main Menu / Guest settings live upon entering gameplay
+      const latestDev = getDeviceSettings();
+      applyDeviceSettings(latestDev);
+      setGraphicsSettings(latestDev.graphics);
+      engineRef.current.applyGraphicsSettings(latestDev.graphics);
+
       // Smart Safe-Resume: validate saved coordinates (interior/lava/ocean/boss -> safe edge or settlement plaza)
       if (continueRole && savedRole) {
         if (savedRole.lastVisitedSettlementId) {
@@ -668,6 +686,9 @@ export default function App() {
           addFloatingText(`Melanjutkan petualangan Lv. ${savedRole.stats.level}!`, '#38bdf8', 'info');
         }, 300);
       }
+
+      // Final shader compilation at exact spawn camera frustum right before closing loading screen (0% first-turn stutter)
+      engineRef.current.compileAllShaders();
     }
 
     soundManager.playOverworldBGM(1.5);
@@ -705,6 +726,12 @@ export default function App() {
       engineRef.current.setGameMode('multiplayer', options.playerName);
       engineRef.current.setCharacterClass(options.charClass);
       engineRef.current.setMenuMode('gameplay');
+
+      const latestDev = getDeviceSettings();
+      applyDeviceSettings(latestDev);
+      setGraphicsSettings(latestDev.graphics);
+      engineRef.current.applyGraphicsSettings(latestDev.graphics);
+      engineRef.current.compileAllShaders();
     }
 
     soundManager.playOverworldBGM(1.5);
@@ -869,12 +896,24 @@ export default function App() {
         }
       },
       onNearbyPrompt: (prompt, action) => {
-        setNearbyPrompt(prompt);
         promptActionRef.current = action;
+        setNearbyPrompt((prev) => (prev === prompt ? prev : prompt));
       },
       onEnemyStatsUpdate: () => {},
       onBossEncounter: (active, name, hp, maxHp, title, combatActive) => {
-        setBossState({ active, name, title, hp, maxHp, combatActive });
+        setBossState((prev) => {
+          if (
+            prev.active === active &&
+            prev.name === name &&
+            prev.hp === hp &&
+            prev.maxHp === maxHp &&
+            prev.title === title &&
+            prev.combatActive === combatActive
+          ) {
+            return prev;
+          }
+          return { active, name, title, hp, maxHp, combatActive };
+        });
       },
       onBossDefeated: (name) => {
         setBossVictoryName(name || 'SANG TITAN KUNO OBSIDIAN');
@@ -933,7 +972,19 @@ export default function App() {
         setInteriorFading(fadingOut);
       },
       onInteriorPortalState: (portalInfo) => {
-        setInteriorPortal(portalInfo);
+        setInteriorPortal((prev) => {
+          if (!prev && !portalInfo) return prev;
+          if (
+            prev &&
+            portalInfo &&
+            prev.label === portalInfo.label &&
+            prev.kind === portalInfo.kind &&
+            prev.promptText === portalInfo.promptText
+          ) {
+            return prev;
+          }
+          return portalInfo;
+        });
       },
       onInteriorRoomChange: (roomInfo) => {
         setInteriorRoomInfo(roomInfo);

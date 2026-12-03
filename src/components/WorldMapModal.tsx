@@ -690,7 +690,10 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                     {inspectedHotspot.waypointId && unlockedCheckpoints.includes(inspectedHotspot.waypointId) && (
                       <button
                         onClick={() => {
-                          onFastTravel(inspectedHotspot.worldX, inspectedHotspot.worldZ);
+                          const matchingWp = WAYPOINTS.find((wp) => wp.id === inspectedHotspot.waypointId);
+                          const tx = matchingWp ? matchingWp.pos[0] : inspectedHotspot.worldX;
+                          const tz = matchingWp ? matchingWp.pos[1] : inspectedHotspot.worldZ;
+                          onFastTravel(tx, tz);
                           onClose();
                         }}
                         className="py-1.5 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[11px] shadow-md transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"

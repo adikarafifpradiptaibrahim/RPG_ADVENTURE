@@ -84,7 +84,6 @@ import {
   createSwampMangroveTreeMesh,
   createMossySwampBoulderMesh,
   createMurkySwampPoolMesh,
-  createSwampMistPlaneMesh,
   createStoneRoadRibbonMesh,
   createLavaCrackMesh,
   createVolcanicPillarMesh,
@@ -120,6 +119,14 @@ import {
 import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
 import { EXTERIOR_NPC_ROSTER, NpcBehaviorType, NpcWorkActivity } from '../data/npcs';
 import { WaterSystem } from './waterSystem';
+import { mergeStaticMeshesInGroup } from './meshMergeUtils';
+
+export interface WorldZoneGroup {
+  id: string;
+  group: THREE.Group;
+  centerX: number;
+  centerZ: number;
+}
 
 export interface WorldCollider {
   type: 'box' | 'circle';
@@ -178,6 +185,7 @@ export interface WorldCheckpoint {
 export interface WorldObjects {
   scene: THREE.Scene;
   exteriorWorldGroup: THREE.Group;
+  zoneGroups?: WorldZoneGroup[];
   interiorManager?: InteriorManager;
   animatedProps?: Array<{ mesh: THREE.Object3D; speed: number; mode?: 'spinY' | 'bobY'; baseY?: number; phase?: number }>;
   terrainMesh: THREE.Mesh;
@@ -222,8 +230,8 @@ export function buildWorld(scene: THREE.Scene): WorldObjects {
   const decorativeProps: THREE.Object3D[] = [];
   const pointLights: THREE.PointLight[] = [];
 
-  // Atmospheric Fog & Sky Color
-  scene.fog = new THREE.FogExp2(0x8bc34a, 0.012);
+  // Atmospheric Fog & Sky Color (Linear THREE.Fog matched to PC Medium far=260 on init)
+  scene.fog = new THREE.Fog(0xaed581, 90, 260);
   scene.background = new THREE.Color(0xaed581);
 
   // Lighting
@@ -274,9 +282,9 @@ export function buildWorld(scene: THREE.Scene): WorldObjects {
   const smoothedHeights = new Float32Array(rawHeights);
   const gridW = TERRAIN_GRID.gridW;
   const gridH = TERRAIN_GRID.gridH;
-  const maxSlopeDelta = 2.4;
+  const maxSlopeDelta = 2.1;
 
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     for (let gz = 1; gz < gridH - 1; gz++) {
       for (let gx = 1; gx < gridW - 1; gx++) {
         const idx = gz * gridW + gx;
@@ -341,6 +349,8 @@ export function buildWorld(scene: THREE.Scene): WorldObjects {
   scene.add(exteriorWorldGroup);
 
   terrainMesh.position.set(TERRAIN_GRID.centerX, 0, TERRAIN_GRID.centerZ);
+  terrainMesh.castShadow = false;
+  terrainMesh.userData.noCastShadow = true;
   terrainMesh.receiveShadow = true;
   exteriorWorldGroup.add(terrainMesh);
 
@@ -383,8 +393,8 @@ export async function buildWorldAsync(
   const pointLights: THREE.PointLight[] = [];
   const scheduler = new SmoothLoadScheduler();
 
-  // Atmospheric Fog & Sky Color
-  scene.fog = new THREE.FogExp2(0x8bc34a, 0.012);
+  // Atmospheric Fog & Sky Color (Linear THREE.Fog matched to PC Medium far=260 on init)
+  scene.fog = new THREE.Fog(0xaed581, 90, 260);
   scene.background = new THREE.Color(0xaed581);
 
   // Lighting
@@ -482,10 +492,10 @@ export async function buildWorldAsync(
     // 2. Slope clamping and 3x3 smoothing filter (Pure time-sliced <= 6ms budget)
     onProgress?.(20, 'Menghaluskan Kontur Elevasi & Palung Sungai (20%)...');
     const smoothedHeights = new Float32Array(rawHeights);
-    const maxSlopeDelta = 2.4;
+    const maxSlopeDelta = 2.1;
     tLast = performance.now();
 
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       for (let gz = 1; gz < gridH - 1; gz++) {
         for (let gx = 1; gx < gridW - 1; gx++) {
           const idx = gz * gridW + gx;
@@ -570,6 +580,8 @@ export async function buildWorldAsync(
   scene.add(exteriorWorldGroup);
 
   terrainMesh.position.set(TERRAIN_GRID.centerX, 0, TERRAIN_GRID.centerZ);
+  terrainMesh.castShadow = false;
+  terrainMesh.userData.noCastShadow = true;
   terrainMesh.receiveShadow = true;
   exteriorWorldGroup.add(terrainMesh);
 
@@ -2039,6 +2051,9 @@ export async function buildValKragorFort(
     const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 1.05, 0.22), woodFenceMat);
     rail.position.set((x1 + x2) * 0.5, baseY + 0.55, (z1 + z2) * 0.5);
     rail.rotation.y = Math.atan2(z2 - z1, x2 - x1);
+    rail.castShadow = false;
+    rail.userData.noCastShadow = true;
+    rail.userData.isFence = true;
     scene.add(rail);
   };
   addFenceRail(597, 111, 628, 111); // Utara arena
@@ -2399,17 +2414,23 @@ export async function buildDesertStructures(
   _decorativeProps: THREE.Object3D[],
   _pointLights: THREE.PointLight[],
   npcs: WorldNPC[],
-  waterSystem?: WaterSystem
+  waterSystem?: WaterSystem,
+  pyramidParent?: THREE.Object3D
 ): Promise<void> {
   await cooperativeYield(4);
 
   // ------------------------------------------
-  // 9A. ANCIENT PYRAMIDS & OBELISKS OF SOLARIA (-760, -240)
+  // 9A. KOMPLEKS PIRAMIDA AGUNG SOLARIA (-358, -492) — 520+ unit jauh dari Kawah Jarrus
+  // 1 Piramida Utama Agung + 2 Piramida Pendamping + Jalan Batu & Obelisk Pasir Kuno
   // ------------------------------------------
+  const pyrTarget = pyramidParent ?? scene;
+  const pyrCenter = { x: -358, z: -492 };
+  const pyrGroundY = getTerrainHeight(pyrCenter.x, pyrCenter.z);
+
   const pyramidSpots = [
-    { x: -760, z: -240, scale: 1.5, rot: 0.25 },
-    { x: -710, z: -185, scale: 0.95, rot: -0.4 },
-    { x: -815, z: -185, scale: 0.85, rot: 0.6 },
+    { x: -358, z: -514, scale: 1.65, rot: 0 }, // Piramida Utama Agung
+    { x: -395, z: -482, scale: 1.0, rot: 0 },  // Piramida Pendamping Barat
+    { x: -321, z: -482, scale: 1.0, rot: 0 },  // Piramida Pendamping Timur
   ];
   for (const ps of pyramidSpots) {
     if (!isDesertBiome(ps.x, ps.z)) continue;
@@ -2418,8 +2439,41 @@ export async function buildDesertStructures(
     pyramid.scale.setScalar(ps.scale);
     pyramid.position.set(ps.x, py, ps.z);
     pyramid.rotation.y = ps.rot;
-    scene.add(pyramid);
-    colliders.push({ type: 'circle', x: ps.x, z: ps.z, radius: 13 * ps.scale, label: 'Piramida Kuno Solaria' });
+    pyrTarget.add(pyramid);
+    colliders.push({ type: 'circle', x: ps.x, z: ps.z, radius: 12.5 * ps.scale, label: 'Piramida Agung Solaria' });
+  }
+
+  // Jalan batu pasir pendek di depan Piramida Utama (siap jadi Gerbang Dungeon Gurun)
+  const pyrCauseway = new THREE.Mesh(
+    new THREE.BoxGeometry(9.2, 0.28, 44),
+    new THREE.MeshStandardMaterial({ color: 0xe6c280, roughness: 0.88 })
+  );
+  pyrCauseway.position.set(pyrCenter.x, pyrGroundY + 0.08, -472);
+  pyrCauseway.receiveShadow = true;
+  pyrTarget.add(pyrCauseway);
+  registerWalkableSurface(pyrCauseway, { label: 'Jalan Batu Piramida Agung Solaria' });
+
+  // Deretan 6 Obelisk / Pilar Pasir Kuno mengapit Jalan Batu depan Piramida
+  const obeliskMat = new THREE.MeshStandardMaterial({ color: 0xd4a359, roughness: 0.85, flatShading: true });
+  const obeliskTipMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.72, roughness: 0.25 });
+  const obeliskZOffsets = [-484, -468, -452];
+  for (const oz of obeliskZOffsets) {
+    for (const ox of [pyrCenter.x - 6.6, pyrCenter.x + 6.6]) {
+      const obGroup = new THREE.Group();
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 2.1), obeliskMat);
+      plinth.position.y = 0.45;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.85, 6.2, 4), obeliskMat);
+      shaft.rotation.y = Math.PI / 4;
+      shaft.position.y = 3.85;
+      shaft.castShadow = true;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.15, 4), obeliskTipMat);
+      tip.rotation.y = Math.PI / 4;
+      tip.position.y = 7.5;
+      obGroup.add(plinth, shaft, tip);
+      obGroup.position.set(ox, getTerrainHeight(ox, oz), oz);
+      pyrTarget.add(obGroup);
+      colliders.push({ type: 'circle', x: ox, z: oz, radius: 1.25, label: 'Obelisk Kuno Piramida Solaria' });
+    }
   }
 
   // ------------------------------------------
@@ -2710,7 +2764,7 @@ export async function buildDesertStructures(
     if (!isDesertBiome(cxRand, czRand)) continue;
     if (cxRand > -640 && cxRand < -445 && czRand > -602 && czRand < -325) continue;
     if (Math.hypot(cxRand - -840, czRand - -260) < 72) continue;
-    if (Math.hypot(cxRand - -760, czRand - -240) < 35) continue;
+    if (Math.hypot(cxRand - -358, czRand - -492) < 62) continue;
     if (getDistanceToNearestRoad(cxRand, czRand) < 10) continue;
     cactiList.push({
       x: cxRand,
@@ -2733,7 +2787,8 @@ export async function buildTitanLakeAndCanyon(
   decorativeProps: THREE.Object3D[],
   _pointLights: THREE.PointLight[],
   npcs: WorldNPC[],
-  animatedProps?: WorldObjects['animatedProps']
+  animatedProps?: WorldObjects['animatedProps'],
+  mageTowerParent?: THREE.Object3D
 ): Promise<void> {
   // ------------------------------------------
   // 9E. KAWAH PUSARAN PASIR SOLARIA / ARENA JARRUS [-840, -260]
@@ -2782,6 +2837,7 @@ export async function buildTitanLakeAndCanyon(
   // ------------------------------------------
   // 9F. GRAND MAGE TOWER & CIRCULAR ARCANE PLAZA [270, -260]
   // ------------------------------------------
+  const mtTarget = mageTowerParent ?? scene;
   const mtX = 270;
   const mtZ = -260;
   const mageTowerBaseY = getTerrainHeight(mtX, mtZ);
@@ -2789,13 +2845,13 @@ export async function buildTitanLakeAndCanyon(
   // Walkable Circular Arcane Courtyard Slab (r=28.5 inside r=32 circular ring road)
   const arcaneCourtyard = createCircularPlazaMesh(28.5);
   arcaneCourtyard.position.set(mtX, mageTowerBaseY + 0.04, mtZ);
-  scene.add(arcaneCourtyard);
+  mtTarget.add(arcaneCourtyard);
   registerWalkableSurface(arcaneCourtyard, { label: 'Pelataran Lingkar Menara Sihir' });
 
   // 2x Colossal Mage Tower Exterior
   const mageTowerExterior = createMageTowerExteriorMesh();
   mageTowerExterior.position.set(mtX, mageTowerBaseY, mtZ);
-  scene.add(mageTowerExterior);
+  mtTarget.add(mageTowerExterior);
   registerWalkableSurface(mageTowerExterior, { label: 'Undakan & Plinth Mage Tower' });
   colliders.push({ type: 'circle', x: mtX, z: mtZ, radius: 13.6, label: 'Menara Sihir Agung' });
 
@@ -2836,7 +2892,7 @@ export async function buildTitanLakeAndCanyon(
   runeZoneCenters.forEach((rz) => {
     const circle = new THREE.Mesh(runeDiscGeo, rz.mat);
     circle.position.set(rz.x, mageTowerBaseY + 0.08, rz.z);
-    scene.add(circle);
+    mtTarget.add(circle);
   });
 
   // Outdoor Target Dummies & Mana Crystal Racks
@@ -2849,7 +2905,7 @@ export async function buildTitanLakeAndCanyon(
     const d = createTrainingDummyMesh();
     d.position.set(dx, mageTowerBaseY, dz);
     d.rotation.y = rot;
-    scene.add(d);
+    mtTarget.add(d);
     colliders.push({ type: 'circle', x: dx, z: dz, radius: 0.8, label: 'Boneka Target Latihan Sihir' });
   });
 
@@ -2861,7 +2917,7 @@ export async function buildTitanLakeAndCanyon(
     const rack = createWeaponRackMesh();
     rack.position.set(rx, mageTowerBaseY, rz);
     rack.rotation.y = rot;
-    scene.add(rack);
+    mtTarget.add(rack);
   });
 
   // 4 Rotating Purple-Cyan Obelisks framing Arcane Yard
@@ -2872,7 +2928,8 @@ export async function buildTitanLakeAndCanyon(
     const obObj = createCrystalMonolithMesh();
     obObj.group.position.set(ox, mageTowerBaseY, oz);
     obObj.group.scale.set(0.75, 0.85, 0.75);
-    scene.add(obObj.group);
+    obObj.group.userData.isAnimated = true;
+    mtTarget.add(obObj.group);
     colliders.push({ type: 'circle', x: ox, z: oz, radius: 1.2, label: 'Obelisk Mana Menara Sihir' });
     if (animatedProps) {
       animatedProps.push({ mesh: obObj.group, speed: idx % 2 === 0 ? 0.55 : -0.55, mode: 'spinY', phase: idx * 0.8 });
@@ -2886,7 +2943,7 @@ export async function buildTitanLakeAndCanyon(
     const sz = mtZ + Math.sin(ang) * 39;
     const spire = createThunderSpireMesh();
     spire.position.set(sx, getTerrainHeight(sx, sz), sz);
-    scene.add(spire);
+    mtTarget.add(spire);
     colliders.push({ type: 'circle', x: sx, z: sz, radius: 1.4, label: 'Pilar Petir Lingkar Menara' });
   }
 
@@ -2900,7 +2957,9 @@ export async function buildDragonCaldera(
   colliders: WorldCollider[],
   decorativeProps: THREE.Object3D[],
   pointLights: THREE.PointLight[],
-  onProgress?: (percent: number, statusText: string) => void
+  onProgress?: (percent: number, statusText: string) => void,
+  chestParent?: THREE.Object3D,
+  archipelagoParent?: THREE.Object3D
 ): Promise<{
   chests: WorldObjects['chests'];
   lavaSurfaceMat?: THREE.MeshStandardMaterial;
@@ -3306,6 +3365,7 @@ export async function buildDragonCaldera(
   // ============================================================================
   // 2. KEPULAUAN PERANTARA SELATAN & BARAT (ARCHIPELAGO PHASE 1)
   // ============================================================================
+  const archTarget = archipelagoParent ?? scene;
 
   // 1. Pulau Mercusuar & Karang Pelaut [-220, 460]
   const lighthouseGroup = new THREE.Group();
@@ -3347,14 +3407,14 @@ export async function buildDragonCaldera(
   pointLights.push(lhLight);
 
   lighthouseGroup.position.set(-220, 6.20, 460);
-  scene.add(lighthouseGroup);
+  archTarget.add(lighthouseGroup);
   colliders.push({ type: 'circle', x: -220, z: 460, radius: 3.8, label: 'Menara Mercusuar Karang Pelaut' });
 
   // Dermaga Singgah di Sisi Timur Pulau Mercusuar [-188, 460]
   const lhDock = createPierDockMesh({ length: 14.0, width: 4.2, pileDepth: 6.0, hasMooringBollards: true });
   lhDock.position.set(-188, -0.35, 460);
   lhDock.rotation.y = Math.PI / 2;
-  scene.add(lhDock);
+  archTarget.add(lhDock);
   registerWalkableSurface(lhDock, { label: 'Dermaga Pulau Mercusuar' });
   colliders.push(
     { type: 'box', minX: -195, maxX: -181, minZ: 457.6, maxZ: 458.1, label: 'Tepi Utara Dermaga Mercusuar' },
@@ -3364,10 +3424,10 @@ export async function buildDragonCaldera(
   // Rumpun Palem di Pulau Mercusuar
   const lhPalm1 = createDesertPalmMesh();
   lhPalm1.position.set(-214, getTerrainHeight(-214, 452), 452);
-  scene.add(lhPalm1);
+  archTarget.add(lhPalm1);
   const lhPalm2 = createDesertPalmMesh();
   lhPalm2.position.set(-226, getTerrainHeight(-226, 468), 468);
-  scene.add(lhPalm2);
+  archTarget.add(lhPalm2);
 
   // 2. Pulau Reruntuhan Bajak Laut [-520, 620]
   // Bangkai kapal karam di teluk bulan sabit [-490, 620]
@@ -3375,24 +3435,24 @@ export async function buildDragonCaldera(
   pirateWreck.position.set(-490, 0.40, 620);
   pirateWreck.rotation.y = 0.65;
   pirateWreck.rotation.z = 0.22; // Kandas miring di pasir
-  scene.add(pirateWreck);
+  archTarget.add(pirateWreck);
   colliders.push({ type: 'box', minX: -497, maxX: -483, minZ: 613, maxZ: 627, label: 'Bangkai Kapal Bajak Laut' });
 
   // Perkemahan Bajak Laut di Tepi Teluk
   const pirateCampfire = createBonfireMesh();
   pirateCampfire.position.set(-502, getTerrainHeight(-502, 624), 624);
-  scene.add(pirateCampfire);
+  archTarget.add(pirateCampfire);
 
   const barrel1 = createBarrelMesh();
   barrel1.position.set(-504, getTerrainHeight(-504, 622), 622);
-  scene.add(barrel1);
+  archTarget.add(barrel1);
 
   // 3. Pulau Karang Terjal [-780, 280]
   // Gugusan pilar karang alami & gerbang batu di samudra barat
   const reefArch = createAncientArchMesh();
   reefArch.position.set(-780, getTerrainHeight(-780, 280), 280);
   reefArch.scale.set(1.5, 1.8, 1.5);
-  scene.add(reefArch);
+  archTarget.add(reefArch);
   colliders.push({ type: 'circle', x: -780, z: 280, radius: 4.5, label: 'Gerbang Karang Terjal Samudra Barat' });
 
   // ==========================================
@@ -3407,7 +3467,7 @@ export async function buildDragonCaldera(
     { id: 'chest_valkragor', pos: [332, 2.5, 115] as [number, number, number] }, // Val-Kragor Keep Secret Vault
     { id: 'chest_thunderpeak', pos: [110, 4.5, -10] as [number, number, number] }, // Thunderpeak Mage Tower Relic
     { id: 'chest_solaria_palace', pos: [340, 2.0, -280] as [number, number, number] }, // Solaria Sultan Vault
-    { id: 'chest_solaria', pos: [-20, 1.5, -320] as [number, number, number] }, // Solaria Pyramid Gold
+    { id: 'chest_solaria', pos: [-358, 2.2, -456] as [number, number, number] }, // Kompleks Piramida Agung Solaria
     { id: 'chest_solaria_oasis', pos: [20, 0.5, -240] as [number, number, number] }, // Solaria Hidden Oasis
     { id: 'chest_dragoncaldera', pos: [40, 3.0, 829] as [number, number, number] }, // Dragon Caldera Hoard (Tepi Altar Rune)
     { id: 'chest_lighthouse', pos: [-218, 6.2, 462] as [number, number, number] }, // Peti Harta Karun Pulau Mercusuar
@@ -3418,13 +3478,14 @@ export async function buildDragonCaldera(
     { id: 'chest_sandworm_cache', pos: [-840, 0.5, -260] as [number, number, number] }, // Ancient Sandworm Sinkhole Cache
   ];
 
+  const chestTarget = chestParent ?? scene;
   const chests: WorldObjects['chests'] = [];
   for (let c = 0; c < chestData.length; c++) {
     const cd = chestData[c];
     const { group, lidGroup } = createTreasureChestMesh();
     const cy = getSolidGroundHeight(cd.pos[0], cd.pos[2]);
     group.position.set(cd.pos[0], cy, cd.pos[2]);
-    scene.add(group);
+    chestTarget.add(group);
     chests.push({
       id: cd.id,
       group,
@@ -3460,43 +3521,97 @@ async function populateWorldEntities(
   const waterSystem = new WaterSystem((x, z, forVisual) => getTerrainHeight(x, z, forVisual));
   scene.add(waterSystem.group);
 
+  const desaUtamaGroup = new THREE.Group();
+  desaUtamaGroup.name = 'Zone_DesaUtama';
+  scene.add(desaUtamaGroup);
+
+  const astraeaGroup = new THREE.Group();
+  astraeaGroup.name = 'Zone_Astraea';
+  scene.add(astraeaGroup);
+
+  const valKragorGroup = new THREE.Group();
+  valKragorGroup.name = 'Zone_ValKragor';
+  scene.add(valKragorGroup);
+
+  const kotaSultanGroup = new THREE.Group();
+  kotaSultanGroup.name = 'Zone_KotaSultan';
+  scene.add(kotaSultanGroup);
+
+  const piramidaSolariaGroup = new THREE.Group();
+  piramidaSolariaGroup.name = 'Zone_PiramidaSolaria';
+  scene.add(piramidaSolariaGroup);
+
+  const mageTowerGroup = new THREE.Group();
+  mageTowerGroup.name = 'Zone_MageTower';
+  scene.add(mageTowerGroup);
+
+  const sandwormCraterGroup = new THREE.Group();
+  sandwormCraterGroup.name = 'Zone_SandwormCrater';
+  scene.add(sandwormCraterGroup);
+
+  const kalderaGroup = new THREE.Group();
+  kalderaGroup.name = 'Zone_Kaldera';
+  scene.add(kalderaGroup);
+
+  const archipelagoGroup = new THREE.Group();
+  archipelagoGroup.name = 'Zone_Archipelago';
+  scene.add(archipelagoGroup);
+
   // ==========================================
   // 1. VAST AZURE OCEAN WATER PLANE & COASTAL HARBOR & SANCTUARY VILLAGE (31% - 34%)
   // ==========================================
   onProgress?.(31, 'Membangun Desa Utama & Pelabuhan Sanctuary (31%)...');
   await hardYield();
-  const { oceanMesh } = await buildHarbor(scene, getTerrainHeight, colliders, decorativeProps, waterSystem);
+  const { oceanMesh } = await buildHarbor(desaUtamaGroup, getTerrainHeight, colliders, decorativeProps, waterSystem);
   onProgress?.(34, 'Membangun Alun-Alun & Rumah Desa Sanctuary (34%)...');
   await hardYield();
-  await buildMainVillage(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
+  await buildMainVillage(desaUtamaGroup, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
 
   // ==========================================
   // 2. GRAND IMPERIAL KINGDOM OF ASTRAEA (38%)
   // ==========================================
   onProgress?.(38, 'Membangun Ibukota Kerajaan Emas Astraea (38%)...');
   await hardYield();
-  await buildAstraeaCastle(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
+  await buildAstraeaCastle(astraeaGroup, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
 
   // ==========================================
   // 3. FORTRESS VAL-KRAGOR & CASTLE RUINS (42%)
   // ==========================================
   onProgress?.(42, 'Membangun Desa Benteng Val-Kragor & Puing Kastil (42%)...');
   await hardYield();
-  await buildValKragorFort(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, floatingCrystals);
+  await buildValKragorFort(valKragorGroup, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, floatingCrystals);
 
   // ==========================================
   // 4. SOLARIA GOLDEN DESERT: VILLAGE, GRAND PALACE & SUNKEN PYRAMID (46%)
   // ==========================================
   onProgress?.(46, 'Membangun Piramida, Oase, & Istana Sultan Malik (46%)...');
   await hardYield();
-  await buildDesertStructures(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, waterSystem);
+  await buildDesertStructures(
+    kotaSultanGroup,
+    getTerrainHeight,
+    colliders,
+    decorativeProps,
+    pointLights,
+    npcs,
+    waterSystem,
+    piramidaSolariaGroup
+  );
 
   // ==========================================
   // 5. TITAN LAKE & CANYON (49%)
   // ==========================================
   onProgress?.(49, 'Membangun Lembah Danau Titan & Kawah Cacing Purba (49%)...');
   await hardYield();
-  await buildTitanLakeAndCanyon(scene, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, animatedProps);
+  await buildTitanLakeAndCanyon(
+    sandwormCraterGroup,
+    getTerrainHeight,
+    colliders,
+    decorativeProps,
+    pointLights,
+    npcs,
+    animatedProps,
+    mageTowerGroup
+  );
 
   // ==========================================
   // 6. DRAGON CALDERA ARCHIPELAGO (52% - 56%)
@@ -3507,7 +3622,16 @@ async function populateWorldEntities(
     chests,
     lavaSurfaceMat,
     lavaEmbers,
-  } = await buildDragonCaldera(scene, getTerrainHeight, colliders, decorativeProps, pointLights, onProgress);
+  } = await buildDragonCaldera(
+    kalderaGroup,
+    getTerrainHeight,
+    colliders,
+    decorativeProps,
+    pointLights,
+    onProgress,
+    scene,
+    archipelagoGroup
+  );
 
   // ==========================================
   // 7. SACRED SPRING, REGIONAL LANDMARKS & CHECKPOINTS (57% - 61%)
@@ -3552,7 +3676,9 @@ async function populateWorldEntities(
     );
     stone.position.set(sx, Math.max(sy, -0.25) + 0.2, sz);
     stone.rotation.set(Math.random() * 0.5, Math.random() * Math.PI, Math.random() * 0.5);
-    stone.castShadow = true;
+    stone.castShadow = false;
+    stone.userData.noCastShadow = true;
+    stone.userData.isSmallProp = true;
     springGroup.add(stone);
   }
 
@@ -3754,7 +3880,9 @@ async function populateWorldEntities(
     );
     boulder.scale.set(1.25, 0.85, 1.15);
     boulder.position.y = (mRadius * 1.4 * 0.85) / 2;
-    boulder.castShadow = true;
+    boulder.castShadow = false;
+    boulder.userData.noCastShadow = true;
+    boulder.userData.isSmallProp = true;
     boulder.receiveShadow = true;
     megalith.add(boulder);
 
@@ -3852,24 +3980,24 @@ async function populateWorldEntities(
   await cooperativeYield(4);
 
   // ==========================================
-  // 10C. REGIONAL LANDMARK: HUTAN KABUT ELDORIA (X: 640, Z: -340)
-  // 150+ pohon pinus/oak lebat via InstancedMesh & lapisan kabut rendah
+  // 10C. REGIONAL LANDMARK: HUTAN KABUT ELDORIA PEDALAMAN (X: 668, Z: -265)
+  // Digeser jauh ke pedalaman (>= 45+ unit dari pantai); 0% plane kabut datar melayang!
   // ==========================================
   onProgress?.(59, 'Menumbuhkan Hutan Kabut Eldoria & Puing Kastil (59%)...');
   await hardYield();
 
-  const mfDX = 305; // 640 - 335
-  const mfDZ = -200; // -340 - (-140)
+  const mfCenterX = 668;
+  const mfCenterZ = -265;
   const mistForestTreesData: { x: number; y: number; z: number; scale: number; rotationY: number }[] = [];
-  for (let t = 0; t < 160; t++) {
+  for (let t = 0; t < 170; t++) {
     if (t > 0 && t % 20 === 0) await cooperativeYield(4);
-    const angle = (t / 160) * Math.PI * 2 * 11;
-    const r = Math.sqrt((t + 1) / 160) * 58;
-    const tx = 335 + mfDX + Math.cos(angle) * r;
-    const tz = -140 + mfDZ + Math.sin(angle) * r;
-    if (isPointOnRoad(tx, tz) || getDistanceToNearestRoad(tx, tz) < 9.5 || !isValidDryLand(tx, tz, 1.5)) continue;
+    const angle = (t / 170) * Math.PI * 2 * 13;
+    const r = 10 + Math.sqrt((t + 1) / 170) * 62;
+    const tx = mfCenterX + Math.cos(angle) * r;
+    const tz = mfCenterZ + Math.sin(angle) * r;
+    if (isPointOnRoad(tx, tz) || getDistanceToNearestRoad(tx, tz) < 8.8 || !isValidDryLand(tx, tz, 1.5)) continue;
     const ty = getTerrainHeight(tx, tz);
-    const scale = 0.85 + ((t * 7) % 6) * 0.12;
+    const scale = 0.9 + ((t * 7) % 6) * 0.14;
 
     mistForestTreesData.push({
       x: tx,
@@ -3881,23 +4009,9 @@ async function populateWorldEntities(
     colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.65 * scale, label: 'Pohon Hutan Kabut' });
   }
   const mistForestTreesMesh = createInstancedVillageTrees(mistForestTreesData);
+  mistForestTreesMesh.castShadow = false;
+  mistForestTreesMesh.userData.isFarFoliage = true;
   scene.add(mistForestTreesMesh);
-  await cooperativeYield(4);
-
-  const mistPlanesGroup = new THREE.Group();
-  for (let mp = 0; mp < 12; mp++) {
-    const mistAngle = (mp / 12) * Math.PI * 2;
-    const mistR = 12 + (mp % 4) * 11;
-    const mx = 335 + mfDX + Math.cos(mistAngle) * mistR;
-    const mz = -140 + mfDZ + Math.sin(mistAngle) * mistR;
-    const my = getTerrainHeight(mx, mz) + 0.85;
-
-    const mist = createSwampMistPlaneMesh(28, 28);
-    mist.position.set(mx, my, mz);
-    mist.rotation.y = mistAngle;
-    mistPlanesGroup.add(mist);
-  }
-  scene.add(mistPlanesGroup);
   await cooperativeYield(4);
 
   // ==========================================
@@ -3968,7 +4082,7 @@ async function populateWorldEntities(
         id: 'wp_thunderpeak',
         name: 'Thunderpeak Spire & Mage Tower',
         nameId: 'Mage Tower Puncak Halilintar',
-        pos: [270, -260],
+        pos: [270, -236],
       },
       {
         id: 'wp_solaria_village',
@@ -3980,13 +4094,13 @@ async function populateWorldEntities(
         id: 'wp_solaria_palace',
         name: 'Solaria Grand Sultan Palace',
         nameId: 'Istana Sultan Malik',
-        pos: [-540, -540],
+        pos: [-540, -468],
       },
       {
         id: 'wp_solaria',
-        name: 'Solaria Golden Desert Pyramid',
-        nameId: 'Piramida Emas Solaria',
-        pos: [-360, -520],
+        name: 'Great Pyramid Complex of Solaria',
+        nameId: 'Kompleks Piramida Agung Solaria',
+        pos: [-358, -455],
       },
       {
         id: 'wp_solaria_oasis',
@@ -3998,7 +4112,7 @@ async function populateWorldEntities(
         id: 'wp_dragoncaldera',
         name: 'Dragonfang Caldera Archipelago',
         nameId: 'Kepulauan Kaldera Naga (Lv. 12)',
-        pos: [40, 840],
+        pos: [40, 738],
       },
       {
         id: 'wp_lighthouse_island',
@@ -4021,14 +4135,14 @@ async function populateWorldEntities(
       {
         id: 'wp_boss_crater',
         name: 'Ancient Colosseum Ruins (Titan Kuno)',
-        nameId: 'Arena Colosseum World Boss (Lv. 10)',
-        pos: [180, -560],
+        nameId: 'Gerbang Luar Colosseum World Boss (Lv. 10)',
+        pos: [180, -478],
       },
       {
         id: 'wp_sandworm',
         name: 'Solaria Whirlwind Crater',
-        nameId: 'Kawah Pusaran Solaria (Sarang Jarrus)',
-        pos: [-840, -260],
+        nameId: 'Tepi Kawah Pusaran Solaria (Jarrus)',
+        pos: [-840, -184],
       },
       {
         id: 'wp_canyon',
@@ -4040,7 +4154,7 @@ async function populateWorldEntities(
         id: 'wp_mist_forest',
         name: 'Eldoria Mist Forest',
         nameId: 'Hutan Kabut Eldoria',
-        pos: [760, -280],
+        pos: [668, -265],
       },
       {
         id: 'wp_abandoned_castle',
@@ -4164,6 +4278,39 @@ async function populateWorldEntities(
 
   const interiorManager = new InteriorManager(trueScene, scene, entranceConfigs);
 
+  // Merge static walls, buildings, & pillars per material in each major city zone to slash draw calls
+  const mergeExclude: THREE.Object3D[] = [
+    ...animatedProps.map((ap) => ap.mesh),
+    ...floatingCrystals,
+    ...decorativeProps,
+    ...chests.map((ch) => ch.group),
+  ];
+  for (const zg of [
+    desaUtamaGroup,
+    astraeaGroup,
+    valKragorGroup,
+    kotaSultanGroup,
+    piramidaSolariaGroup,
+    mageTowerGroup,
+    kalderaGroup,
+    castleRuinsGroup,
+  ]) {
+    mergeStaticMeshesInGroup(zg, { excludeObjects: mergeExclude, namePrefix: zg.name });
+  }
+
+  const zoneGroups: WorldZoneGroup[] = [
+    { id: 'desa_utama', group: desaUtamaGroup, centerX: 20, centerZ: -30 },
+    { id: 'astraea', group: astraeaGroup, centerX: astCx, centerZ: astCz },
+    { id: 'val_kragor', group: valKragorGroup, centerX: 580, centerZ: 130 },
+    { id: 'kota_sultan', group: kotaSultanGroup, centerX: -540, centerZ: -506 },
+    { id: 'piramida_solaria', group: piramidaSolariaGroup, centerX: -358, centerZ: -492 },
+    { id: 'mage_tower', group: mageTowerGroup, centerX: 270, centerZ: -260 },
+    { id: 'sandworm_crater', group: sandwormCraterGroup, centerX: -840, centerZ: -260 },
+    { id: 'kaldera', group: kalderaGroup, centerX: 40, centerZ: 840 },
+    { id: 'archipelago', group: archipelagoGroup, centerX: -480, centerZ: 480 },
+    { id: 'castle_ruins', group: castleRuinsGroup, centerX: 456, centerZ: -62 },
+  ];
+
   // Spawn unified 45+ Exterior NPCs across all 5 towns/hubs AFTER all walkable plazas & piers are registered
   spawnExteriorNpcRoster(scene, npcs, colliders);
   const elderNpc = npcs.find((n) => n.id === 'elder_vaelen');
@@ -4173,6 +4320,7 @@ async function populateWorldEntities(
   return {
     scene: trueScene,
     exteriorWorldGroup: scene,
+    zoneGroups,
     interiorManager,
     animatedProps,
     terrainMesh,

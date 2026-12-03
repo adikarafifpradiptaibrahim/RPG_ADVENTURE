@@ -531,7 +531,7 @@ export const ROAD_SPLINES: RoadSplineDef[] = [
     ],
   },
 
-  // 4. CABANG HUTAN KABUT: Puing Kastil [535, -45] -> Lembah Lumut [580, -120] -> Hutan Kabut [760, -280]
+  // 4. CABANG HUTAN KABUT: Puing Kastil [535, -45] -> Lembah Lumut [580, -120] -> Hutan Kabut Pedalaman [668, -265]
   {
     id: 'road_puing_mist_forest',
     name: 'Jalan Setapak Puing Kastil - Hutan Kabut',
@@ -540,8 +540,8 @@ export const ROAD_SPLINES: RoadSplineDef[] = [
       [535, -45],  // Halaman Depan Puing Kastil
       [560, -80],
       [580, -120], // Lembah Batu Lumut Kering
-      [670, -190],
-      [760, -280], // Glade Hutan Kabut Eldoria
+      [626, -192],
+      [668, -265], // Glade Pedalaman Hutan Kabut Eldoria (>= 45+ unit dari pesisir)
     ],
   },
 
@@ -1095,6 +1095,32 @@ function blendLandmarkPlateau(
 }
 
 /**
+ * Box Plateau Flattening anti-longsor untuk kota bertembok persegi (Solaria, Astraea, Val-Kragor).
+ * Meratakan penuh area persegi panjang (halfW, halfD) dengan transisi smoothstep lembut selebar skirtSpan.
+ */
+function blendBoxPlateau(
+  currentH: number,
+  x: number,
+  z: number,
+  cx: number,
+  cz: number,
+  halfW: number,
+  halfD: number,
+  skirtSpan: number,
+  targetY: number
+): number {
+  const dx = Math.max(0, Math.abs(x - cx) - halfW);
+  const dz = Math.max(0, Math.abs(z - cz) - halfD);
+  const d = Math.hypot(dx, dz);
+  if (d <= 0) return targetY;
+  if (d < skirtSpan) {
+    const t = smoothstepBlend(0, skirtSpan, d);
+    return lerpVal(targetY, currentH, t);
+  }
+  return currentH;
+}
+
+/**
  * 5. FUNGSI ELEVASI MEDAN 3D KONTINU (getProceduralContinentHeight)
  * Menghasilkan tinggi Y fisik terrain 3D untuk Three.js vertex deformation dan pergerakan karakter.
  */
@@ -1271,6 +1297,11 @@ export function getProceduralContinentHeight(x: number, z: number): number {
       slowFieldH = blendLandmarkPlateau(slowFieldH, x, z, cx, cz, innerR, skirtSpan, targetY);
     };
 
+    const applyBoxPlateau = (cx: number, cz: number, halfW: number, halfD: number, skirtSpan: number, targetY: number) => {
+      fieldH = blendBoxPlateau(fieldH, x, z, cx, cz, halfW, halfD, skirtSpan, targetY);
+      slowFieldH = blendBoxPlateau(slowFieldH, x, z, cx, cz, halfW, halfD, skirtSpan, targetY);
+    };
+
     if (biome === 'desert') {
       const canyonX = lm.canyon?.x ?? -380;
       const canyonZ = lm.canyon?.z ?? -640;
@@ -1286,9 +1317,11 @@ export function getProceduralContinentHeight(x: number, z: number): number {
         }
       }
 
-      applyPlateau(lm.sultan_palace?.x ?? -540, lm.sultan_palace?.z ?? -540, lm.sultan_palace?.flattenRadius ?? 42, 24, lm.sultan_palace?.y ?? 2.00);
-      applyPlateau(lm.pyramid?.x ?? -360, lm.pyramid?.z ?? -520, lm.pyramid?.flattenRadius ?? 35, 22, lm.pyramid?.y ?? 1.50);
-      applyPlateau(lm.desert_village?.x ?? -540, lm.desert_village?.z ?? -420, lm.desert_village?.flattenRadius ?? 38, 22, lm.desert_village?.y ?? 1.80);
+      // Box Plateau Flattening untuk Kota Kerajaan Gurun Solaria & Bazaar (halfW + 26, halfD + 26, skirt 35)
+      const solariaY = lm.sultan_palace?.y ?? 2.00;
+      applyBoxPlateau(-540, -502, 74 + 26, 84 + 26, 35, solariaY);
+      // Kompleks Piramida Agung Solaria [-358, -492] (jauh dari Kawah Jarrus >= 130+ unit)
+      applyBoxPlateau(lm.pyramid?.x ?? -358, (lm.pyramid?.z ?? -492) + 8, 56, 48, 28, lm.pyramid?.y ?? 2.20);
 
       // Oase Solaria & Oase Bukit Pasir cekung lembut
       for (const pond of NATURAL_POND_SITES) {
@@ -1347,8 +1380,8 @@ export function getProceduralContinentHeight(x: number, z: number): number {
       // Pelabuhan Sanctuary Cove [20, 20]
       applyPlateau(lm.harbor?.x ?? 20, lm.harbor?.z ?? 20, lm.harbor?.flattenRadius ?? 10, 18, lm.harbor?.y ?? 0.25);
 
-      // Ibukota Kerajaan Emas Astraea [575, -495] (terletak di plato tinggi 3.20 berskirt halus)
-      applyPlateau(lm.astraea?.x ?? 575, lm.astraea?.z ?? -495, lm.astraea?.flattenRadius ?? 122, 38, lm.astraea?.y ?? 3.20);
+      // Ibukota Kerajaan Emas Astraea [575, -495] — Box Plateau 170x170 (half 85 + 26 = 111, skirt 35)
+      applyBoxPlateau(lm.astraea?.x ?? 575, lm.astraea?.z ?? -495, 85 + 26, 85 + 26, 35, lm.astraea?.y ?? 3.20);
 
       // Arena Colosseum Reruntuhan Boss Titan Kuno [180, -560]
       const titanX = lm.bossGolem?.x ?? lm.kawah_boss?.x ?? 180;
@@ -1356,8 +1389,8 @@ export function getProceduralContinentHeight(x: number, z: number): number {
       const titanR = lm.bossGolem?.flattenRadius ?? lm.kawah_boss?.flattenRadius ?? 68;
       applyPlateau(titanX, titanZ, titanR, 34, 4.50);
 
-      // Benteng Val-Kragor [580, 130]
-      applyPlateau(lm.valkragor?.x ?? 580, lm.valkragor?.z ?? 130, lm.valkragor?.flattenRadius ?? 86, 32, Math.max(3.80, lm.valkragor?.y ?? 3.80));
+      // Benteng Val-Kragor [580, 130] — Box Plateau 110x110 (half 55 + 26 = 81, skirt 35)
+      applyBoxPlateau(lm.valkragor?.x ?? 580, lm.valkragor?.z ?? 130, 55 + 26, 55 + 26, 35, Math.max(3.80, lm.valkragor?.y ?? 3.80));
 
       // Puing Kastil Terbengkalai [580, -60]
       applyPlateau(lm.abandoned_castle?.x ?? 580, lm.abandoned_castle?.z ?? -60, lm.abandoned_castle?.flattenRadius ?? 36, 22, Math.max(2.40, lm.abandoned_castle?.y ?? 2.40));
@@ -1368,11 +1401,11 @@ export function getProceduralContinentHeight(x: number, z: number): number {
       // Lembah Batu Lumut [580, -120]
       applyPlateau(lm.moss_valley?.x ?? 580, lm.moss_valley?.z ?? -120, lm.moss_valley?.flattenRadius ?? 50, 24, Math.max(3.60, lm.moss_valley?.y ?? 3.60));
 
-      // Hutan Kabut Eldoria [760, -280]
-      const distMist = Math.hypot(x - (lm.mist_forest?.x ?? 760), z - (lm.mist_forest?.z ?? -280));
-      if (distMist <= 75) {
-        const mistHill = 3.2 + Math.sin(x * 0.032 + z * 0.028) * 2.4;
-        fieldH = lerpVal(mistHill, fieldH, smoothstepBlend(40, 75, distMist));
+      // Hutan Kabut Eldoria Pedalaman [668, -265]
+      const distMist = Math.hypot(x - (lm.mist_forest?.x ?? 668), z - (lm.mist_forest?.z ?? -265));
+      if (distMist <= 82) {
+        const mistHill = 3.2 + Math.sin(x * 0.032 + z * 0.028) * 1.9;
+        fieldH = lerpVal(mistHill, fieldH, smoothstepBlend(45, 82, distMist));
       }
 
       // Telaga alami di cekungan lembah padang rumput

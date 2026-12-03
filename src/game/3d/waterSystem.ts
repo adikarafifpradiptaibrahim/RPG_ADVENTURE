@@ -91,10 +91,9 @@ export function computeRawOceanWave(
   time: number,
   tier: WaterQualityTier
 ): number {
+  if (tier === 'low') return 0;
   let w = Math.sin(x * 0.085 + z * 0.045 + time * 1.45) * 0.24;
-  if (tier !== 'low') {
-    w += Math.cos(x * 0.04 - z * 0.095 + time * 1.15) * 0.18;
-  }
+  w += Math.cos(x * 0.04 - z * 0.095 + time * 1.15) * 0.18;
   if (tier === 'high' || tier === 'ultra') {
     w += Math.sin((x - z) * 0.15 + time * 2.1) * 0.08;
   }
@@ -106,10 +105,9 @@ export function computeRawOceanWave(
 // ============================================================================
 const GLSL_OCEAN_WAVE_FN = /* glsl */ `
 float computeOceanWave(vec2 xz, float t, float tier) {
+  if (tier < 0.5) return 0.0;
   float w = sin(xz.x * 0.085 + xz.y * 0.045 + t * 1.45) * 0.24;
-  if (tier >= 0.5) {
-    w += cos(xz.x * 0.040 - xz.y * 0.095 + t * 1.15) * 0.18;
-  }
+  w += cos(xz.x * 0.040 - xz.y * 0.095 + t * 1.15) * 0.18;
   if (tier >= 1.5) {
     w += sin((xz.x - xz.y) * 0.150 + t * 2.10) * 0.08;
   }
@@ -117,13 +115,12 @@ float computeOceanWave(vec2 xz, float t, float tier) {
 }
 
 vec3 computeOceanWaveNormal(vec2 xz, float t, float tier, float ampScale) {
+  if (tier < 0.5) return vec3(0.0, 1.0, 0.0);
   float dwdx = 0.085 * cos(xz.x * 0.085 + xz.y * 0.045 + t * 1.45) * 0.24;
   float dwdz = 0.045 * cos(xz.x * 0.085 + xz.y * 0.045 + t * 1.45) * 0.24;
-  if (tier >= 0.5) {
-    float s2 = sin(xz.x * 0.040 - xz.y * 0.095 + t * 1.15) * 0.18;
-    dwdx -= 0.040 * s2;
-    dwdz += 0.095 * s2;
-  }
+  float s2 = sin(xz.x * 0.040 - xz.y * 0.095 + t * 1.15) * 0.18;
+  dwdx -= 0.040 * s2;
+  dwdz += 0.095 * s2;
   if (tier >= 1.5) {
     float c3 = cos((xz.x - xz.y) * 0.150 + t * 2.10) * 0.08;
     dwdx += 0.150 * c3;
@@ -236,14 +233,14 @@ void main() {
 
   float depth01 = clamp(uIsSkirt < 0.5 ? mix(mapData.g, vDepth01, 0.45) : mapData.g, 0.0, 1.0);
 
-  // Depth-based ocean color palette: sandy turquoise shoreline -> azure -> deep ocean
-  vec3 shallowDay = vec3(0.11, 0.78, 0.76); // #1cc7c2
-  vec3 midDay     = vec3(0.02, 0.52, 0.76); // #0585c2
-  vec3 deepDay    = vec3(0.03, 0.19, 0.30); // #08304c
+  // Depth-based ocean color palette: natural turquoise shoreline -> azure -> deep ocean
+  vec3 shallowDay = vec3(0.11, 0.72, 0.72);
+  vec3 midDay     = vec3(0.03, 0.48, 0.72);
+  vec3 deepDay    = vec3(0.03, 0.18, 0.30);
 
-  vec3 shallowNight = vec3(0.04, 0.25, 0.33);
-  vec3 midNight     = vec3(0.03, 0.14, 0.25);
-  vec3 deepNight    = vec3(0.02, 0.08, 0.16);
+  vec3 shallowNight = vec3(0.04, 0.22, 0.30);
+  vec3 midNight     = vec3(0.025, 0.13, 0.24);
+  vec3 deepNight    = vec3(0.015, 0.07, 0.15);
 
   vec3 shallowCol = mix(shallowDay, shallowNight, uIsNight * 0.85);
   vec3 midCol     = mix(midDay, midNight, uIsNight * 0.85);
@@ -252,57 +249,61 @@ void main() {
   vec3 waterCol = mix(shallowCol, midCol, smoothstep(0.02, 0.35, depth01));
   waterCol = mix(waterCol, deepCol, smoothstep(0.32, 0.85, depth01));
 
-  // Fine surface normal micro-ripples on medium+ tier
-  vec3 N = normalize(vWaveNormal);
+  vec3 camVec = cameraPosition - vWorldPos;
+  float camDist = length(camVec);
+  vec3 V = camVec / max(camDist, 0.0001);
+
+  // Tier-aware smooth normal: flat calm on Low; distance-attenuated waves on Medium/High (0% horizon moire)
+  vec3 N = vec3(0.0, 1.0, 0.0);
   if (uQualityTier >= 0.5) {
-    float n1 = sin(vWorldPos.x * 0.55 + uTime * 2.2) * cos(vWorldPos.z * 0.48 - uTime * 1.7);
-    float n2 = cos((vWorldPos.x + vWorldPos.z) * 0.38 - uTime * 2.6);
-    float rippleScale = uIsSkirt > 0.5 ? 0.04 : (0.05 + 0.03 * vWaveDamp);
-    N = normalize(N + vec3(n1 * rippleScale, 0.0, n2 * rippleScale));
+    float farSmooth = 1.0 - smoothstep(45.0, 145.0, camDist);
+    N = normalize(mix(vec3(0.0, 1.0, 0.0), normalize(vWaveNormal), farSmooth));
+
+    float detailFade = (1.0 - smoothstep(18.0, 90.0, camDist)) * (1.0 - step(0.5, uIsSkirt));
+    if (detailFade > 0.01) {
+      float wA = sin(dot(vWorldPos.xz, vec2(0.27, 0.19)) + uTime * 1.65);
+      float wB = cos(dot(vWorldPos.xz, vec2(-0.21, 0.31)) - uTime * 1.35);
+      float rippleAmp = (uQualityTier >= 1.5 ? 0.036 : 0.026) * detailFade;
+      N = normalize(N + vec3(wA * rippleAmp, 0.0, wB * rippleAmp));
+    }
   }
 
-  vec3 V = normalize(cameraPosition - vWorldPos);
   float ndotv = max(dot(N, V), 0.0);
 
   // Fresnel sky reflection
-  float fresnel = pow(1.0 - ndotv, 3.2);
+  float fresnel = pow(1.0 - ndotv, uQualityTier < 0.5 ? 2.8 : 3.1);
   vec3 skyReflect = mix(uSkyHorizon, uSkyZenith, 0.35);
-  waterCol = mix(waterCol, skyReflect, fresnel * 0.62);
+  waterCol = mix(waterCol, skyReflect, fresnel * (uQualityTier < 0.5 ? 0.56 : 0.62));
 
-  // Sun & Moon specular highlights (strictly gated above horizon)
+  // Smooth Sun & Moon specular highlights (silky wide radial/fresnel sheen on Low, natural shimmer on Medium/High)
   vec3 specAccum = vec3(0.0);
   if (uSunDir.y > 0.02) {
     vec3 H = normalize(normalize(uSunDir) + V);
-    float specPower = mix(56.0, 96.0, uQualityTier / 3.0);
-    float spec = pow(max(dot(N, H), 0.0), specPower);
+    float ndoth = max(dot(N, H), 0.0);
+    float wideSheen = pow(ndoth, uQualityTier < 0.5 ? 16.0 : 24.0) * (uQualityTier < 0.5 ? 0.36 : 0.25);
+    float coreGlint = pow(ndoth, uQualityTier < 0.5 ? 64.0 : 84.0) * (uQualityTier < 0.5 ? 0.52 : 0.78);
     float elevFade = smoothstep(0.02, 0.20, uSunDir.y);
-    specAccum += uSunColor * spec * 1.15 * elevFade;
+    specAccum += uSunColor * (wideSheen + coreGlint) * elevFade;
   }
   if (uMoonDir.y > 0.02) {
     vec3 H = normalize(normalize(uMoonDir) + V);
-    float spec = pow(max(dot(N, H), 0.0), 48.0);
+    float ndoth = max(dot(N, H), 0.0);
+    float wideSheen = pow(ndoth, uQualityTier < 0.5 ? 14.0 : 20.0) * (uQualityTier < 0.5 ? 0.32 : 0.24);
+    float coreGlint = pow(ndoth, uQualityTier < 0.5 ? 56.0 : 68.0) * (uQualityTier < 0.5 ? 0.42 : 0.52);
     float elevFade = smoothstep(0.02, 0.20, uMoonDir.y);
-    specAccum += uMoonColor * spec * 0.62 * elevFade * (0.3 + 0.7 * uIsNight);
+    specAccum += uMoonColor * (wideSheen + coreGlint) * elevFade * (0.35 + 0.65 * uIsNight);
   }
   waterCol += specAccum;
 
-  // Animated shoreline lapping foam + ocean wave crest foam
+  // Thin natural shoreline foam ONLY on shallow beach edge (0% big white blobs on open ocean!)
   float foamMask = 0.0;
-  if (depth01 < 0.26) {
-    float bandNoise = sin(vWorldPos.x * 0.35 + uTime * 1.5) * cos(vWorldPos.z * 0.32 - uTime * 1.2) * 0.5 + 0.5;
-    float shorePhase = fract(depth01 * 5.2 - uTime * 0.42 + bandNoise * 0.25);
-    float surfLine = smoothstep(0.72, 0.90, shorePhase) * (1.0 - smoothstep(0.90, 1.0, shorePhase));
-    float shoreEdge = (1.0 - smoothstep(0.02, 0.22, depth01)) * 0.85;
-    foamMask = max(shoreEdge, surfLine * (1.0 - smoothstep(0.10, 0.26, depth01)) * 0.75);
-  }
-  if (uQualityTier >= 0.5 && vWaveDamp > 0.15) {
-    float crestNoise = sin(vWorldPos.x * 0.42 - vWorldPos.z * 0.37 + uTime * 2.4) * 0.5 + 0.5;
-    float crest = smoothstep(0.20, 0.40, vWaveHeight + crestNoise * 0.09);
-    foamMask = max(foamMask, crest * 0.48);
+  if (uQualityTier >= 0.5 && depth01 < 0.075) {
+    float shoreWave = 0.75 + 0.25 * sin(vWorldPos.x * 0.38 + vWorldPos.z * 0.34 - uTime * 1.4);
+    foamMask = (1.0 - smoothstep(0.0, 0.070, depth01)) * shoreWave * 0.52;
   }
 
-  vec3 foamCol = mix(vec3(0.92, 0.97, 1.0), vec3(0.45, 0.58, 0.75), uIsNight * 0.75);
-  waterCol = mix(waterCol, foamCol, clamp(foamMask, 0.0, 0.88));
+  vec3 foamCol = mix(vec3(0.90, 0.96, 1.0), vec3(0.42, 0.55, 0.72), uIsNight * 0.78);
+  waterCol = mix(waterCol, foamCol, clamp(foamMask, 0.0, 0.65));
 
   // Clear shallow coastlines, opaque deep outer sea so moon/sun never bleed below horizon
   float alpha = mix(0.64, 0.99, smoothstep(0.02, 0.52, depth01));
@@ -312,7 +313,6 @@ void main() {
   }
 
   // Atmospheric distance fog
-  float camDist = length(cameraPosition - vWorldPos);
   float fogFactor = smoothstep(uFogNear, uFogFar, camDist);
   waterCol = mix(waterCol, uFogColor, fogFactor);
 
@@ -323,15 +323,18 @@ void main() {
 // Flowing River Shader (uses continuous river UV.x [0..1 across width] & UV.y [0..N downstream])
 const RIVER_VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
+uniform float uQualityTier;
 varying vec2 vUv;
 varying vec3 vWorldPos;
 
 void main() {
   vUv = uv;
   vec4 worldPos4 = modelMatrix * vec4(position, 1.0);
-  // Subtle flow bob along center channel while keeping bank edges locked
-  float centerWeight = smoothstep(0.0, 0.35, min(uv.x, 1.0 - uv.x) * 2.0);
-  worldPos4.y += sin(uv.y * 2.5 - uTime * 3.0) * 0.032 * centerWeight;
+  if (uQualityTier >= 0.5) {
+    // Subtle flow bob along center channel while keeping bank edges locked
+    float centerWeight = smoothstep(0.0, 0.35, min(uv.x, 1.0 - uv.x) * 2.0);
+    worldPos4.y += sin(uv.y * 2.5 - uTime * 3.0) * 0.028 * centerWeight;
+  }
   vWorldPos = worldPos4.xyz;
   gl_Position = projectionMatrix * viewMatrix * worldPos4;
 }
@@ -356,57 +359,67 @@ varying vec3 vWorldPos;
 
 void main() {
   float across = min(vUv.x, 1.0 - vUv.x) * 2.0; // 0 at riverbanks -> 1 at middle
-  float flowScroll = vUv.y - uTime * 1.45;
-  float flowScroll2 = vUv.y * 1.7 - uTime * 2.15;
+  vec3 camVec = cameraPosition - vWorldPos;
+  float camDist = length(camVec);
+  vec3 V = camVec / max(camDist, 0.0001);
 
-  // Dual directional current streaks
-  float streak1 = sin(flowScroll * 5.2 + sin(vUv.x * 9.0) * 1.6) * 0.5 + 0.5;
-  float streak2 = cos(flowScroll2 * 7.5 - vUv.x * 11.0 + uTime * 0.6) * 0.5 + 0.5;
-  float ripple = streak1 * 0.6 + streak2 * 0.4;
-
-  // Fresh clear river aqua -> cerulean center
-  vec3 bankDay   = vec3(0.22, 0.80, 0.86); // Clear aqua
-  vec3 centerDay = vec3(0.03, 0.54, 0.82); // Vivid sky river blue
-  vec3 bankNight = vec3(0.06, 0.24, 0.34);
-  vec3 centerNight = vec3(0.03, 0.16, 0.29);
+  // Harmonized natural turquoise -> azure river palette matching coastal sea & lakes (no neon cyan!)
+  vec3 bankDay   = vec3(0.11, 0.70, 0.71);
+  vec3 centerDay = vec3(0.03, 0.48, 0.70);
+  vec3 bankNight = vec3(0.04, 0.21, 0.29);
+  vec3 centerNight = vec3(0.025, 0.13, 0.24);
 
   vec3 bankCol = mix(bankDay, bankNight, uIsNight * 0.85);
   vec3 centerCol = mix(centerDay, centerNight, uIsNight * 0.85);
   vec3 col = mix(bankCol, centerCol, smoothstep(0.08, 0.65, across));
 
-  // Highlight flow currents
-  col += vec3(0.10, 0.22, 0.28) * pow(ripple, 2.2) * (1.0 - uIsNight * 0.7);
+  vec3 N = vec3(0.0, 1.0, 0.0);
+  float edgeFoamMask = 0.0;
 
-  // Subtle normal perturbation + Fresnel
-  vec3 N = normalize(vec3(
-    (streak1 - 0.5) * 0.14,
-    1.0,
-    (streak2 - 0.5) * 0.14
-  ));
-  vec3 V = normalize(cameraPosition - vWorldPos);
+  if (uQualityTier >= 0.5) {
+    float flowScroll = vUv.y - uTime * 1.15;
+    float flowScroll2 = vUv.y * 1.5 - uTime * 1.75;
+    float streak1 = sin(flowScroll * 4.2 + sin(vUv.x * 7.0) * 1.2) * 0.5 + 0.5;
+    float streak2 = cos(flowScroll2 * 5.8 - vUv.x * 8.5 + uTime * 0.5) * 0.5 + 0.5;
+    float ripple = streak1 * 0.6 + streak2 * 0.4;
+
+    // Gentle natural current shimmer (no neon blowout)
+    col += vec3(0.03, 0.07, 0.08) * pow(ripple, 2.5) * (1.0 - uIsNight * 0.8);
+
+    float detailFade = 1.0 - smoothstep(18.0, 95.0, camDist);
+    N = normalize(vec3(
+      (streak1 - 0.5) * 0.09 * detailFade,
+      1.0,
+      (streak2 - 0.5) * 0.09 * detailFade
+    ));
+
+    edgeFoamMask = (1.0 - smoothstep(0.0, 0.10, across)) * (0.55 + 0.45 * streak1);
+  }
+
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
   col = mix(col, mix(uSkyHorizon, uSkyZenith, 0.35), fresnel * 0.48);
 
   if (uSunDir.y > 0.02) {
     vec3 H = normalize(normalize(uSunDir) + V);
-    float spec = pow(max(dot(N, H), 0.0), 72.0);
-    col += uSunColor * spec * 1.10 * smoothstep(0.02, 0.20, uSunDir.y);
+    float ndoth = max(dot(N, H), 0.0);
+    float spec = pow(ndoth, 20.0) * 0.25 + pow(ndoth, 76.0) * 0.72;
+    col += uSunColor * spec * smoothstep(0.02, 0.20, uSunDir.y);
   }
   if (uMoonDir.y > 0.02) {
     vec3 H = normalize(normalize(uMoonDir) + V);
-    float spec = pow(max(dot(N, H), 0.0), 56.0);
-    col += uMoonColor * spec * 0.55 * smoothstep(0.02, 0.20, uMoonDir.y) * (0.3 + 0.7 * uIsNight);
+    float ndoth = max(dot(N, H), 0.0);
+    float spec = pow(ndoth, 18.0) * 0.22 + pow(ndoth, 60.0) * 0.42;
+    col += uMoonColor * spec * smoothstep(0.02, 0.20, uMoonDir.y) * (0.35 + 0.65 * uIsNight);
   }
 
-  // Animated white foam brushing rocky riverbanks
-  float edgeFoamMask = (1.0 - smoothstep(0.0, 0.20, across)) * (0.55 + 0.45 * streak1);
-  vec3 foamCol = mix(vec3(0.92, 0.98, 1.0), vec3(0.45, 0.58, 0.74), uIsNight * 0.75);
-  col = mix(col, foamCol, clamp(edgeFoamMask * 0.68, 0.0, 0.80));
+  if (edgeFoamMask > 0.001) {
+    vec3 foamCol = mix(vec3(0.90, 0.96, 1.0), vec3(0.42, 0.55, 0.72), uIsNight * 0.78);
+    col = mix(col, foamCol, clamp(edgeFoamMask * 0.32, 0.0, 0.45));
+  }
 
-  float alpha = mix(0.48, 0.84, smoothstep(0.0, 0.32, across));
-  alpha = max(alpha, edgeFoamMask * 0.65);
+  float alpha = mix(0.48, 0.86, smoothstep(0.0, 0.32, across));
+  alpha = max(alpha, edgeFoamMask * 0.45);
 
-  float camDist = length(cameraPosition - vWorldPos);
   col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, camDist));
 
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
@@ -416,15 +429,18 @@ void main() {
 // Calm Still-Water Shader (Lakes, Oasis, Valley Ponds, Outdoor Fountains)
 const CALM_VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
+uniform float uQualityTier;
 varying vec2 vUv;
 varying vec3 vWorldPos;
 
 void main() {
   vUv = uv;
   vec4 worldPos4 = modelMatrix * vec4(position, 1.0);
-  // Ultra-subtle micro shimmer amplitude (<= 0.03)
-  float micro = sin(worldPos4.x * 0.45 + uTime * 1.6) * cos(worldPos4.z * 0.42 - uTime * 1.3) * 0.025;
-  worldPos4.y += micro;
+  if (uQualityTier >= 0.5) {
+    // Ultra-subtle micro shimmer amplitude (<= 0.022)
+    float micro = sin(worldPos4.x * 0.45 + uTime * 1.4) * cos(worldPos4.z * 0.42 - uTime * 1.2) * 0.022;
+    worldPos4.y += micro;
+  }
   vWorldPos = worldPos4.xyz;
   gl_Position = projectionMatrix * viewMatrix * worldPos4;
 }
@@ -467,39 +483,49 @@ void main() {
 
   vec3 col = mix(shallowTint, deepTint, smoothstep(0.04, 0.65, centerFactor));
 
-  // Calm concentric & cross micro-ripples
-  float r1 = sin(vWorldPos.x * 0.8 + uTime * 1.4) * cos(vWorldPos.z * 0.75 + uTime * 1.1);
-  float r2 = cos(vWorldPos.x * 0.5 - vWorldPos.z * 0.6 - uTime * 1.5);
-  vec3 N = normalize(vec3(r1 * 0.06, 1.0, r2 * 0.06));
+  vec3 camVec = cameraPosition - vWorldPos;
+  float camDist = length(camVec);
+  vec3 V = camVec / max(camDist, 0.0001);
+
+  vec3 N = vec3(0.0, 1.0, 0.0);
+  float edgeFoam = 0.0;
+  if (uQualityTier >= 0.5) {
+    float detailFade = 1.0 - smoothstep(18.0, 90.0, camDist);
+    float r1 = sin(vWorldPos.x * 0.55 + uTime * 1.2) * cos(vWorldPos.z * 0.50 + uTime * 1.0);
+    float r2 = cos(vWorldPos.x * 0.38 - vWorldPos.z * 0.45 - uTime * 1.3);
+    N = normalize(vec3(r1 * 0.045 * detailFade, 1.0, r2 * 0.045 * detailFade));
+
+    float rimNoise = 0.65 + 0.35 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.75 + uTime * 1.2);
+    edgeFoam = (1.0 - smoothstep(0.0, 0.09, centerFactor)) * rimNoise * 0.28;
+  }
 
   // Mirror-like Fresnel reflection of active sky zenith & horizon
-  vec3 V = normalize(cameraPosition - vWorldPos);
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.6);
   vec3 skyReflect = mix(uSkyHorizon, uSkyZenith, 0.45);
-  col = mix(col, skyReflect, fresnel * 0.68);
+  col = mix(col, skyReflect, fresnel * 0.64);
 
   if (uSunDir.y > 0.02) {
     vec3 H = normalize(normalize(uSunDir) + V);
-    float spec = pow(max(dot(N, H), 0.0), 92.0);
-    col += uSunColor * spec * 1.25 * smoothstep(0.02, 0.20, uSunDir.y);
+    float ndoth = max(dot(N, H), 0.0);
+    float spec = pow(ndoth, 22.0) * 0.26 + pow(ndoth, 88.0) * 0.82;
+    col += uSunColor * spec * smoothstep(0.02, 0.20, uSunDir.y);
   }
   if (uMoonDir.y > 0.02) {
     vec3 H = normalize(normalize(uMoonDir) + V);
-    float spec = pow(max(dot(N, H), 0.0), 68.0);
-    col += uMoonColor * spec * 0.72 * smoothstep(0.02, 0.20, uMoonDir.y) * (0.3 + 0.7 * uIsNight);
+    float ndoth = max(dot(N, H), 0.0);
+    float spec = pow(ndoth, 18.0) * 0.24 + pow(ndoth, 64.0) * 0.48;
+    col += uMoonColor * spec * smoothstep(0.02, 0.20, uMoonDir.y) * (0.35 + 0.65 * uIsNight);
   }
 
-  // Delicate shoreline edge foam ring
-  float rimNoise = 0.65 + 0.35 * sin(vWorldPos.x * 1.1 + vWorldPos.z * 0.9 + uTime * 1.3);
-  float edgeFoam = (1.0 - smoothstep(0.0, 0.14, centerFactor)) * rimNoise * 0.52;
-  vec3 foamCol = mix(vec3(0.92, 0.98, 1.0), vec3(0.48, 0.60, 0.78), uIsNight * 0.72);
-  col = mix(col, foamCol, clamp(edgeFoam, 0.0, 0.75));
+  if (edgeFoam > 0.001) {
+    vec3 foamCol = mix(vec3(0.90, 0.96, 1.0), vec3(0.42, 0.55, 0.72), uIsNight * 0.78);
+    col = mix(col, foamCol, clamp(edgeFoam, 0.0, 0.42));
+  }
 
   // Soft shoreline translucency so stones/sandbeds remain clearly visible near banks
   float alpha = mix(0.56, 0.85, smoothstep(0.0, 0.42, centerFactor));
-  alpha = max(alpha, edgeFoam * 0.55);
+  alpha = max(alpha, edgeFoam * 0.45);
 
-  float camDist = length(cameraPosition - vWorldPos);
   col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, camDist));
 
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
@@ -960,17 +986,17 @@ export class WaterSystem {
     const existing = this.calmMaterials.get(cacheKey);
     if (existing) return existing;
 
-    let shallowHex = 0x38bdf8;
-    let deepHex = 0x0369a1;
+    let shallowHex = 0x1cb2b0;
+    let deepHex = 0x076c9c;
     if (preset === 'glacial_titan') {
-      shallowHex = 0x22d3ee;
-      deepHex = 0x0369a1;
+      shallowHex = 0x1db8b6;
+      deepHex = 0x066a9a;
     } else if (preset === 'desert_oasis') {
-      shallowHex = 0x34d399;
-      deepHex = 0x0f766e;
+      shallowHex = 0x22b39c;
+      deepHex = 0x0d6b66;
     } else if (preset === 'fountain') {
-      shallowHex = 0x67e8f9;
-      deepHex = 0x0284c7;
+      shallowHex = 0x26bdd0;
+      deepHex = 0x0572a6;
     }
 
     const mat = new THREE.ShaderMaterial({

@@ -174,8 +174,8 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
     const isMob = isMobileRenderDevice();
     const deviceSettings: DeviceSettings = {
       graphics: loadGraphicsSettings(isMob),
-      graphicsPc: parsed.deviceSettings?.graphicsPc || loadGraphicsSettings(false),
-      graphicsMobile: parsed.deviceSettings?.graphicsMobile || loadGraphicsSettings(true),
+      graphicsPc: loadGraphicsSettings(false),
+      graphicsMobile: loadGraphicsSettings(true),
       cameraSensitivity:
         typeof parsed.deviceSettings?.cameraSensitivity === 'number'
           ? parsed.deviceSettings.cameraSensitivity
@@ -399,8 +399,13 @@ export function resetAllGuestData(): EldoriaGuestSaveData {
     localStorage.removeItem('ancients_quest_save_slots_v1');
     localStorage.removeItem('eldoria_unlocked_checkpoints');
     localStorage.removeItem('ancients_quest_graphics_settings');
+    localStorage.removeItem('eldoria_graphics_settings');
+    localStorage.removeItem('graphics_pc');
+    localStorage.removeItem('graphics_mobile');
     localStorage.removeItem('ancients_quest_control_mode');
+    localStorage.removeItem('eldoria_control_mode');
     localStorage.removeItem('ancients_quest_mouse_sensitivity');
+    localStorage.removeItem('eldoria_mouse_sensitivity');
     localStorage.removeItem('eldoria_touch_controls');
   } catch {}
 

@@ -996,6 +996,9 @@ export class GameEngine {
   private savedCameraFar?: number;
   private savedFogFar?: number;
   private savedFogNear?: number;
+  private baseFogNear = 88;
+  private baseFogFar = 260;
+  private lastShadowMapType: THREE.ShadowMapType | null = null;
   private spectatorYaw = 0;
   private spectatorPitch = 0;
   private spectatorSpeed = 22.0; // units/sec, adjustable 4.0 to 90.0 via scroll wheel
@@ -1040,6 +1043,14 @@ export class GameEngine {
   private savedExteriorFog: THREE.Fog | THREE.FogExp2 | null = null;
   private savedExteriorBg: THREE.Color | THREE.Texture | THREE.CubeTexture | null = null;
   private lastInteriorRoomSig = '';
+  private lastInteriorPortalSig = '';
+  private lastNearbyPromptSig: string | null | undefined = undefined;
+  private lastBossEncounterSig = '';
+  private lastHudPositionEmitMs = 0;
+  private cachedHudMarkers: MapMarker[] = [];
+  private lastHudMarkersBuildMs = 0;
+  private mistForestFogFactor = 0;
+  private readonly _mistForestFogColor = new THREE.Color(0x6e8579);
   public currentPromptAction: (() => void) | null = null;
   public npcSystem: NpcRuntimeController | null = null;
   private cachedNpcQuests: Quest[] = [];
@@ -1104,7 +1115,7 @@ export class GameEngine {
         this.playerMesh.group.visible = false;
       }
       if (this.renderer) {
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
         this.renderer.shadowMap.enabled = false;
         this.renderer.shadowMap.autoUpdate = false;
         this.renderer.clear();
@@ -1122,7 +1133,7 @@ export class GameEngine {
         this.playerMesh.group.visible = false;
       }
       if (this.renderer) {
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
         this.renderer.shadowMap.enabled = false;
         this.renderer.shadowMap.autoUpdate = false;
       }
@@ -1159,6 +1170,7 @@ export class GameEngine {
   public compileAllShaders(): void {
     if (this.renderer && this.scene && this.camera) {
       try {
+        this.camera.updateMatrixWorld();
         this.renderer.compile(this.scene, this.camera);
       } catch (e) {
         console.warn('[GameEngine] Shader compile warning:', e);
@@ -1422,7 +1434,10 @@ export class GameEngine {
 
   private setNearbyPrompt(prompt: string | null, action?: () => void) {
     this.currentPromptAction = prompt && action ? action : null;
-    this.callbacks.onNearbyPrompt(prompt, action);
+    if (this.lastNearbyPromptSig !== prompt) {
+      this.lastNearbyPromptSig = prompt;
+      this.callbacks.onNearbyPrompt(prompt, action);
+    }
   }
 
   public setControlsLocked(locked: boolean) {
@@ -1516,11 +1531,21 @@ export class GameEngine {
       precision: 'mediump',
     });
     this.renderer.setSize(container.clientWidth, container.clientHeight);
-    const profile = getDeviceProfile();
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
-    this.renderer.setPixelRatio(this.graphicsSettings.renderScale * Math.min(dpr, profile.maxPixelRatio));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    const isMobInit = isMobileRenderDevice();
+    const initDpr =
+      isMobInit
+        ? Math.min(window.devicePixelRatio || 1, this.graphicsSettings.renderScale || 1.0)
+        : this.graphicsSettings.preset === 'low'
+          ? 0.8
+          : this.graphicsSettings.preset === 'medium'
+            ? 1.0
+            : Math.max(0.75, Math.min(2.0, this.graphicsSettings.renderScale || 1.0));
+    this.renderer.setPixelRatio(initDpr);
     this.renderer.shadowMap.enabled = this.graphicsSettings.shadows;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.lastShadowMapType = THREE.BasicShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.domElement.id = 'webgl-canvas-3d';
     this.renderer.domElement.style.touchAction = 'none';
@@ -2165,7 +2190,8 @@ export class GameEngine {
     const isMobile = isMobileRenderDevice();
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 
-    // 1. Resolution / Pixel Ratio Scaling (PC up to 2.0 | Mobile 0.75..1.4)
+    // 1. Resolution / Pixel Ratio Scaling
+    // PC Low = 0.8, PC Medium = strictly 1.0 (ignore Windows Display Scaling 125%/150%), High/Ultra up to 1.5-2.0
     if (isMobile) {
       let targetRatio = Math.min(dpr, 1.0);
       if (settings.preset === 'low') targetRatio = Math.min(dpr, 0.75);
@@ -2174,32 +2200,44 @@ export class GameEngine {
       else targetRatio = Math.max(0.6, Math.min(1.4, settings.renderScale || 1.0));
       this.renderer.setPixelRatio(Math.max(0.55, targetRatio));
     } else {
-      const targetPcDpr = Math.max(0.75, Math.min(2.0, settings.renderScale || 1.25));
+      let targetPcDpr = 1.0;
+      if (settings.preset === 'low') {
+        targetPcDpr = 0.8;
+      } else if (settings.preset === 'medium') {
+        targetPcDpr = 1.0;
+      } else if (settings.preset === 'high') {
+        targetPcDpr = Math.max(1.0, Math.min(1.5, settings.renderScale || 1.5));
+      } else if (settings.preset === 'ultra') {
+        targetPcDpr = Math.max(1.0, Math.min(2.0, settings.renderScale || 2.0));
+      } else {
+        targetPcDpr = Math.max(0.75, Math.min(2.0, settings.renderScale || 1.0));
+      }
       this.renderer.setPixelRatio(targetPcDpr);
     }
 
     // 2. Real-Time Shadow Resolution & Filtering Profile
     const shadowsEnabled =
-      (isMobile && settings.preset === 'low') || settings.shadowResolution === 0
+      settings.preset === 'low' || settings.shadowResolution === 0
         ? false
         : Boolean(settings.shadows ?? settings.enableShadows);
     this.renderer.shadowMap.enabled = shadowsEnabled;
     this.renderer.shadowMap.autoUpdate = false;
+
+    const isLowOrMedium = settings.preset === 'low' || settings.preset === 'medium';
 
     if (this.world?.dirLight) {
       const dl = this.world.dirLight;
       if (shadowsEnabled) {
         dl.castShadow = true;
         let targetSize = 1024;
-        let targetBounds = 90;
-        let useSoftShadow = false;
+        let targetBounds = 42;
+        let nextShadowType: THREE.ShadowMapType = THREE.BasicShadowMap;
 
         if (isMobile) {
           const isMobHigh = settings.preset === 'high' || (settings.shadowResolution ?? 0) >= 1024 || settings.shadowQuality === 'high';
           targetSize = isMobHigh ? 1024 : 512;
           targetBounds = isMobHigh ? 75 : 40;
-          useSoftShadow = isMobHigh;
-          this.renderer.shadowMap.type = useSoftShadow ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
+          nextShadowType = isMobHigh ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
         } else {
           const res = settings.shadowResolution;
           targetSize =
@@ -2210,9 +2248,27 @@ export class GameEngine {
                 : settings.preset === 'high' || settings.shadowQuality === 'high'
                   ? 1536
                   : 1024;
-          targetBounds = targetSize >= 2048 ? 140 : targetSize >= 1536 ? 120 : 95;
-          useSoftShadow = targetSize >= 1536;
-          this.renderer.shadowMap.type = useSoftShadow ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+          if (settings.preset === 'medium' || (!['high', 'ultra'].includes(settings.preset) && targetSize <= 1024)) {
+            nextShadowType = THREE.BasicShadowMap;
+            targetSize = 1024;
+            targetBounds = 42; // Narrow +/-42 unit shadow frustum following player for UHD 620 60 FPS
+          } else {
+            nextShadowType = THREE.PCFSoftShadowMap;
+            targetBounds = targetSize >= 2048 ? 125 : 95;
+          }
+        }
+
+        if (this.lastShadowMapType !== nextShadowType) {
+          this.renderer.shadowMap.type = nextShadowType;
+          this.lastShadowMapType = nextShadowType;
+          this.scene?.traverse((child) => {
+            const mat = (child as THREE.Mesh).material;
+            if (Array.isArray(mat)) {
+              for (const m of mat) if (m) m.needsUpdate = true;
+            } else if (mat) {
+              mat.needsUpdate = true;
+            }
+          });
         }
 
         if (dl.shadow.mapSize.width !== targetSize || dl.shadow.mapSize.height !== targetSize) {
@@ -2226,7 +2282,7 @@ export class GameEngine {
         dl.shadow.camera.right = targetBounds;
         dl.shadow.camera.top = targetBounds;
         dl.shadow.camera.bottom = -targetBounds;
-        dl.shadow.camera.far = isMobile ? (targetSize >= 1024 ? 300 : 220) : 420;
+        dl.shadow.camera.far = isMobile ? (targetSize >= 1024 ? 300 : 220) : isLowOrMedium ? 220 : targetSize >= 2048 ? 420 : 360;
         dl.shadow.camera.updateProjectionMatrix();
         this.renderer.shadowMap.needsUpdate = true;
       } else {
@@ -2239,7 +2295,12 @@ export class GameEngine {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
           if (mesh.name === 'SkyGradientDome' || mesh.userData?.isWaterMesh) return;
-          mesh.castShadow = shadowsEnabled;
+          const skipCast =
+            mesh.userData?.noCastShadow === true ||
+            mesh.userData?.isSmallProp === true ||
+            mesh.userData?.isFence === true ||
+            (isLowOrMedium && mesh.userData?.isFarFoliage === true);
+          mesh.castShadow = shadowsEnabled && !skipCast;
           mesh.receiveShadow = shadowsEnabled;
           if (isMobile && !mesh.userData?.pooledVfx && !mesh.name?.includes('Aim') && !mesh.name?.includes('Eagle')) {
             mesh.frustumCulled = true;
@@ -2269,7 +2330,7 @@ export class GameEngine {
       const pcGrass =
         settings.enableGrass === false
           ? 0
-          : (settings.grassDensity ?? (settings.preset === 'low' ? 0 : settings.preset === 'medium' ? 0.55 : settings.preset === 'high' ? 0.85 : 1.0));
+          : (settings.grassDensity ?? (settings.preset === 'low' ? 0 : settings.preset === 'medium' ? 0.4 : settings.preset === 'high' ? 0.8 : 1.0));
       this.worldEnvironment?.setGrassDensity?.(pcGrass);
 
       const particlesOn = settings.enableParticles !== false && settings.preset !== 'low';
@@ -2279,14 +2340,24 @@ export class GameEngine {
       this.worldEnvironment?.setAmbientEffectsVisible?.(particlesOn);
     }
 
-    // 4. Sky Dome Quality, Water Quality & Optional PC Bloom/Glow Post-Processing
+    // 4. Sky Dome Quality, Water Quality & Optional PC Bloom/Glow Post-Processing (Disabled in Low & Medium)
     const skyQ: WaterQualityTier =
-      settings.skyQuality ||
-      (settings.preset === 'ultra' ? 'ultra' : settings.preset === 'custom' ? 'medium' : settings.preset);
-    this.skySystem?.setQuality(skyQ, settings.enableBloomGlow !== false);
+      settings.preset === 'low'
+        ? 'low'
+        : settings.preset === 'medium'
+          ? 'medium'
+          : settings.preset === 'high'
+            ? 'high'
+            : settings.preset === 'ultra'
+              ? 'ultra'
+              : (settings.skyQuality || 'medium');
+    this.skySystem?.setQuality(
+      settings.skyQuality || (skyQ === 'ultra' ? 'ultra' : skyQ),
+      !isLowOrMedium && settings.enableBloomGlow !== false
+    );
     this.world?.waterSystem?.setQualityTier(skyQ);
 
-    if (!isMobile && settings.enableBloomGlow && (settings.preset === 'high' || settings.preset === 'ultra' || settings.preset === 'custom')) {
+    if (!isMobile && !isLowOrMedium && settings.enableBloomGlow && (settings.preset === 'high' || settings.preset === 'ultra' || settings.preset === 'custom')) {
       if (!this.postProcessor && this.renderer && this.scene && this.camera && this.container) {
         this.postProcessor = new PostProcessingManager(this.renderer, this.scene, this.camera, this.container, settings);
       } else {
@@ -2296,7 +2367,8 @@ export class GameEngine {
       this.postProcessor.applySettings(settings);
     }
 
-    // 5. Camera Far & Atmospheric Fog (PC: 320..950 | Mobile: 160 / 250 / 380)
+    // 5. Camera Far & Atmospheric Fog
+    // PC: Low=180, Medium=270 (fog.far=260), High=480, Ultra=850 | Mobile: 160 / 250 / 380
     let targetFar = isMobile
       ? settings.preset === 'low'
         ? 160
@@ -2306,17 +2378,19 @@ export class GameEngine {
             ? 380
             : Math.max(140, Math.min(380, settings.renderDistance))
       : settings.preset === 'low'
-        ? 320
+        ? 180
         : settings.preset === 'medium'
-          ? 520
+          ? 270
           : settings.preset === 'high'
-            ? 740
+            ? 480
             : settings.preset === 'ultra'
-              ? 950
-              : Math.max(320, Math.min(950, settings.renderDistance));
+              ? 850
+              : Math.max(180, Math.min(850, settings.renderDistance));
 
-    const fogFar = targetFar * 0.92;
-    const fogNear = fogFar * 0.35;
+    const fogFar = !isMobile && settings.preset === 'medium' ? 260 : Math.max(120, Math.round(targetFar - 10));
+    const fogNear = Math.round(fogFar * 0.35);
+    this.baseFogNear = fogNear;
+    this.baseFogFar = fogFar;
 
     if (this.menuMode === 'gameplay' && !this.isSpectatorMode && !this.world?.interiorManager?.activeRoom) {
       this.camera.far = targetFar;
@@ -2330,7 +2404,7 @@ export class GameEngine {
           } else if ('density' in this.scene.fog) {
             (this.scene.fog as THREE.FogExp2).density = 0.00005;
           }
-        } else if (isMobile) {
+        } else {
           const curColor = this.scene.fog.color.clone();
           if (!(this.scene.fog instanceof THREE.Fog)) {
             this.scene.fog = new THREE.Fog(curColor, fogNear, fogFar);
@@ -2338,9 +2412,6 @@ export class GameEngine {
             this.scene.fog.near = fogNear;
             this.scene.fog.far = fogFar;
           }
-        } else if (this.scene.fog instanceof THREE.Fog) {
-          this.scene.fog.far = fogFar;
-          this.scene.fog.near = fogNear;
         }
       }
     }
@@ -4051,16 +4122,44 @@ export class GameEngine {
         else e.mesh.visible = !e.data.isDead;
       });
     }
-    const y = Math.max(0.5, this.world.getTerrainHeight(x, z) + 0.5);
+    let targetX = x;
+    let targetZ = z;
+    let redirectRotY: number | null = null;
+    if (Math.hypot(targetX - 270, targetZ - -260) < 16) {
+      targetX = 270;
+      targetZ = -236;
+      redirectRotY = Math.PI;
+    } else if (Math.hypot(targetX - 40, targetZ - 840) < 25) {
+      targetX = BOSS_SAFE_ENTRANCES.boss_dragonfang.x;
+      targetZ = BOSS_SAFE_ENTRANCES.boss_dragonfang.z;
+      redirectRotY = BOSS_SAFE_ENTRANCES.boss_dragonfang.rotationY;
+    } else if (Math.hypot(targetX - 180, targetZ - -560) < 25) {
+      targetX = BOSS_SAFE_ENTRANCES.boss_titan.x;
+      targetZ = BOSS_SAFE_ENTRANCES.boss_titan.z;
+      redirectRotY = BOSS_SAFE_ENTRANCES.boss_titan.rotationY;
+    } else if (Math.hypot(targetX - -840, targetZ - -260) < 25) {
+      targetX = BOSS_SAFE_ENTRANCES.boss_jarrus.x;
+      targetZ = BOSS_SAFE_ENTRANCES.boss_jarrus.z;
+      redirectRotY = BOSS_SAFE_ENTRANCES.boss_jarrus.rotationY;
+    }
+    const groundY = Math.max(0.5, getSolidGroundHeight(targetX, targetZ, 50));
+    const y = groundY + 0.08;
     this.isSwimming = false;
     this.isWadingWater = false;
     setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
-    this.playerPos.set(x, y, z);
+    this.playerPos.set(targetX, y, targetZ);
     this.playerVel.set(0, 0, 0);
     this.isGrounded = true;
+    if (redirectRotY !== null) {
+      this.playerRotationY = redirectRotY;
+      this.cameraAngleH = redirectRotY + Math.PI;
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.rotation.y = redirectRotY;
+      }
+    }
     this.playerMesh.group.position.copy(this.playerPos);
-    this.camera.position.set(x, y + 5.5, z + 7.5);
-    this.camera.lookAt(x, y + 1.2, z);
+    this.camera.position.set(targetX, y + 5.5, targetZ + 7.5);
+    this.camera.lookAt(targetX, y + 1.2, targetZ);
     soundManager.playLevelUp();
     this.callbacks.onAddFloatingText('Teleportasi Berhasil!', '#00e5ff', 'info');
   }
@@ -5437,6 +5536,7 @@ export class GameEngine {
         this.lastInteriorRoomSig = '';
         this.callbacks.onInteriorRoomChange?.(null);
       }
+      this.lastHudPositionEmitMs = 0;
 
       soundManager.playCheckpointUnlock();
       this.callbacks.onAddFloatingText(portal.toastText, room ? '#fbbf24' : '#38bdf8', 'info');
@@ -6977,9 +7077,9 @@ export class GameEngine {
         }
         if ('density' in this.scene.fog) {
           (this.scene.fog as THREE.FogExp2).density *= (1.0 + stormFactor * 1.45);
-        } else if (this.scene.fog instanceof THREE.Fog) {
-          this.scene.fog.far *= (1.0 - stormFactor * 0.52);
-          this.scene.fog.near *= (1.0 - stormFactor * 0.55);
+        } else if (this.scene.fog instanceof THREE.Fog && !this.world?.interiorManager?.activeRoom && !this.savedCameraFar) {
+          this.scene.fog.far = this.baseFogFar * (1.0 - stormFactor * 0.52);
+          this.scene.fog.near = this.baseFogNear * (1.0 - stormFactor * 0.55);
         }
       }
 
@@ -7086,7 +7186,7 @@ export class GameEngine {
     return { ok: true, message: `${bossName} berhasil direset (${nearest.data.maxHp} HP).` };
   }
 
-  public devTeleportToPreset(preset: 'ignis' | 'jarrus' | 'titan' | 'village'): { ok: boolean; label: string } {
+  public devTeleportToPreset(preset: 'ignis' | 'jarrus' | 'titan' | 'village' | 'mage_tower'): { ok: boolean; label: string } {
     if (!this.isWorldLoaded) {
       return { ok: false, label: 'Masuki dunia permainan terlebih dahulu.' };
     }
@@ -7113,6 +7213,11 @@ export class GameEngine {
       tz = ent.z;
       rotY = ent.rotationY;
       label = ent.label;
+    } else if (preset === 'mage_tower') {
+      tx = 270;
+      tz = -236;
+      rotY = Math.PI;
+      label = 'Pelataran Bundar Mage Tower [270, -236]';
     }
 
     this.teleportGraceTimer = 0.25;
@@ -14012,8 +14117,14 @@ export class GameEngine {
 
     const group = this.shadowDecoyPool[this.shadowDecoyCursor];
     this.shadowDecoyCursor = (this.shadowDecoyCursor + 1) % this.shadowDecoyPool.length;
-    const solidY = getSolidGroundHeight(pos.x, pos.z, pos.y);
-    group.position.set(pos.x, Math.max(pos.y, solidY), pos.z);
+    const activeRoom = this.world?.interiorManager?.activeRoom;
+    if (activeRoom) {
+      const interiorFloorY = activeRoom.getFloorHeight(pos.x, pos.y, pos.z);
+      group.position.set(pos.x, interiorFloorY, pos.z);
+    } else {
+      const solidY = getSolidGroundHeight(pos.x, pos.z, pos.y);
+      group.position.set(pos.x, Math.max(pos.y, solidY), pos.z);
+    }
     group.rotation.set(0, rotY, 0);
     group.visible = true;
 
@@ -17032,9 +17143,13 @@ export class GameEngine {
     if (interiorMgr) {
       const match = interiorMgr.findClosestPortal(this.playerPos.x, this.playerPos.y, this.playerPos.z);
       this.activeInteriorPortal = match ? match.portal : null;
-      this.callbacks.onInteriorPortalState?.(
-        match ? { label: match.portal.label, kind: match.portal.kind, promptText: match.portal.promptText } : null
-      );
+      const portalSig = match ? `${match.portal.label}|${match.portal.kind}|${match.portal.promptText}` : '';
+      if (portalSig !== this.lastInteriorPortalSig) {
+        this.lastInteriorPortalSig = portalSig;
+        this.callbacks.onInteriorPortalState?.(
+          match ? { label: match.portal.label, kind: match.portal.kind, promptText: match.portal.promptText } : null
+        );
+      }
       if (match) {
         this.setNearbyPrompt(match.portal.promptText, () => {
           this.triggerActiveInteriorPortal();
@@ -17043,6 +17158,10 @@ export class GameEngine {
       }
     } else {
       this.activeInteriorPortal = null;
+      if (this.lastInteriorPortalSig !== '') {
+        this.lastInteriorPortalSig = '';
+        this.callbacks.onInteriorPortalState?.(null);
+      }
     }
 
     if (activeRoom) {
@@ -17633,14 +17752,19 @@ export class GameEngine {
       this.activeBossZoneId = chosenZone.id;
       this.activeBossEnemyData = chosenBoss.data;
       const title = this.getBossDisplayTitle(chosenZone.id);
-      this.callbacks.onBossEncounter(
-        true,
-        chosenBoss.data.nameId || chosenBoss.data.name,
-        chosenBoss.data.hp,
-        chosenBoss.data.maxHp,
-        title,
-        chosenCombatActive
-      );
+      const bossName = chosenBoss.data.nameId || chosenBoss.data.name;
+      const bossSig = `1|${bossName}|${Math.round(chosenBoss.data.hp)}|${chosenBoss.data.maxHp}|${title}|${chosenCombatActive ? 1 : 0}`;
+      if (bossSig !== this.lastBossEncounterSig) {
+        this.lastBossEncounterSig = bossSig;
+        this.callbacks.onBossEncounter(
+          true,
+          bossName,
+          chosenBoss.data.hp,
+          chosenBoss.data.maxHp,
+          title,
+          chosenCombatActive
+        );
+      }
 
       if (chosenCombatActive) {
         soundManager.playBossMusic(chosenZone.bossType);
@@ -17650,7 +17774,10 @@ export class GameEngine {
     } else {
       this.activeBossZoneId = null;
       this.activeBossEnemyData = null;
-      this.callbacks.onBossEncounter(false, undefined, undefined, undefined, undefined, false);
+      if (this.lastBossEncounterSig !== '0') {
+        this.lastBossEncounterSig = '0';
+        this.callbacks.onBossEncounter(false, undefined, undefined, undefined, undefined, false);
+      }
       if (soundManager.getCurrentBossMusic()) {
         soundManager.evadeBossMusic(2.0);
       }
@@ -18338,6 +18465,27 @@ export class GameEngine {
         this.menuMode === 'gameplay' ? (this.isSpectatorMode ? this.spectatorPos : this.playerPos) : undefined,
         this.moonAmbientLight
       );
+
+      // Smooth Mist Forest local fog atmospheric green-grey transition (0% conflict with boss storm or spectator zoom)
+      const focusPos = this.isSpectatorMode ? this.spectatorPos : this.playerPos;
+      const distMistForest = this.menuMode === 'gameplay' ? Math.hypot(focusPos.x - 668, focusPos.z - -265) : 9999;
+      const targetMistFog = distMistForest < 96 ? THREE.MathUtils.clamp((96 - distMistForest) / 38, 0, 1) : 0;
+      this.mistForestFogFactor += (targetMistFog - this.mistForestFogFactor) * Math.min(1, delta * 2.6);
+
+      const stormActive = (this.bossManager?.extremeWeatherFactor || 0) > 0.01;
+      if (this.scene.fog instanceof THREE.Fog && !this.savedCameraFar && !stormActive) {
+        if (this.mistForestFogFactor > 0.002) {
+          this.scene.fog.color.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.72);
+          if (this.scene.background instanceof THREE.Color) {
+            this.scene.background.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.65);
+          }
+          this.scene.fog.near = THREE.MathUtils.lerp(this.baseFogNear, Math.min(this.baseFogNear, 22), this.mistForestFogFactor);
+          this.scene.fog.far = THREE.MathUtils.lerp(this.baseFogFar, Math.min(this.baseFogFar, 128), this.mistForestFogFactor);
+        } else {
+          this.scene.fog.near = this.baseFogNear;
+          this.scene.fog.far = this.baseFogFar;
+        }
+      }
     }
     if (this.skySystem && isOutdoors && this.menuMode === 'gameplay') {
       this.skySystem.update(
@@ -18404,9 +18552,10 @@ export class GameEngine {
     this.npcSystem?.update(
       delta,
       this.clock.getElapsedTime(),
-      this.playerPos,
+      this.isSpectatorMode ? this.spectatorPos : this.playerPos,
       this.world?.interiorManager?.activeRoom ?? null,
-      isNpcNightRoutine
+      isNpcNightRoutine,
+      this.renderer?.shadowMap.enabled ?? false
     );
     this.updateSparks(delta);
     this.updateCombatVfxPools(delta);
@@ -18910,8 +19059,8 @@ export class GameEngine {
       }
     }
 
-    // Optimization 2: Distance LOD for distant background props & NPCs (tighter on Mobile Low)
-    if (this.posUpdateThrottle % 16 === 0) {
+    // Optimization 2: Distance LOD for distant props & City Zone Culling (hide zone > camera.far + 80)
+    if (this.posUpdateThrottle % 8 === 0) {
       const isMobLow = isMobileRenderDevice() && (this.graphicsSettings.preset === 'low' || this.graphicsSettings.renderDistance <= 160);
       const isMobMed = isMobileRenderDevice() && this.graphicsSettings.preset === 'medium';
       const propMaxDist = isMobLow ? 85 : isMobMed ? 130 : 160;
@@ -18926,23 +19075,44 @@ export class GameEngine {
         }
       }
 
-      if (this.world.npcs && this.world.npcs.length > 0) {
-        const npcDistSqLimit = isMobLow ? 75 * 75 : 220 * 220;
-        for (const npc of this.world.npcs) {
-          if (!npc.group) continue;
-          const dx = npc.position[0] - pX;
-          const dz = npc.position[2] - pZ;
-          npc.group.visible = dx * dx + dz * dz <= npcDistSqLimit;
+      if (isOutdoors) {
+        const camX = this.camera.position.x;
+        const camZ = this.camera.position.z;
+        const zoneCullDist = this.camera.far + 80;
+        const zoneCullDistSq = zoneCullDist * zoneCullDist;
+        const worldZones = this.world.zoneGroups;
+        if (worldZones) {
+          for (let i = 0; i < worldZones.length; i++) {
+            const zg = worldZones[i];
+            const dx = zg.centerX - camX;
+            const dz = zg.centerZ - camZ;
+            const vis = dx * dx + dz * dz <= zoneCullDistSq;
+            if (zg.group.visible !== vis) zg.group.visible = vis;
+          }
+        }
+        const envZones = this.worldEnvironment?.zoneGroups;
+        if (envZones) {
+          for (let i = 0; i < envZones.length; i++) {
+            const zg = envZones[i];
+            const dx = zg.centerX - camX;
+            const dz = zg.centerZ - camZ;
+            const vis = dx * dx + dz * dz <= zoneCullDistSq;
+            if (zg.group.visible !== vis) zg.group.visible = vis;
+          }
         }
       }
     }
 
-    // Emit live position for MiniMap & World Map (throttled)
+    // Emit live position for MiniMap & World Map (strictly throttled to max 10 Hz / >= 100ms)
     this.posUpdateThrottle++;
-    if (this.posUpdateThrottle % 4 === 0 && this.callbacks.onPlayerPositionUpdate) {
-      const markers: MapMarker[] = [];
+    if (now - this.lastHudPositionEmitMs >= 100 && this.callbacks.onPlayerPositionUpdate) {
+      this.lastHudPositionEmitMs = now;
+      const rebuildMarkers = now - this.lastHudMarkersBuildMs >= 450 || this.cachedHudMarkers.length === 0;
+      const markers: MapMarker[] = rebuildMarkers ? [] : this.cachedHudMarkers;
 
-      // Village NPCs
+      if (rebuildMarkers) {
+        this.lastHudMarkersBuildMs = now;
+        // Village NPCs
       if (this.world.npcs && this.world.npcs.length > 0) {
         const roleIcons: Record<string, string> = {
           elder: '🧙‍♂️',
@@ -19055,6 +19225,8 @@ export class GameEngine {
           });
         }
       });
+      this.cachedHudMarkers = markers;
+      }
 
       const targetPosX = this.isSpectatorMode ? this.spectatorPos.x : this.playerPos.x;
       const targetPosZ = this.isSpectatorMode ? this.spectatorPos.z : this.playerPos.z;
@@ -19127,7 +19299,7 @@ export class GameEngine {
       });
     }
 
-    if (this.postProcessor && !this.world?.interiorManager?.activeRoom && this.menuMode === 'gameplay') {
+    if (this.postProcessor && this.postProcessor.isActive() && !this.world?.interiorManager?.activeRoom && this.menuMode === 'gameplay') {
       this.postProcessor.render();
     } else {
       this.renderer.render(this.scene, this.camera);
