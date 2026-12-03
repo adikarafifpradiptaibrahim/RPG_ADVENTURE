@@ -10,7 +10,7 @@ import {
   RegionInfo,
 } from '../../types/game';
 import { soundManager } from '../audio';
-import { CHEST_LOOT_POOL, MONSTER_MATERIALS } from '../data';
+import { BOSS_UNIQUE_LOOT, CHEST_LOOT_POOL, MONSTER_MATERIALS } from '../data';
 import { getCurrentRegion } from '../mapData';
 import { isPointOnRoad, getProceduralContinentHeight, isDesertBiome } from '../mapSampler';
 export { isDesertBiome };
@@ -2910,7 +2910,7 @@ export class GameEngine {
         position: [sp.pos[0], ey, sp.pos[1]],
         isDead: false,
         dropItems: [
-          { item: CHEST_LOOT_POOL[4], chance: 0.4 }, // Mana potion
+          { item: CHEST_LOOT_POOL[3], chance: 0.4 }, // Mana/Life elixir
         ],
       };
 
@@ -2988,7 +2988,7 @@ export class GameEngine {
         position: [sp.pos[0], ey, sp.pos[1]],
         isDead: false,
         dropItems: [
-          { item: CHEST_LOOT_POOL[4], chance: 0.5 },
+          { item: CHEST_LOOT_POOL[3], chance: 0.5 },
           { item: CHEST_LOOT_POOL[1], chance: 0.2 },
         ],
       };
@@ -3191,7 +3191,7 @@ export class GameEngine {
         position: [spawn.pos[0], ey, spawn.pos[1]],
         isDead: false,
         dropItems: [
-          { item: CHEST_LOOT_POOL[4], chance: 0.4 }, // Mana elixir
+          { item: CHEST_LOOT_POOL[3], chance: 0.4 }, // Mana elixir
           { item: CHEST_LOOT_POOL[2], chance: 0.25 },
         ],
       };
@@ -3374,7 +3374,7 @@ export class GameEngine {
         isDead: false,
         dropItems: [
           { item: CHEST_LOOT_POOL[2], chance: 0.35 },
-          { item: CHEST_LOOT_POOL[4], chance: 0.5 },
+          { item: CHEST_LOOT_POOL[3], chance: 0.5 },
         ],
       };
 
@@ -3493,24 +3493,25 @@ export class GameEngine {
 
     const wyrmData: EnemyData = {
       id: 'boss_dragonfang',
-      name: 'Ignis, The Primal Dragon',
-      nameId: 'Ignis, Sang Naga Purba',
+      name: IGNIS_DRAGON_BOSS_CONFIG.name,
+      nameId: IGNIS_DRAGON_BOSS_CONFIG.nameId,
       type: 'boss',
-      level: 12,
-      hp: 1200,
-      maxHp: 1200,
-      attack: 46,
-      defense: 22,
-      expReward: 1200,
-      goldReward: 850,
-      speed: 2.8,
-      attackRange: 5.5,
-      detectRange: 64,
+      level: IGNIS_DRAGON_BOSS_CONFIG.level,
+      hp: IGNIS_DRAGON_BOSS_CONFIG.hp,
+      maxHp: IGNIS_DRAGON_BOSS_CONFIG.maxHp,
+      attack: IGNIS_DRAGON_BOSS_CONFIG.attack,
+      defense: IGNIS_DRAGON_BOSS_CONFIG.defense,
+      expReward: IGNIS_DRAGON_BOSS_CONFIG.expReward,
+      goldReward: IGNIS_DRAGON_BOSS_CONFIG.goldReward,
+      speed: IGNIS_DRAGON_BOSS_CONFIG.speed,
+      attackRange: IGNIS_DRAGON_BOSS_CONFIG.attackRange,
+      detectRange: IGNIS_DRAGON_BOSS_CONFIG.detectRange,
       position: [wyrmPos[0], wyrmY, wyrmPos[1]],
       isDead: false,
       dropItems: [
-        { item: CHEST_LOOT_POOL[0], chance: 1.0 },
-        { item: CHEST_LOOT_POOL[1], chance: 1.0 },
+        { item: BOSS_UNIQUE_LOOT.ignisStaff, chance: 1.0 },
+        { item: BOSS_UNIQUE_LOOT.ignisArmor, chance: 1.0 },
+        { item: CHEST_LOOT_POOL[1], chance: 1.0 }, // Aegis Guardian Armor
       ],
     };
 
@@ -3555,9 +3556,9 @@ export class GameEngine {
       position: [SPAWN_SANDWORM.x, wormY, SPAWN_SANDWORM.z],
       isDead: false,
       dropItems: [
-        { item: CHEST_LOOT_POOL[0], chance: 1.0 },
-        { item: CHEST_LOOT_POOL[2], chance: 1.0 },
-        { item: CHEST_LOOT_POOL[4], chance: 1.0 },
+        { item: BOSS_UNIQUE_LOOT.jarrusDagger, chance: 1.0 },
+        { item: BOSS_UNIQUE_LOOT.jarrusBow, chance: 1.0 },
+        { item: CHEST_LOOT_POOL[2], chance: 1.0 }, // Ring of the Swift Wind
       ],
     };
 
@@ -3646,7 +3647,7 @@ export class GameEngine {
         dropItems: [
           { item: CHEST_LOOT_POOL[0], chance: 0.45 },
           { item: CHEST_LOOT_POOL[1], chance: 0.3 },
-          { item: CHEST_LOOT_POOL[4], chance: 0.4 },
+          { item: CHEST_LOOT_POOL[3], chance: 0.4 },
         ],
       };
 
@@ -7095,6 +7096,27 @@ export class GameEngine {
   // ============================================================================
   // DEVELOPER & TESTING UTILITIES (Active only when Master Dev Mode is ON)
   // ============================================================================
+  public devSetTimeOfDay(normalizedTime: number): void {
+    this.dayNightSystem.setTimeOfDay(normalizedTime);
+    const isOutdoors = !this.world?.interiorManager?.activeRoom;
+    if (this.world?.hemiLight && this.world?.dirLight && isOutdoors) {
+      this.dayNightSystem.applyOutdoorLighting(
+        this.scene,
+        this.world.hemiLight,
+        this.world.dirLight,
+        this.menuMode === 'gameplay' ? (this.isSpectatorMode ? this.spectatorPos : this.playerPos) : undefined,
+        this.moonAmbientLight
+      );
+      if (this.skySystem && this.menuMode === 'gameplay') {
+        const atmo = this.dayNightSystem.getSkyAtmosphere();
+        this.skySystem.update(0, this.isSpectatorMode ? this.spectatorPos : this.playerPos, atmo);
+      }
+      if (this.menuMode === 'gameplay') {
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+  }
+
   public devForceNearestBossPhase2(): { ok: boolean; message: string } {
     if (!this.isWorldLoaded) {
       return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
@@ -13786,6 +13808,14 @@ export class GameEngine {
           );
           return;
         }
+        if (!this.devSettings.infiniteEnergy && this.currentStats.mp < 35) {
+          this.callbacks.onAddFloatingText('MP Tidak Cukup (Butuh 35 MP)!', '#e57373', 'info');
+          return;
+        }
+        if (!this.devSettings.infiniteEnergy) {
+          this.currentStats.mp = Math.max(0, this.currentStats.mp - 35);
+          this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - 35) }));
+        }
         this.skillCooldownsManager.consume('rogue_dagger_f', this.isZeroCd());
         const isAmbush = this.consumeStealthForAmbush();
         soundManager.playRogueShadowFlurry();
@@ -14753,15 +14783,17 @@ export class GameEngine {
       this.clearIgnisPhase2AuraParticles();
     }
 
-    // Drop guaranteed monster crafting material
-    const material = MONSTER_MATERIALS[enemy.data.type];
-    if (material) {
-      this.spawnLootPickup(material, enemy.mesh.position);
+    // Drop guaranteed monster crafting material (boss mat_titan_core strictly from Titan Kuno)
+    if (enemy.data.type !== 'boss' || enemy.data.id === 'boss_titan') {
+      const material = MONSTER_MATERIALS[enemy.data.type];
+      if (material) {
+        this.spawnLootPickup(material, enemy.mesh.position);
+      }
     }
 
     // Additional chance-based loot drops (potions / equipment)
     enemy.data.dropItems.forEach((drop) => {
-      if (Math.random() <= drop.chance) {
+      if (drop?.item && Math.random() <= drop.chance) {
         this.spawnLootPickup(drop.item, enemy.mesh.position);
       }
     });
@@ -15899,76 +15931,21 @@ export class GameEngine {
         }
       }
 
-      // Spawn movement footsteps OR water wading / swim VFX & SFX
+      // Spawn movement footsteps & swim SFX (water ripples spawned after position integration below)
       if (this.isSwimming) {
-        this.waterRippleTimer -= delta;
-        if (this.waterRippleTimer <= 0) {
-          this.waterRippleTimer = this.isSprinting ? 0.17 : 0.27;
-          this.world?.waterSystem?.spawnRipple(
-            this.playerPos.x,
-            this.playerPos.z,
-            this.activeWaterSurfaceY,
-            this.activeWaterType,
-            this.isSprinting ? 3.5 : 2.8,
-            0.72
-          );
-          this.world?.waterSystem?.spawnSplashBurst(
-            this.playerPos.x,
-            this.activeWaterSurfaceY,
-            this.playerPos.z,
-            this.isSprinting ? 5 : 3,
-            this.isSprinting ? 0.9 : 0.65,
-            0.78
-          );
-        }
         this.swimStrokeSfxTimer -= delta;
         if (this.swimStrokeSfxTimer <= 0) {
           this.swimStrokeSfxTimer = this.isSprinting ? 0.34 : 0.48;
           soundManager.playSwimStroke(this.isSprinting);
         }
-      } else if (this.isGrounded) {
+      } else if (this.isGrounded && !this.isWadingWater) {
         this.footstepTimer -= delta;
         if (this.footstepTimer <= 0) {
-          this.footstepTimer = this.isWadingWater ? 0.28 : (this.charClass === 'rogue' ? 0.22 : 0.32);
-          if (this.isWadingWater) {
-            this.world?.waterSystem?.spawnRipple(
-              this.playerPos.x,
-              this.playerPos.z,
-              this.activeWaterSurfaceY,
-              this.activeWaterType,
-              2.2,
-              0.60
-            );
-            this.world?.waterSystem?.spawnSplashBurst(
-              this.playerPos.x,
-              this.activeWaterSurfaceY,
-              this.playerPos.z,
-              4,
-              0.72,
-              0.70
-            );
-            soundManager.playWaterStep();
-          } else {
-            this.spawnFootstepVfx(this.charClass === 'mage' ? 'arcane' : this.charClass === 'rogue' ? 'shadow' : 'dust');
-          }
+          this.footstepTimer = this.charClass === 'rogue' ? 0.22 : 0.32;
+          this.spawnFootstepVfx(this.charClass === 'mage' ? 'arcane' : this.charClass === 'rogue' ? 'shadow' : 'dust');
         }
       }
     } else {
-      // Idle water-treading ripples when stationary in deep water
-      if (this.isSwimming) {
-        this.waterRippleTimer -= delta;
-        if (this.waterRippleTimer <= 0) {
-          this.waterRippleTimer = 0.55;
-          this.world?.waterSystem?.spawnRipple(
-            this.playerPos.x,
-            this.playerPos.z,
-            this.activeWaterSurfaceY,
-            this.activeWaterType,
-            2.3,
-            0.85
-          );
-        }
-      }
       // Rapid stop: clamp velocity to 0 immediately when no movement input is active (kecuali Gale Vault)
       if (!this.isGaleVaulting) {
         this.playerVel.x *= 0.4;
@@ -16171,7 +16148,10 @@ export class GameEngine {
       const rawGroundY = getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
       const groundY = inLavaMoatZone && rawGroundY < -0.15 ? -0.15 : rawGroundY;
       if (this.isSwimming) {
-        const targetFloatY = this.activeWaterSurfaceY - 1.15;
+        const shoulderSubmerge = this.charClass === 'rogue' ? 1.38 : 1.64;
+        const targetFloatY = isMoving
+          ? this.activeWaterSurfaceY - 0.54
+          : this.activeWaterSurfaceY - shoulderSubmerge;
         const hoppingOut = this.playerVel.y > 0.25 && this.playerPos.y > targetFloatY + 0.12;
         if (!hoppingOut) {
           this.playerPos.y = THREE.MathUtils.lerp(
@@ -16258,14 +16238,104 @@ export class GameEngine {
       this.triggerCataclysmicLandingImpact();
     }
 
+    // Spawn water ripples strictly locked to actual world playerPos after movement integration
+    if (!activeRoom && (this.isSwimming || (this.isGrounded && this.isWadingWater && isMoving))) {
+      const liveWater = this.world?.waterSystem?.getWaterInfoAt(
+        this.playerPos.x,
+        this.playerPos.z,
+        elapsedTimeNow,
+        { isInInterior: false }
+      );
+      const exactSurfaceY = liveWater && liveWater.inWater ? liveWater.surfaceY : this.activeWaterSurfaceY;
+      const exactWaterType = liveWater && liveWater.inWater ? liveWater.waterType : this.activeWaterType;
+      this.activeWaterSurfaceY = exactSurfaceY;
+
+      if (this.isSwimming) {
+        this.waterRippleTimer -= delta;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = isMoving ? (this.isSprinting ? 0.18 : 0.26) : 0.55;
+          this.world?.waterSystem?.spawnRipple(
+            this.playerPos.x,
+            this.playerPos.z,
+            exactSurfaceY,
+            exactWaterType,
+            isMoving ? (this.isSprinting ? 2.9 : 2.4) : 2.1,
+            isMoving ? 0.52 : 0.72
+          );
+          if (isMoving) {
+            this.world?.waterSystem?.spawnSplashBurst(
+              this.playerPos.x,
+              exactSurfaceY,
+              this.playerPos.z,
+              this.isSprinting ? 5 : 3,
+              this.isSprinting ? 0.85 : 0.62,
+              0.74
+            );
+          }
+        }
+      } else if (this.isWadingWater && isMoving) {
+        this.footstepTimer -= delta;
+        if (this.footstepTimer <= 0) {
+          this.footstepTimer = 0.28;
+          this.world?.waterSystem?.spawnRipple(
+            this.playerPos.x,
+            this.playerPos.z,
+            exactSurfaceY,
+            exactWaterType,
+            2.1,
+            0.55
+          );
+          this.world?.waterSystem?.spawnSplashBurst(
+            this.playerPos.x,
+            exactSurfaceY,
+            this.playerPos.z,
+            4,
+            0.70,
+            0.68
+          );
+          soundManager.playWaterStep();
+        }
+      }
+    }
+
     if (this.isSwimming && this.playerMesh) {
       this.swimTime += delta;
       if (this.charClass === 'warrior') {
-        animateKnightSwim(this.playerMesh, this.swimTime, this.playerPos.y, this.playerRotationY, isMoving, this.isSprinting);
+        animateKnightSwim(
+          this.playerMesh,
+          this.swimTime,
+          this.playerPos.y,
+          this.playerRotationY,
+          isMoving,
+          this.isSprinting,
+          this.playerPos.x,
+          this.playerPos.z,
+          this.activeWaterSurfaceY
+        );
       } else if (this.charClass === 'mage') {
-        animateMageSwim(this.playerMesh, this.swimTime, this.playerPos.y, this.playerRotationY, isMoving, this.isSprinting);
+        animateMageSwim(
+          this.playerMesh,
+          this.swimTime,
+          this.playerPos.y,
+          this.playerRotationY,
+          isMoving,
+          this.isSprinting,
+          this.playerPos.x,
+          this.playerPos.z,
+          this.activeWaterSurfaceY
+        );
       } else {
-        animateHunterSwim(this.playerMesh, this.swimTime, this.playerPos.y, this.playerRotationY, isMoving, this.isSprinting);
+        animateHunterSwim(
+          this.playerMesh,
+          this.swimTime,
+          this.playerPos.y,
+          this.playerRotationY,
+          isMoving,
+          this.isSprinting,
+          this.playerPos.x,
+          this.playerPos.z,
+          this.activeWaterSurfaceY
+        );
       }
     } else {
     // Update mesh position and rotation (KUNCI MUTLAK: X=0, Z=0 kecuali Astral Glide Mage dan Gale Vault Pemburu)

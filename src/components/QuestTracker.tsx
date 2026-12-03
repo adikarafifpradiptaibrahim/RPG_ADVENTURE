@@ -44,22 +44,22 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
       }`}
     >
       {isCollapsed ? (
-        /* Collapsed pill: 1 compact row with fold/unfold toggle */
+        /* Collapsed pill: click opens QuestModal directly; chevron unfolds inline tracker */
         <div
-          onClick={() => setIsCollapsed(false)}
+          onClick={onOpenQuests}
           role="button"
           tabIndex={0}
           aria-label="Buka Misi Petualangan"
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setIsCollapsed(false);
+              onOpenQuests();
             }
           }}
           className={`quest-tracker-card pointer-events-auto flex items-center gap-1.5 bg-stone-900/90 hover:bg-stone-800/95 backdrop-blur-md rounded-xl border border-amber-500/50 shadow-xl cursor-pointer font-bold text-amber-300 transition-all active:scale-95 select-none w-fit ${
             isMobileUi ? 'px-2 py-1 text-[10px] max-w-[195px]' : 'px-2.5 py-1.5 text-[11px] max-w-[200px]'
           }`}
-          title="Ketuk untuk membuka Misi Petualangan"
+          title="Ketuk untuk membuka Misi Petualangan (L)"
         >
           <Compass className="w-3 h-3 text-amber-400 animate-pulse flex-shrink-0" />
           <span className="truncate font-semibold text-stone-200">
@@ -74,7 +74,18 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
           >
             {isCompleted ? '✓' : `${activeQuest.currentCount}/${activeQuest.targetCount}`}
           </span>
-          <ChevronRight className="w-3 h-3 text-stone-400 flex-shrink-0" />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsCollapsed(false);
+            }}
+            aria-label="Bentangkan Pelacak Misi"
+            className="p-0.5 text-stone-400 hover:text-amber-300 rounded cursor-pointer flex-shrink-0"
+            title="Bentangkan Ringkasan Misi"
+          >
+            <ChevronRight className="w-3 h-3" />
+          </button>
         </div>
       ) : (
         /* Expanded quest card: compact 2-line chip on mobile, richer card on desktop */

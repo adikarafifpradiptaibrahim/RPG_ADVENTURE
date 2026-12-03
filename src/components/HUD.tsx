@@ -10,28 +10,16 @@ import {
   Shield,
   Zap,
   Heart,
-  Coins,
   Backpack,
   User,
-  Scroll,
-  Volume2,
-  VolumeX,
-  Music,
-  Compass,
   Sparkles,
-  HelpCircle,
-  Map,
-  ShoppingBag,
   Home,
   MessageSquare,
   Users,
   Pause,
-  Settings,
-  Gamepad2,
+  Camera,
   Maximize2,
   Minimize2,
-  Camera,
-  Smartphone,
   Save,
   Cloud,
   RefreshCw,
@@ -269,11 +257,24 @@ export const HUD: React.FC<HUDProps> = ({
   }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setDayNight(getSharedDayNightSystem().getState());
-    }, 1000);
-    return () => clearInterval(timer);
+    const syncClock = () => setDayNight(getSharedDayNightSystem().getState());
+    syncClock();
+    const timer = setInterval(syncClock, 1000);
+    const unsub = getSharedDayNightSystem().subscribe?.(syncClock);
+    return () => {
+      clearInterval(timer);
+      unsub?.();
+    };
   }, []);
+
+  const clockIcon =
+    dayNight.phase === 'night'
+      ? '🌙'
+      : dayNight.phase === 'sunset'
+      ? '🌇'
+      : dayNight.phase === 'dawn'
+      ? '🌅'
+      : '☀️';
 
   const activeQuest = quests.find((q) => !q.completed) || quests[quests.length - 1];
 
@@ -392,23 +393,6 @@ export const HUD: React.FC<HUDProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Compact Gold & Stat Points Row */}
-            <div className="pointer-events-auto flex items-center gap-1.5 text-[10px]">
-              <div className="flex items-center gap-1 bg-stone-900/85 backdrop-blur-md px-2 py-[1px] rounded-lg border border-amber-500/35 text-amber-300 font-bold shadow">
-                <Coins className="w-3 h-3 text-amber-400" />
-                <span>{stats.gold}</span>
-              </div>
-
-              {stats.statPoints > 0 && (
-                <button
-                  onClick={onOpenStats}
-                  className="flex items-center gap-1 bg-gradient-to-r from-amber-500 to-orange-500 text-stone-950 font-black px-2 py-[1px] rounded-lg shadow-lg animate-pulse cursor-pointer border border-amber-200"
-                >
-                  <span>+{stats.statPoints} Poin</span>
-                </button>
-              )}
-            </div>
           </div>
         ) : (
           <div className="hud-player-status pointer-events-none absolute top-4 left-4 flex flex-col gap-2 max-w-xs md:max-w-sm z-30">
@@ -475,25 +459,22 @@ export const HUD: React.FC<HUDProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Currency & Stat Points Reminder */}
-            <div className="pointer-events-auto flex items-center gap-2 text-xs">
-              <div className="flex items-center gap-1.5 bg-stone-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-amber-500/30 text-amber-300 font-semibold shadow">
-                <Coins className="w-3.5 h-3.5 text-amber-400" />
-                <span>{stats.gold} Gold</span>
-              </div>
-
-              {stats.statPoints > 0 && (
-                <button
-                  onClick={onOpenStats}
-                  className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-stone-950 font-bold px-3 py-1.5 rounded-xl shadow-lg animate-pulse cursor-pointer border border-amber-200"
-                >
-                  <span>+{stats.statPoints} Poin Status!</span>
-                </button>
-              )}
-            </div>
           </div>
         )
+      )}
+
+      {/* Mobile Top-Edge Compact In-Game Clock Badge */}
+      {isMobileUi && !isSpectatorMode && (
+        <div
+          style={{
+            top: 'max(6px, env(safe-area-inset-top, 0px))',
+            left: 'calc(max(10px, env(safe-area-inset-left, 0px)) + 188px)',
+          }}
+          className="pointer-events-none fixed z-30 flex items-center gap-1 px-2 py-[3px] rounded-full bg-stone-950/85 border border-amber-500/45 text-[10px] font-mono font-bold text-amber-200 shadow-lg backdrop-blur-md"
+        >
+          <span>{clockIcon}</span>
+          <span>{dayNight.timeString}</span>
+        </div>
       )}
 
       {/* Top Right: MiniMap & 1-Row Thin Utility Actions */}
@@ -517,17 +498,6 @@ export const HUD: React.FC<HUDProps> = ({
                 <Backpack className="w-3.5 h-3.5 text-amber-400" />
               </button>
 
-              {onOpenShop && (
-                <button
-                  type="button"
-                  onClick={onOpenShop}
-                  className="w-7 h-7 shrink-0 rounded-lg bg-stone-900/90 hover:bg-stone-800 border border-amber-500/60 flex items-center justify-center shadow-lg active:scale-90 transition cursor-pointer"
-                  title="Toko"
-                >
-                  <ShoppingBag className="w-3.5 h-3.5 text-yellow-400" />
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={onOpenStats}
@@ -536,7 +506,9 @@ export const HUD: React.FC<HUDProps> = ({
               >
                 <User className="w-3.5 h-3.5 text-blue-400" />
                 {stats.statPoints > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-red-500 rounded-full border border-stone-900 animate-ping" />
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 font-black text-[9px] flex items-center justify-center border border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.9)] animate-pulse leading-none">
+                    {stats.statPoints}
+                  </span>
                 )}
               </button>
 
@@ -781,6 +753,13 @@ export const HUD: React.FC<HUDProps> = ({
             compactMobile={false}
             interiorRoomInfo={interiorRoomInfo}
           />
+
+          {/* Desktop In-Game Time Pill directly under MiniMap */}
+          <div className="pointer-events-none flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-950/85 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 shadow-lg backdrop-blur-md">
+            <span>{clockIcon}</span>
+            <span>{dayNight.timeString}</span>
+            <span className="text-[10px] text-stone-400 font-sans font-semibold">• {dayNight.phaseNameId}</span>
+          </div>
         </div>
       )}
 
@@ -1229,7 +1208,7 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Desktop Bottom Right: Full Menu Navigation Buttons */}
+      {/* Desktop Bottom Right: Clean Core Navigation Buttons */}
       {!isSpectatorMode && !isMobileUi && (
         <div className="hud-desktop-hotbar pointer-events-auto absolute bottom-5 right-4 flex items-center gap-2">
           <button
@@ -1241,17 +1220,6 @@ export const HUD: React.FC<HUDProps> = ({
             <span className="text-[8px] font-bold text-stone-400 mt-0.5">Tas</span>
           </button>
 
-          {onOpenShop && (
-            <button
-              onClick={onOpenShop}
-              className="flex flex-col items-center justify-center w-11 h-11 bg-gradient-to-b from-amber-950/80 to-stone-900/90 hover:from-amber-900/90 hover:to-stone-800 text-amber-300 rounded-xl border border-amber-500/60 shadow cursor-pointer transition-all active:scale-95"
-              title="Toko & Pandai Besi (B)"
-            >
-              <ShoppingBag className="w-5 h-5 text-yellow-400" />
-              <span className="text-[8px] font-bold text-amber-300 mt-0.5">Toko</span>
-            </button>
-          )}
-
           <button
             onClick={onOpenStats}
             className="relative flex flex-col items-center justify-center w-11 h-11 bg-stone-900/80 hover:bg-stone-800 text-stone-200 rounded-xl border border-stone-700 shadow cursor-pointer transition-all active:scale-95"
@@ -1260,26 +1228,10 @@ export const HUD: React.FC<HUDProps> = ({
             <User className="w-5 h-5 text-blue-400" />
             <span className="text-[8px] font-bold text-stone-400 mt-0.5">Status</span>
             {stats.statPoints > 0 && (
-              <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full border border-stone-900" />
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 font-black text-[10px] flex items-center justify-center border border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.9)] animate-pulse leading-none">
+                {stats.statPoints}
+              </span>
             )}
-          </button>
-
-          <button
-            onClick={onOpenQuests}
-            className="flex flex-col items-center justify-center w-11 h-11 bg-stone-900/80 hover:bg-stone-800 text-stone-200 rounded-xl border border-stone-700 shadow cursor-pointer transition-all active:scale-95"
-            title="Buku Misi (L)"
-          >
-            <Scroll className="w-5 h-5 text-emerald-400" />
-            <span className="text-[8px] font-bold text-stone-400 mt-0.5">Misi</span>
-          </button>
-
-          <button
-            onClick={onOpenMap}
-            className="flex flex-col items-center justify-center w-11 h-11 bg-stone-900/80 hover:bg-stone-800 text-stone-200 rounded-xl border border-stone-700 shadow cursor-pointer transition-all active:scale-95"
-            title="Peta Dunia (M)"
-          >
-            <Map className="w-5 h-5 text-cyan-400" />
-            <span className="text-[8px] font-bold text-stone-400 mt-0.5">Peta</span>
           </button>
         </div>
       )}

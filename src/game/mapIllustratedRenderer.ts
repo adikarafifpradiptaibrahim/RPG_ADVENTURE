@@ -285,7 +285,8 @@ export function drawOutlinedText(
 export function renderIllustratedMap(
   ctx: CanvasRenderingContext2D,
   width: number,
-  height: number
+  height: number,
+  showLandmarkLabels: boolean = true
 ) {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
@@ -1354,32 +1355,33 @@ export function renderIllustratedMap(
 
   // ==========================================================================
   // 13. CLEAN OUTLINED LANDMARK LABELS WITH DARK BACKDROP PILLS (ANTI-COLLISION)
-  // Smart directional offsets + semi-transparent dark backdrop pills
   // ==========================================================================
-  WORLD_LANDMARKS.forEach((lm) => {
-    const [lx, ly] = wToC(lm.x, lm.z);
-    const textX = lx;
-    const textY = lm.labelPosition === 'above' ? ly - 26 : ly + 26;
+  if (showLandmarkLabels) {
+    WORLD_LANDMARKS.filter((lm) => !lm.isSubLocation).forEach((lm) => {
+      const [lx, ly] = wToC(lm.x, lm.z);
+      const textX = lx;
+      const textY = lm.labelPosition === 'above' ? ly - 26 : ly + 26;
 
-    ctx.save();
-    ctx.font = 'bold 11px sans-serif';
-    const textWidth = ctx.measureText(lm.nameId).width;
-    const pillW = textWidth + 14;
-    const pillH = 18;
-    const pillX = textX - pillW / 2;
-    const pillY = textY - pillH / 2;
+      ctx.save();
+      ctx.font = 'bold 11px sans-serif';
+      const textWidth = ctx.measureText(lm.nameId).width;
+      const pillW = textWidth + 14;
+      const pillH = 18;
+      const pillX = textX - pillW / 2;
+      const pillY = textY - pillH / 2;
 
-    ctx.fillStyle = 'rgba(10, 15, 29, 0.78)';
-    ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, pillH, 5);
-    ctx.fill();
-    ctx.stroke();
+      ctx.fillStyle = 'rgba(10, 15, 29, 0.78)';
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+      ctx.fill();
+      ctx.stroke();
 
-    drawOutlinedText(ctx, lm.nameId, textX, textY + 3.5, 11, '#ffffff', 'center');
-    ctx.restore();
-  });
+      drawOutlinedText(ctx, lm.nameId, textX, textY + 3.5, 11, '#ffffff', 'center');
+      ctx.restore();
+    });
+  }
 
   ctx.restore();
 }

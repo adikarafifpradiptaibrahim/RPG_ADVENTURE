@@ -1570,9 +1570,9 @@ function createValKragorBlacksmith(origin: Transform): { room: InteriorRoom; exi
     npcs: [
       {
         id: 'vk_indoor_smith',
-        name: 'Master Smith Torin',
-        nameId: 'Pandai Besi Goran Val-Kragor',
-        role: 'Ahli Senjata & Zirah Baja',
+        name: 'Master Smith Goran',
+        nameId: 'Goran Pandai Besi Baja Val-Kragor',
+        role: 'Pandai Besi Baja Benteng Perbatasan Hutan',
         archetype: 'blacksmith',
         interactable: true,
         workActivity: 'smithing',

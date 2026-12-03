@@ -1277,6 +1277,7 @@ const KNIGHT_SWIM_PROFILE: SwimProfileConfig = {
   armZOutwardSign: 1,
   bodyDefaultY: 1.48,
   headDefaultY: 2.15,
+  shoulderY: 1.68,
   swimHeightCompY: 0.85,
 };
 
@@ -1289,7 +1290,10 @@ export function animateKnightSwim(
   playerPosY: number,
   playerRotationY: number,
   isMoving: boolean,
-  isSprintSwim: boolean = false
+  isSprintSwim: boolean = false,
+  playerPosX?: number,
+  playerPosZ?: number,
+  waterSurfaceY?: number
 ): void {
   applyUnifiedSwimPose(
     playerMesh,
@@ -1298,6 +1302,9 @@ export function animateKnightSwim(
     playerRotationY,
     isMoving,
     isSprintSwim,
-    KNIGHT_SWIM_PROFILE
+    KNIGHT_SWIM_PROFILE,
+    playerPosX,
+    playerPosZ,
+    waterSurfaceY
   );
 }

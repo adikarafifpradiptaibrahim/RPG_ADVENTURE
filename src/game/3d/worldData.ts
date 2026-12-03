@@ -725,6 +725,7 @@ export interface LandmarkDef {
   descriptionId: string;
   isBoss?: boolean;
   isSafeZone?: boolean;
+  isSubLocation?: boolean;
   waypointId?: string;
   labelPosition?: 'above' | 'below';
 }
@@ -762,8 +763,8 @@ const RAW_WORLD_LANDMARKS: LandmarkDef[] = [
   },
   {
     id: 'sultan_palace',
-    name: 'Sultan Malik Grand Palace',
-    nameId: 'Kota Gurun & Istana Sultan Malik',
+    name: 'Solaria Desert City & Sultan Palace',
+    nameId: 'Kota Gurun & Istana Sultan Solaria',
     x: -540,
     z: -540,
     level: 8,
@@ -818,13 +819,14 @@ const RAW_WORLD_LANDMARKS: LandmarkDef[] = [
     color: '#14b8a6',
     description: 'A natural freshwater turquoise spring shaded by date palms providing sanctuary in the western desert.',
     descriptionId: 'Kolam mata air tawar pirus jernih dinaungi rumpun pohon palem kurma di tengah daratan gurun barat.',
+    isSubLocation: true,
     waypointId: 'wp_oasis',
     labelPosition: 'below',
   },
   {
     id: 'desert_village',
     name: 'Solaria Desert Village & Bazaar',
-    nameId: 'Desa Gurun & Bazaar Solaria',
+    nameId: 'Bazar & Desa Gurun Solaria',
     x: -540,
     z: -420,
     level: 7,
@@ -834,6 +836,7 @@ const RAW_WORLD_LANDMARKS: LandmarkDef[] = [
     description: 'The bustling mud-brick merchant crossroads and silk bazaar of Solaria in the western desert.',
     descriptionId: 'Pemukiman rumah tanah liat dan pasar kafilah sutra & rempah di tengah gurun barat.',
     isSafeZone: true,
+    isSubLocation: true,
     waypointId: 'wp_solaria_village',
     labelPosition: 'below',
   },

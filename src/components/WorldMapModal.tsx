@@ -9,7 +9,13 @@ import {
   ZoomOut,
   RotateCcw,
   Crosshair,
+  Eye,
+  EyeOff,
+  MapPin,
+  Mouse,
+  Lock,
 } from 'lucide-react';
+import { MapVectorIcon, MapVectorIconKind, resolveMapIconKind } from './MapVectorIcon';
 import { MapMarker, RegionInfo } from '../types/game';
 import { REGIONS, WAYPOINTS } from '../game/mapData';
 import {
@@ -33,9 +39,12 @@ export interface WorldHotspot {
   worldZ: number;
   level: number;
   isBoss?: boolean;
+  isSubLocation?: boolean;
+  labelPosition?: 'above' | 'below';
   desc: string;
   waypointId?: string;
   icon: string;
+  iconKind: MapVectorIconKind;
   color: string;
 }
 
@@ -68,9 +77,12 @@ export const WORLD_HOTSPOTS: WorldHotspot[] = WORLD_LANDMARKS.map((lm) => {
     worldZ: lm.z,
     level: lm.level,
     isBoss: lm.isBoss,
+    isSubLocation: lm.isSubLocation,
+    labelPosition: lm.labelPosition,
     desc: lm.descriptionId || lm.description,
     waypointId: lm.waypointId,
     icon: lm.icon,
+    iconKind: resolveMapIconKind(lm.id || lm.type),
     color: lm.color,
   };
 });
@@ -112,6 +124,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
 }) => {
   const [selectedRegion, setSelectedRegion] = useState<RegionInfo>(currentRegion);
   const [showLegend, setShowLegend] = useState(true);
+  const [showIcons, setShowIcons] = useState(true);
   const [inspectedHotspot, setInspectedHotspot] = useState<WorldHotspot | null>(null);
   const [hoveredHotspot, setHoveredHotspot] = useState<WorldHotspot | null>(null);
   const [waypointMarker, setWaypointMarker] = useState<{ x: number; z: number; name: string } | null>(null);
@@ -154,8 +167,10 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
     rafIdRef.current = requestAnimationFrame(() => {
       rafIdRef.current = null;
       const { x, y, scale } = transformRef.current;
+      const invMarkerScale = 1 / Math.pow(scale, 0.85);
       if (mapPlaneRef.current) {
         mapPlaneRef.current.style.transform = `translate3d(${x}px, ${y}px, 0px) scale(${scale})`;
+        mapPlaneRef.current.style.setProperty('--map-marker-scale', invMarkerScale.toFixed(4));
       }
       if (zoomLabelRef.current) {
         zoomLabelRef.current.textContent = `${scale.toFixed(1)}x`;
@@ -242,7 +257,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
     // High resolution render buffer matching 3100x2650 aspect ratio
     canvas.width = 1600;
     canvas.height = Math.round(1600 * (WORLD_HEIGHT / WORLD_WIDTH));
-    renderIllustratedMap(ctx, canvas.width, canvas.height);
+    renderIllustratedMap(ctx, canvas.width, canvas.height, false);
   }, [isOpen]);
 
   // Optimized Event Listeners for smooth drag/zoom
@@ -256,6 +271,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
     setHudScale(1.0);
     if (mapPlaneRef.current) {
       mapPlaneRef.current.style.transform = 'translate3d(0px, 0px, 0px) scale(1)';
+      mapPlaneRef.current.style.setProperty('--map-marker-scale', '1');
       mapPlaneRef.current.style.transition = 'none';
     }
     if (zoomLabelRef.current) {
@@ -412,8 +428,25 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
 
           <div className="flex items-center gap-2 sm:gap-3">
             <button
+              onClick={() => setShowIcons(!showIcons)}
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                showIcons
+                  ? 'border-stone-700 bg-stone-800/80 hover:bg-stone-700 text-stone-300'
+                  : 'border-amber-500/60 bg-amber-950/70 hover:bg-amber-900/80 text-amber-200'
+              }`}
+              title={showIcons ? 'Sembunyikan seluruh penanda peta' : 'Tampilkan penanda peta'}
+            >
+              {showIcons ? (
+                <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+              ) : (
+                <Eye className="w-3.5 h-3.5 text-amber-400" />
+              )}
+              <span className="hidden sm:inline">{showIcons ? 'Sembunyikan Ikon' : 'Tampilkan Ikon'}</span>
+              <span className="sm:hidden">Ikon</span>
+            </button>
+            <button
               onClick={() => setShowLegend(!showLegend)}
-              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-stone-700 bg-stone-800/80 hover:bg-stone-700 text-[11px] sm:text-xs font-semibold text-stone-300 flex items-center gap-1.5 transition-all"
+              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-stone-700 bg-stone-800/80 hover:bg-stone-700 text-[11px] sm:text-xs font-semibold text-stone-300 flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <Layers className="w-3.5 h-3.5 text-amber-400" />
               <span className="hidden sm:inline">{showLegend ? 'Sembunyikan Legenda' : 'Tampilkan Legenda'}</span>
@@ -468,89 +501,126 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                 />
 
                 {/* INTERACTIVE HOTSPOTS & CLICKABLE LANDMARK HITBOXES */}
-                {WORLD_HOTSPOTS.map((spot) => {
-                  const isHovered = hoveredHotspot?.id === spot.id;
-                  const isInspected = inspectedHotspot?.id === spot.id;
-                  const hasWaypoint = Boolean(spot.waypointId);
-                  const isUnlocked = hasWaypoint && spot.waypointId ? unlockedCheckpoints.includes(spot.waypointId) : false;
+                {showIcons &&
+                  WORLD_HOTSPOTS.map((spot) => {
+                    if (spot.isSubLocation && hudScale < 2.0) return null;
+                    const isHovered = hoveredHotspot?.id === spot.id;
+                    const isInspected = inspectedHotspot?.id === spot.id;
+                    const hasWaypoint = Boolean(spot.waypointId);
+                    const isUnlocked = hasWaypoint && spot.waypointId ? unlockedCheckpoints.includes(spot.waypointId) : false;
+                    const subFactor = spot.isSubLocation ? 0.78 : 1;
 
-                  return (
-                    <div
-                      key={spot.id}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setInspectedHotspot(spot);
-                        const reg = REGIONS.find((r) => Math.hypot(spot.worldX - r.center[0], spot.worldZ - r.center[1]) < 120);
-                        if (reg) setSelectedRegion(reg);
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        if (isUnlocked) {
-                          onFastTravel(spot.worldX, spot.worldZ);
-                          onClose();
-                        }
-                      }}
-                      onMouseEnter={() => setHoveredHotspot(spot)}
-                      onMouseLeave={() => setHoveredHotspot(null)}
-                      style={{ left: `${spot.leftPct}%`, top: `${spot.topPct}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 z-20 cursor-pointer pointer-events-auto flex flex-col items-center group"
-                      title={spot.nameId}
-                    >
-                      {/* Interactive circular pin badge with biome-colored ring */}
+                    return (
                       <div
-                        className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all duration-200 border-2 ${
-                          isHovered || isInspected
-                            ? 'bg-amber-400 border-white shadow-[0_0_20px_rgba(251,191,36,0.9)] scale-110 z-30 ring-2 ring-white/80'
-                            : 'bg-stone-900/90 shadow-md hover:scale-105'
-                        }`}
-                        style={{
-                          borderColor: isHovered || isInspected ? '#ffffff' : spot.color,
+                        key={spot.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInspectedHotspot(spot);
+                          const reg = REGIONS.find((r) => Math.hypot(spot.worldX - r.center[0], spot.worldZ - r.center[1]) < 120);
+                          if (reg) setSelectedRegion(reg);
                         }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          if (isUnlocked) {
+                            onFastTravel(spot.worldX, spot.worldZ);
+                            onClose();
+                          }
+                        }}
+                        onMouseEnter={() => setHoveredHotspot(spot)}
+                        onMouseLeave={() => setHoveredHotspot(null)}
+                        style={{
+                          left: `${spot.leftPct}%`,
+                          top: `${spot.topPct}%`,
+                          transform: `translate(-50%, -50%) scale(calc(var(--map-marker-scale, 1) * ${subFactor}))`,
+                        }}
+                        className="absolute z-20 cursor-pointer pointer-events-auto flex flex-col items-center group"
+                        title={spot.nameId}
                       >
-                        <span className="text-sm sm:text-base select-none drop-shadow">{spot.icon}</span>
-                      </div>
-
-                      {/* Desktop Hover Floating Info Card */}
-                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-40 pointer-events-none animate-in fade-in duration-150">
-                        <div className="px-3 py-2 bg-stone-950/95 border border-amber-400/80 rounded-xl shadow-2xl text-center whitespace-nowrap backdrop-blur-md min-w-[150px]">
-                          <div className="flex items-center gap-1.5 justify-center text-[11px] sm:text-xs font-bold text-amber-200">
-                            <span>{spot.icon}</span>
-                            <span>{spot.nameId}</span>
-                          </div>
-                          <div className="flex items-center justify-center gap-1 mt-0.5">
-                            <span className={`text-[9px] font-mono font-semibold px-2 py-0.2 rounded-full ${
-                              spot.isBoss
-                                ? 'bg-red-950/90 text-red-300 border border-red-800/80'
-                                : 'bg-cyan-950/90 text-cyan-300 border border-cyan-800/80'
-                            }`}>
-                              {spot.isBoss ? `World Boss (Lv. ${spot.level})` : `Lv. ${spot.level}+`}
-                            </span>
-                          </div>
-                          <p className="text-[9px] text-stone-300 mt-1 max-w-[210px] whitespace-normal leading-tight">
-                            {spot.desc}
-                          </p>
-                          {hasWaypoint && (
-                            <p className="text-[8px] mt-1 text-amber-300 font-semibold">
-                              {isUnlocked ? '⚡ Klik Ganda: Fast Travel' : '🔒 Checkpoint Belum Terbuka'}
-                            </p>
-                          )}
+                        {/* Interactive circular vector pin badge with biome-colored ring */}
+                        <div
+                          className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors duration-200 border-2 ${
+                            isHovered || isInspected
+                              ? 'bg-amber-400 border-white shadow-[0_0_20px_rgba(251,191,36,0.9)] z-30 ring-2 ring-white/80'
+                              : 'bg-stone-950/92 shadow-md'
+                          }`}
+                          style={{
+                            borderColor: isHovered || isInspected ? '#ffffff' : spot.color,
+                          }}
+                        >
+                          <MapVectorIcon
+                            kind={spot.iconKind}
+                            className="w-4 h-4 drop-shadow"
+                            color={isHovered || isInspected ? '#1c1917' : spot.color}
+                          />
                         </div>
-                        <div className="w-2 h-2 bg-stone-950 border-r border-b border-amber-400/80 rotate-45 -mt-1" />
+
+                        {/* Outlined Landmark Title Pill (scales inversely with zoom) */}
+                        <div
+                          className={`pointer-events-none whitespace-nowrap px-1.5 py-[1px] rounded bg-stone-950/85 border border-amber-500/45 text-[9.5px] font-bold text-stone-100 shadow-md ${
+                            spot.labelPosition === 'above' ? 'order-first mb-1' : 'mt-1'
+                          }`}
+                          style={{ textShadow: '0 1px 2px #000' }}
+                        >
+                          {spot.nameId}
+                        </div>
+
+                        {/* Desktop Hover Floating Info Card */}
+                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-40 pointer-events-none animate-in fade-in duration-150">
+                          <div className="px-3 py-2 bg-stone-950/95 border border-amber-400/80 rounded-xl shadow-2xl text-center whitespace-nowrap backdrop-blur-md min-w-[150px]">
+                            <div className="flex items-center gap-1.5 justify-center text-[11px] sm:text-xs font-bold text-amber-200">
+                              <MapVectorIcon kind={spot.iconKind} className="w-3.5 h-3.5 shrink-0" color={spot.color} />
+                              <span>{spot.nameId}</span>
+                            </div>
+                            <div className="flex items-center justify-center gap-1 mt-0.5">
+                              <span
+                                className={`text-[9px] font-mono font-semibold px-2 py-0.2 rounded-full ${
+                                  spot.isBoss
+                                    ? 'bg-red-950/90 text-red-300 border border-red-800/80'
+                                    : 'bg-cyan-950/90 text-cyan-300 border border-cyan-800/80'
+                                }`}
+                              >
+                                {spot.isBoss ? `World Boss (Lv. ${spot.level})` : `Lv. ${spot.level}+`}
+                              </span>
+                            </div>
+                            <p className="text-[9px] text-stone-300 mt-1 max-w-[210px] whitespace-normal leading-tight">
+                              {spot.desc}
+                            </p>
+                            {hasWaypoint && (
+                              <p className="text-[8px] mt-1 text-amber-300 font-semibold flex items-center justify-center gap-1">
+                                {isUnlocked ? (
+                                  <>
+                                    <Sparkles className="w-2.5 h-2.5 text-cyan-300" />
+                                    <span>Klik Ganda: Fast Travel</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="w-2.5 h-2.5 text-stone-400" />
+                                    <span>Checkpoint Belum Terbuka</span>
+                                  </>
+                                )}
+                              </p>
+                            )}
+                          </div>
+                          <div className="w-2 h-2 bg-stone-950 border-r border-b border-amber-400/80 rotate-45 -mt-1" />
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
 
                 {/* Custom Player Placed Waypoint Marker */}
-                {waypointMarker && (() => {
+                {showIcons && waypointMarker && (() => {
                   const { left, top } = worldToMapPercent(waypointMarker.x, waypointMarker.z);
                   return (
                     <div
-                      style={{ left, top }}
-                      className="absolute -translate-x-1/2 -translate-y-full z-28 pointer-events-none animate-bounce"
+                      style={{
+                        left,
+                        top,
+                        transform: 'translate(-50%, -100%) scale(var(--map-marker-scale, 1))',
+                      }}
+                      className="absolute z-28 pointer-events-none animate-bounce"
                     >
                       <div className="flex flex-col items-center">
-                        <span className="text-xl drop-shadow-lg">📍</span>
+                        <MapPin className="w-5 h-5 text-rose-500 fill-rose-500/80 drop-shadow-lg" />
                         <span className="px-1.5 py-0.5 rounded bg-black/90 text-[8px] font-bold text-amber-300 border border-amber-400 whitespace-nowrap shadow-lg">
                           {waypointMarker.name}
                         </span>
@@ -561,8 +631,12 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
 
                 {/* LIVE DYNAMIC PLAYER PIN WITH ROTATING HEADING ARROW */}
                 <div
-                  style={{ left: playerScreen.left, top: playerScreen.top }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none flex flex-col items-center"
+                  style={{
+                    left: playerScreen.left,
+                    top: playerScreen.top,
+                    transform: 'translate(-50%, -50%) scale(var(--map-marker-scale, 1))',
+                  }}
+                  className="absolute z-30 pointer-events-none flex flex-col items-center"
                 >
                   <div className="relative flex items-center justify-center">
                     <div className="absolute w-8 h-8 rounded-full bg-amber-400/30 animate-ping" />
@@ -626,7 +700,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
 
               {/* Navigation Hint Pill (Bottom-Left) */}
               <div className="absolute bottom-3 left-3 z-35 px-2.5 py-1 bg-stone-950/80 backdrop-blur-xs border border-stone-800/80 rounded-lg text-[9px] font-mono text-stone-400 pointer-events-none flex items-center gap-1.5 shadow">
-                <span>🖱️</span>
+                <Mouse className="w-3 h-3 text-amber-400" />
                 <span ref={navHintRef}>
                   {hudScale > 1.0 ? 'Tahan & Geser untuk Menjelajah' : 'Scroll / (+) untuk Memperbesar'}
                 </span>
@@ -649,8 +723,8 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-lg shadow">
-                        {inspectedHotspot.icon}
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shadow">
+                        <MapVectorIcon kind={inspectedHotspot.iconKind} className="w-4.5 h-4.5" color={inspectedHotspot.color} />
                       </div>
                       <div>
                         <h3 className="text-xs sm:text-sm font-bold text-amber-200 leading-tight">
@@ -685,7 +759,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                       }}
                       className="flex-1 py-1.5 px-3 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-stone-950 font-bold text-[11px] shadow-md transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <span>📍</span> Tandai Lokasi
+                      <MapPin className="w-3.5 h-3.5" /> Tandai Lokasi
                     </button>
                     {inspectedHotspot.waypointId && unlockedCheckpoints.includes(inspectedHotspot.waypointId) && (
                       <button
@@ -698,7 +772,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                         }}
                         className="py-1.5 px-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-[11px] shadow-md transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <span>✨</span> Teleport
+                        <Sparkles className="w-3.5 h-3.5" /> Teleport
                       </button>
                     )}
                   </div>
@@ -711,8 +785,14 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
           <div className="w-full md:w-80 border-t md:border-t-0 md:border-l border-stone-800 bg-stone-950/70 flex flex-col p-4 overflow-y-auto modal-scroll-area">
             {/* Selected Region Card */}
             <div className="p-4 rounded-xl bg-stone-900/80 border border-stone-800 mb-4">
-              <div className="flex items-center gap-2 mb-2">
-                <span className="text-2xl">{selectedRegion.icon}</span>
+              <div className="flex items-center gap-2.5 mb-2">
+                <div className="w-9 h-9 rounded-xl bg-stone-800/90 border border-stone-700 flex items-center justify-center shrink-0">
+                  <MapVectorIcon
+                    kind={resolveMapIconKind(selectedRegion.id)}
+                    className="w-5 h-5"
+                    color={selectedRegion.color}
+                  />
+                </div>
                 <div>
                   <h3 className="text-sm font-bold text-amber-300">{selectedRegion.nameId}</h3>
                   <span className="text-[10px] text-stone-400">Rekomendasi Level {selectedRegion.recommendedLevel}+</span>
@@ -751,7 +831,17 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-base">{isUnlocked ? wp.icon : '🔒'}</span>
+                        <div className="w-7 h-7 rounded-lg bg-stone-900 border border-stone-700/80 flex items-center justify-center shrink-0">
+                          {isUnlocked ? (
+                            <MapVectorIcon
+                              kind={resolveMapIconKind(wp.id || wp.regionId)}
+                              className="w-4 h-4"
+                              color="#38bdf8"
+                            />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5 text-stone-500" />
+                          )}
+                        </div>
                         <div>
                           <p className={`text-xs font-semibold ${
                             isUnlocked ? 'text-stone-200 group-hover:text-cyan-300' : 'text-stone-500'

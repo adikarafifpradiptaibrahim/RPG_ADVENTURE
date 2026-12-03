@@ -1091,8 +1091,8 @@ export class WaterSystem {
     z: number,
     surfaceY: number,
     waterType: WaterType,
-    maxScale = 3.2,
-    duration = 0.72
+    maxScale = 2.6,
+    duration = 0.56
   ): void {
     const slot = this.ripplePool[this.rippleCursor];
     this.rippleCursor = (this.rippleCursor + 1) % this.ripplePool.length;
@@ -1100,14 +1100,15 @@ export class WaterSystem {
     slot.active = true;
     slot.age = 0;
     slot.maxAge = duration;
-    slot.baseScale = 0.8;
+    slot.baseScale = 0.72;
     slot.maxScale = maxScale;
     slot.x = x;
     slot.z = z;
     slot.waterType = waterType;
     slot.fixedSurfaceY = surfaceY;
 
-    slot.mesh.position.set(x, surfaceY + 0.05, z);
+    slot.mesh.rotation.set(0, 0, 0);
+    slot.mesh.position.set(x, surfaceY + 0.04, z);
     slot.mesh.scale.setScalar(slot.baseScale);
     slot.mat.opacity = 0.72;
     slot.mesh.visible = true;
@@ -1232,8 +1233,8 @@ export class WaterSystem {
       slot.mesh.scale.setScalar(sc);
       const y =
         slot.waterType === 'ocean'
-          ? WATER_LEVEL + this.getOceanWaveHeight(slot.x, slot.z, time) + 0.05
-          : slot.fixedSurfaceY + 0.05;
+          ? WATER_LEVEL + this.getOceanWaveHeight(slot.x, slot.z, time) + 0.04
+          : slot.fixedSurfaceY + 0.04;
       slot.mesh.position.set(slot.x, y, slot.z);
       slot.mat.opacity = 0.72 * (1 - t) * (1 - t);
     }

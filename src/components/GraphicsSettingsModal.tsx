@@ -71,10 +71,13 @@ interface GraphicsSettingsModalProps {
   onResetGuest?: () => void;
   onOpenAuth?: () => void;
   isInGameplay?: boolean;
+  currentPlayerLevel?: number;
   onForceBossPhase2?: () => { ok: boolean; message: string };
   onResetBoss?: () => { ok: boolean; message: string };
   onTeleportPreset?: (preset: DevTeleportPreset) => { ok: boolean; label: string } | void;
   onToggleSpectator?: (next: boolean) => void;
+  onSetTimeOfDay?: (normalizedTime: number) => void;
+  onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
 }
 
 export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
@@ -85,10 +88,13 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
   onResetGuest,
   onOpenAuth,
   isInGameplay = false,
+  currentPlayerLevel,
   onForceBossPhase2,
   onResetBoss,
   onTeleportPreset,
   onToggleSpectator,
+  onSetTimeOfDay,
+  onSetCharacterLevel,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -1249,10 +1255,13 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
             <div className="space-y-4 animate-in fade-in duration-150">
               <DeveloperSettingsSection
                 isInGameplay={isInGameplay}
+                currentPlayerLevel={currentPlayerLevel}
                 onForceBossPhase2={onForceBossPhase2}
                 onResetBoss={onResetBoss}
                 onTeleportPreset={onTeleportPreset}
                 onToggleSpectator={onToggleSpectator}
+                onSetTimeOfDay={onSetTimeOfDay}
+                onSetCharacterLevel={onSetCharacterLevel}
               />
             </div>
           )}

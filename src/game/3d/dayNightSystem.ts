@@ -278,6 +278,8 @@ const KEYFRAMES: DayNightKeyframe[] = [
 export class DayNightSystem {
   private cycleDuration: number;
   private timeOfDay: number;
+  private frozen: boolean = false;
+  private listeners = new Set<() => void>();
 
   // Reusable THREE objects to avoid garbage collection pressure
   private tempColorA = new THREE.Color();
@@ -329,8 +331,31 @@ export class DayNightSystem {
     return this.cycleDuration;
   }
 
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notifyListeners(): void {
+    this.listeners.forEach((cb) => {
+      try {
+        cb();
+      } catch {}
+    });
+  }
+
+  public setFrozen(frozen: boolean): void {
+    this.frozen = frozen;
+    this.notifyListeners();
+  }
+
+  public isFrozen(): boolean {
+    return this.frozen;
+  }
+
   public setTimeOfDay(normalizedTime: number) {
     this.timeOfDay = ((normalizedTime % 1.0) + 1.0) % 1.0;
+    this.notifyListeners();
   }
 
   public getTimeOfDay(): number {
@@ -338,7 +363,7 @@ export class DayNightSystem {
   }
 
   public update(delta: number, isPaused: boolean = false) {
-    if (isPaused) return;
+    if (isPaused || this.frozen) return;
     const rate = 1.0 / this.cycleDuration;
     this.timeOfDay = (this.timeOfDay + delta * rate) % 1.0;
   }

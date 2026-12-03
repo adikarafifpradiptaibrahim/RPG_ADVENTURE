@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { Map, Navigation } from 'lucide-react';
+import { MapVectorIcon, resolveMapIconKind } from './MapVectorIcon';
 import { MapMarker, RegionInfo } from '../types/game';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
 import {
@@ -447,9 +448,11 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           className="pointer-events-auto flex items-center gap-1.5 px-2.5 sm:px-3 py-1 bg-stone-900/95 border border-amber-600/70 rounded-full shadow-2xl backdrop-blur-md cursor-pointer hover:border-amber-400 hover:scale-[1.02] transition-all group max-w-[240px] sm:max-w-[300px] truncate"
           title="Buka Peta Benua Eldoria (Tekan M)"
         >
-          <span className="text-xs sm:text-sm drop-shadow">
-            {interiorRoomInfo ? (interiorRoomInfo.id.includes('mage_tower') ? '🏰' : '🏛️') : currentRegion.icon}
-          </span>
+          <MapVectorIcon
+            kind={interiorRoomInfo ? (interiorRoomInfo.id.includes('mage_tower') ? 'lightning' : 'ruins') : resolveMapIconKind(currentRegion.id)}
+            className="w-3.5 h-3.5 drop-shadow shrink-0"
+            color={interiorRoomInfo ? '#38bdf8' : currentRegion.color}
+          />
           <span className="text-[10px] sm:text-xs font-bold tracking-wide text-amber-200 group-hover:text-amber-300 truncate">
             {interiorRoomInfo ? interiorRoomInfo.roomName : currentRegion.nameId}
           </span>
@@ -548,8 +551,8 @@ export const MiniMap: React.FC<MiniMapProps> = ({
             <div
               className="absolute bottom-1 right-2 px-1.5 py-0.2 rounded-full bg-black/85 border border-stone-700/80 flex items-center gap-1 text-[8px] font-mono text-stone-300 pointer-events-none shadow z-25"
             >
-              <span>{dayNight.timeOfDay === 'night' ? '🌙' : dayNight.timeOfDay === 'sunset' ? '🌅' : '☀️'}</span>
-              <span>{dayNight.formattedTime}</span>
+              <span>{dayNight.phase === 'night' ? '🌙' : dayNight.phase === 'sunset' ? '🌇' : dayNight.phase === 'dawn' ? '🌅' : '☀️'}</span>
+              <span>{dayNight.timeString}</span>
             </div>
           )}
         </div>

@@ -833,6 +833,45 @@ export default function App() {
     }
   }, []);
 
+  const handleDevSetTimeOfDay = useCallback((normalizedTime: number) => {
+    engineRef.current?.devSetTimeOfDay(normalizedTime);
+  }, []);
+
+  const handleDevSetCharacterLevel = useCallback((targetLevelRaw: number) => {
+    if (!hasStarted || !engineRef.current) {
+      return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+    }
+    const targetLevel = Math.max(1, Math.min(100, Math.round(targetLevelRaw)));
+    let nextMaxExp = 100;
+    for (let l = 1; l < targetLevel; l++) {
+      nextMaxExp = Math.min(999999999, Math.round(nextMaxExp * 1.5));
+    }
+    setStats((prev) => {
+      const levelDelta = targetLevel - prev.level;
+      const spentPoints = Math.max(0, prev.strength - 5) + Math.max(0, prev.agility - 5) + Math.max(0, prev.intelligence - 5);
+      const nextStatPoints = Math.max(0, targetLevel * 3 - spentPoints);
+      const nextMaxHp = Math.max(120, prev.maxHp + levelDelta * 15);
+      const nextMaxMp = Math.max(60, prev.maxMp + levelDelta * 10);
+      const updated: PlayerStats = {
+        ...prev,
+        level: targetLevel,
+        exp: 0,
+        maxExp: nextMaxExp,
+        statPoints: nextStatPoints,
+        maxHp: nextMaxHp,
+        hp: nextMaxHp,
+        maxMp: nextMaxMp,
+        mp: nextMaxMp,
+      };
+      engineRef.current?.syncPlayerStats(updated);
+      engineRef.current?.setPlayerLevel(targetLevel);
+      return updated;
+    });
+    soundManager.playLevelUp();
+    addFloatingText(`🛠️ Level Diatur: Lv.${targetLevel}`, '#34d399', 'crit');
+    return { ok: true, message: `Level karakter diterapkan ke Lv.${targetLevel} (HP/MP penuh).` };
+  }, [hasStarted]);
+
   const getDevDebugTelemetry = useCallback(() => {
     return engineRef.current?.getDevDebugTelemetry() ?? null;
   }, []);
@@ -1897,10 +1936,13 @@ export default function App() {
         onReturnToMainMenu={handleReturnToMainMenu}
         onDisconnectAndReturnToMainMenu={handleDisconnectAndReturnToMainMenu}
         onSaveGame={() => handleSaveRoleProgress(true)}
+        currentPlayerLevel={stats.level}
         onForceBossPhase2={handleDevForceBossPhase2}
         onResetBoss={handleDevResetBoss}
         onTeleportPreset={handleDevTeleportPreset}
         onToggleSpectator={handleDevSetSpectator}
+        onSetTimeOfDay={handleDevSetTimeOfDay}
+        onSetCharacterLevel={handleDevSetCharacterLevel}
       />
 
       {/* Graphics & Performance Settings Modal (Optimization for Low-End PCs) */}
@@ -1919,10 +1961,13 @@ export default function App() {
           addFloatingText('Data Guest Lokal Direset!', '#ef4444', 'crit');
         }}
         isInGameplay={hasStarted}
+        currentPlayerLevel={stats.level}
         onForceBossPhase2={handleDevForceBossPhase2}
         onResetBoss={handleDevResetBoss}
         onTeleportPreset={handleDevTeleportPreset}
         onToggleSpectator={handleDevSetSpectator}
+        onSetTimeOfDay={handleDevSetTimeOfDay}
+        onSetCharacterLevel={handleDevSetCharacterLevel}
       />
 
       <DevDebugOverlay

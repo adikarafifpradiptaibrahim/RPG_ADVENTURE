@@ -1147,14 +1147,14 @@ export const EXTRA_NPC_DIALOGUES: Record<string, DialogueNode> = {
   side_brann_offer: {
     id: 'side_brann_offer',
     speaker: 'Komandan Brann',
-    speakerTitle: 'Panglima Benteng Val-Kragor',
-    text: 'Frost wolves threaten supply wagons.',
-    textId: 'Jalur kereta besi kami dari lereng timur terus diserang Serigala Frostpeak! Jika kau mampu membasmi 3 Serigala Es di sekitar luar benteng, zirah baja perwira Val-Kragor berhak kau kenakan!',
-    avatarIcon: '🐺',
+    speakerTitle: 'Panglima Benteng Perbatasan Hutan Val-Kragor',
+    text: 'Wild borderland wolves threaten our forest supply wagons.',
+    textId: 'Jalur kereta besi kami dari perbatasan hutan timur terus diserang kawanan serigala liar! Jika kau mampu membasmi 3 Serigala di sekitar luar benteng, zirah baja perwira Val-Kragor berhak kau kenakan!',
+    avatarIcon: '🛡️',
     options: [
       {
         label: 'Accept Val-Kragor Patrol Quest',
-        labelId: '📜 Terima Misi Sampingan: Patroli Jalur Besi (3 Serigala Es)',
+        labelId: '📜 Terima Misi Sampingan: Patroli Jalur Besi (3 Serigala Liar)',
         action: 'acceptQuest',
         questId: 'side_brann_wolves',
       },
@@ -1168,9 +1168,9 @@ export const EXTRA_NPC_DIALOGUES: Record<string, DialogueNode> = {
   side_brann_turnin: {
     id: 'side_brann_turnin',
     speaker: 'Komandan Brann',
-    speakerTitle: 'Panglima Benteng Val-Kragor',
+    speakerTitle: 'Panglima Benteng Perbatasan Hutan Val-Kragor',
     text: 'Well done, warrior!',
-    textId: 'Kereta pasokan baja tiba tanpa satu goresan pun! Hormatku untuk ketangguhanmu—pakailah Zirah Baja Benteng Val-Kragor ini di medan perang!',
+    textId: 'Kereta pasokan baja dari perbatasan hutan tiba tanpa satu goresan pun! Hormatku untuk ketangguhanmu—pakailah Zirah Baja Benteng Val-Kragor ini di medan perang!',
     avatarIcon: '🛡️',
     options: [
       {

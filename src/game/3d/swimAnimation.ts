@@ -9,6 +9,7 @@ export interface SwimProfileConfig {
   armZOutwardSign: 1 | -1;
   bodyDefaultY: number;
   headDefaultY: number;
+  shoulderY: number;
   swimHeightCompY: number;
 }
 
@@ -53,7 +54,10 @@ export function applyUnifiedSwimPose(
   playerRotationY: number,
   isMoving: boolean,
   isSprintSwim: boolean,
-  profile: SwimProfileConfig
+  profile: SwimProfileConfig,
+  playerPosX?: number,
+  playerPosZ?: number,
+  waterSurfaceY?: number
 ): void {
   if (!playerMesh || !playerMesh.group) return;
 
@@ -85,16 +89,28 @@ export function applyUnifiedSwimPose(
     const freq = isSprintSwim ? 7.2 : 4.8;
     const phase = swimTime * freq;
 
-    // 1. Forward swim pitch (~69 deg = 1.20 rad) + subtle freestyle shoulder roll
-    const targetPitchX = 1.20;
+    // 1. Horizontal freestyle swim pitch (~73 deg = 1.27 rad) + subtle shoulder roll
+    const targetPitchX = 1.27;
     const targetRollZ = Math.sin(phase) * (isSprintSwim ? 0.14 : 0.09);
-    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetPitchX, 0.18);
+    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetPitchX, 0.22);
     playerMesh.group.rotation.z = THREE.MathUtils.lerp(playerMesh.group.rotation.z, targetRollZ, 0.18);
 
-    // Compensate vertical drop from foot-pivot tilting so shoulders & head stay at waterline
-    const pitchBlend = THREE.MathUtils.clamp(playerMesh.group.rotation.x / targetPitchX, 0, 1);
-    const strokeBob = Math.sin(phase * 2.0) * 0.045;
-    playerMesh.group.position.y = playerPosY + pitchBlend * profile.swimHeightCompY + strokeBob;
+    // Keep chest centered over actual player (X, Z) so water ripples ring the swimmer cleanly
+    if (playerPosX !== undefined && playerPosZ !== undefined) {
+      const centerBackShift = Math.sin(Math.max(0, playerMesh.group.rotation.x)) * profile.shoulderY * 0.42;
+      playerMesh.group.position.x = playerPosX - Math.sin(playerRotationY) * centerBackShift;
+      playerMesh.group.position.z = playerPosZ - Math.cos(playerRotationY) * centerBackShift;
+    }
+
+    // Align shoulder & chest precisely on water surface while keeping head above water
+    const strokeBob = Math.sin(phase * 2.0) * 0.04;
+    if (waterSurfaceY !== undefined) {
+      const desiredY = waterSurfaceY - profile.shoulderY * Math.cos(Math.max(0.2, playerMesh.group.rotation.x)) - 0.02;
+      playerMesh.group.position.y = Math.max(playerPosY - 0.04, desiredY) + strokeBob;
+    } else {
+      const pitchBlend = THREE.MathUtils.clamp(playerMesh.group.rotation.x / targetPitchX, 0, 1);
+      playerMesh.group.position.y = playerPosY + pitchBlend * profile.swimHeightCompY + strokeBob;
+    }
 
     // 2. Head tilted back so character looks forward over the water
     if (playerMesh.head) {
@@ -103,7 +119,7 @@ export function applyUnifiedSwimPose(
         THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.2),
         THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.2)
       );
-      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.88, 0.22);
+      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.96, 0.22);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.2);
       playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.2);
     }
@@ -165,16 +181,37 @@ export function applyUnifiedSwimPose(
       );
     }
   } else {
-    // Treading Water Idle: gentle vertical bob + side-down paddle + slow flutter kick
+    // Treading Water Idle: float at shoulder height (with smooth recline in medium depths so character never stands stiffly upright)
     const treadPhase = swimTime * 2.4;
+    let targetIdlePitch = 0.18;
+    if (waterSurfaceY !== undefined) {
+      const submergeAvail = Math.max(0.25, waterSurfaceY - playerPosY);
+      const cosRatio = THREE.MathUtils.clamp((submergeAvail + 0.04) / profile.shoulderY, 0.28, 0.985);
+      targetIdlePitch = Math.max(0.18, Math.acos(cosRatio));
+    }
 
-    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, 0.10, 0.14);
+    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetIdlePitch, 0.16);
     playerMesh.group.rotation.z = THREE.MathUtils.lerp(
       playerMesh.group.rotation.z,
       Math.sin(treadPhase * 0.7) * 0.03,
       0.14
     );
-    const treadBob = Math.sin(treadPhase) * 0.07;
+
+    if (playerPosX !== undefined && playerPosZ !== undefined) {
+      const idleBackShift = Math.sin(Math.max(0, playerMesh.group.rotation.x)) * profile.shoulderY * 0.36;
+      playerMesh.group.position.x = THREE.MathUtils.lerp(
+        playerMesh.group.position.x,
+        playerPosX - Math.sin(playerRotationY) * idleBackShift,
+        0.2
+      );
+      playerMesh.group.position.z = THREE.MathUtils.lerp(
+        playerMesh.group.position.z,
+        playerPosZ - Math.cos(playerRotationY) * idleBackShift,
+        0.2
+      );
+    }
+
+    const treadBob = Math.sin(treadPhase) * 0.06;
     playerMesh.group.position.y = playerPosY + treadBob;
 
     if (playerMesh.head) {
@@ -183,7 +220,7 @@ export function applyUnifiedSwimPose(
         THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.2),
         THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.2)
       );
-      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.06, 0.18);
+      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -targetIdlePitch * 0.72, 0.18);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.18);
       playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.18);
     }

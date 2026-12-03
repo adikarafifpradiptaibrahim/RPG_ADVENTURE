@@ -1486,6 +1486,7 @@ const HUNTER_SWIM_PROFILE: SwimProfileConfig = {
   armZOutwardSign: -1,
   bodyDefaultY: 1.18,
   headDefaultY: 1.50,
+  shoulderY: 1.42,
   swimHeightCompY: 0.80,
 };
 
@@ -1498,7 +1499,10 @@ export function animateHunterSwim(
   playerPosY: number,
   playerRotationY: number,
   isMoving: boolean,
-  isSprintSwim: boolean = false
+  isSprintSwim: boolean = false,
+  playerPosX?: number,
+  playerPosZ?: number,
+  waterSurfaceY?: number
 ): void {
   applyUnifiedSwimPose(
     playerMesh,
@@ -1507,6 +1511,9 @@ export function animateHunterSwim(
     playerRotationY,
     isMoving,
     isSprintSwim,
-    HUNTER_SWIM_PROFILE
+    HUNTER_SWIM_PROFILE,
+    playerPosX,
+    playerPosZ,
+    waterSurfaceY
   );
 }

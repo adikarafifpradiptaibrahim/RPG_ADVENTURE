@@ -64,10 +64,13 @@ interface PauseModalProps {
   onReturnToMainMenu: () => void;
   onDisconnectAndReturnToMainMenu: () => void;
   onSaveGame?: () => void;
+  currentPlayerLevel?: number;
   onForceBossPhase2?: () => { ok: boolean; message: string };
   onResetBoss?: () => { ok: boolean; message: string };
   onTeleportPreset?: (preset: DevTeleportPreset) => { ok: boolean; label: string } | void;
   onToggleSpectator?: (next: boolean) => void;
+  onSetTimeOfDay?: (normalizedTime: number) => void;
+  onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -83,10 +86,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onReturnToMainMenu,
   onDisconnectAndReturnToMainMenu,
   onSaveGame,
+  currentPlayerLevel,
   onForceBossPhase2,
   onResetBoss,
   onTeleportPreset,
   onToggleSpectator,
+  onSetTimeOfDay,
+  onSetCharacterLevel,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -889,10 +895,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <div className="space-y-4 animate-in fade-in duration-150">
               <DeveloperSettingsSection
                 isInGameplay={true}
+                currentPlayerLevel={currentPlayerLevel}
                 onForceBossPhase2={onForceBossPhase2}
                 onResetBoss={onResetBoss}
                 onTeleportPreset={onTeleportPreset}
                 onToggleSpectator={onToggleSpectator}
+                onSetTimeOfDay={onSetTimeOfDay}
+                onSetCharacterLevel={onSetCharacterLevel}
               />
             </div>
           )}

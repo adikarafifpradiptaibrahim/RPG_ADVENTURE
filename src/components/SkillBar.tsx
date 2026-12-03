@@ -416,7 +416,7 @@ export const SkillBar: React.FC<SkillBarProps> = ({
             skill1: { name: 'Tarian Belati', shortMobile: 'Tarian', icon: '⚡', cost: '15 MP', key: 'Q', color: 'border-emerald-500/75 text-emerald-300 bg-emerald-950/55' },
             skill2: { name: 'Bayangan', shortMobile: 'Dash', icon: '👥', cost: '12 Stm', key: 'E', color: 'border-cyan-500/75 text-cyan-200 bg-cyan-950/55' },
             skill3: { name: 'Bom Asap', shortMobile: 'Asap', icon: '💨', cost: '20 MP', key: 'R', color: 'border-slate-400/75 text-slate-200 bg-slate-900/75' },
-            skill4: { name: 'Eksekusi', shortMobile: 'Ulti', icon: '🌙', cost: '0 MP', key: 'F', color: 'border-2 border-emerald-400/90 text-emerald-200 bg-emerald-950/75 shadow-emerald-500/40 ring-1 ring-emerald-400/60' },
+            skill4: { name: 'Eksekusi', shortMobile: 'Ulti', icon: '🌙', cost: '35 MP', key: 'F', color: 'border-2 border-emerald-400/90 text-emerald-200 bg-emerald-950/75 shadow-emerald-500/40 ring-1 ring-emerald-400/60' },
           };
         }
     }

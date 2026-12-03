@@ -1729,6 +1729,7 @@ const MAGE_SWIM_PROFILE: SwimProfileConfig = {
   armZOutwardSign: 1,
   bodyDefaultY: 1.35,
   headDefaultY: 2.08,
+  shoulderY: 1.70,
   swimHeightCompY: 0.85,
 };
 
@@ -1741,7 +1742,10 @@ export function animateMageSwim(
   playerPosY: number,
   playerRotationY: number,
   isMoving: boolean,
-  isSprintSwim: boolean = false
+  isSprintSwim: boolean = false,
+  playerPosX?: number,
+  playerPosZ?: number,
+  waterSurfaceY?: number
 ): void {
   applyUnifiedSwimPose(
     playerMesh,
@@ -1750,7 +1754,10 @@ export function animateMageSwim(
     playerRotationY,
     isMoving,
     isSprintSwim,
-    MAGE_SWIM_PROFILE
+    MAGE_SWIM_PROFILE,
+    playerPosX,
+    playerPosZ,
+    waterSurfaceY
   );
 }
 

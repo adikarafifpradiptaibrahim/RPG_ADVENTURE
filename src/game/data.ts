@@ -118,6 +118,57 @@ export const CHEST_LOOT_POOL: Item[] = [
   },
 ];
 
+export const BOSS_UNIQUE_LOOT: Record<'jarrusDagger' | 'jarrusBow' | 'ignisStaff' | 'ignisArmor', Item> = {
+  jarrusDagger: {
+    id: 'dagger_jarrus_sandfang',
+    name: 'Jarrus Sandfang Twinblade',
+    nameId: 'Belati Taring Pasir Jarrus',
+    type: 'weapon',
+    rarity: 'epic',
+    description: 'Twin curved fangs of the ancient sandworm forged into razor daggers.',
+    descriptionId: 'Sepasang belati taring Cacing Purba Solaria yang mematikan dan super lincah.',
+    icon: '🗡️',
+    value: 340,
+    stats: { attack: 32, speed: 5 },
+  },
+  jarrusBow: {
+    id: 'bow_solaria_sandstorm',
+    name: 'Sandstorm Dune Recurve',
+    nameId: 'Busur Badai Pasir Solaria',
+    type: 'weapon',
+    rarity: 'epic',
+    description: 'Lightweight desert composite bow imbued with Solaria whirlwind speed.',
+    descriptionId: 'Busur komposit gurun ringan berdaya luncur badai pasir untuk Pemburu.',
+    icon: '🏹',
+    value: 350,
+    stats: { attack: 34, speed: 4 },
+  },
+  ignisStaff: {
+    id: 'staff_ignis_caldera',
+    name: 'Ignis Caldera Ember Staff',
+    nameId: 'Tongkat Bara Naga Purba Ignis',
+    type: 'weapon',
+    rarity: 'legendary',
+    description: 'Dragonheart molten staff blazing with primal caldera flames.',
+    descriptionId: 'Tongkat sihir legendaris berinti bara Kaldera Naga Purba Ignis.',
+    icon: '🔥',
+    value: 520,
+    stats: { attack: 42, mp: 55 },
+  },
+  ignisArmor: {
+    id: 'armor_ignis_dragonplate',
+    name: 'Ignis Obsidian Scaleplate',
+    nameId: 'Zirah Sisik Naga Obsidian Ignis',
+    type: 'armor',
+    rarity: 'legendary',
+    description: 'Impenetrable volcanic dragonscale plate forged in caldera fire.',
+    descriptionId: 'Zirah tempur sisik naga legendaris tahan api dari Kaldera Ignis.',
+    icon: '🐉',
+    value: 540,
+    stats: { defense: 26, hp: 110 },
+  },
+};
+
 export const MONSTER_MATERIALS: Record<string, Item> = {
   slime: {
     id: 'mat_slime_gel',
@@ -541,10 +592,10 @@ export const DIALOGUES: Record<string, DialogueNode> = {
   commander_brann: {
     id: 'commander_brann',
     speaker: 'Komandan Brann',
-    speakerTitle: 'Panglima Benteng Val-Kragor',
-    text: 'Greetings, traveler! You crossed the misty chasm to reach Val-Kragor. We stand as the highland shield against the frost beasts of the northern peaks.',
-    textId: 'Salam, petualang gagah! Kau berhasil menyeberangi jembatan jurang berkabut hingga tiba di Desa Benteng Val-Kragor. Kami adalah benteng pertahanan terakhir dataran tinggi melawan serbuan monster serigala es dan golem beku.',
-    avatarIcon: '🐺',
+    speakerTitle: 'Panglima Benteng Perbatasan Hutan Val-Kragor',
+    text: 'Greetings, traveler! You crossed the eastern stone bridge to reach Val-Kragor. We stand as the frontier forest stronghold shielding the southeastern trade routes from wild beasts and ruins raiders.',
+    textId: 'Salam, petualang gagah! Kau berhasil menyeberangi jembatan menuju Desa Benteng Val-Kragor. Kami adalah benteng pertahanan perbatasan hutan tenggara yang menjaga jalur perbatasan dari serbuan serigala liar rimba dan perompak puing kuno.',
+    avatarIcon: '🛡️',
     options: [
       {
         label: 'How can I assist the fortress garrison, Commander?',
@@ -552,8 +603,8 @@ export const DIALOGUES: Record<string, DialogueNode> = {
         nextId: 'brann_quest_info',
       },
       {
-        label: 'Tell me about the frozen peak above.',
-        labelId: 'Ceritakan tentang puncak gunung es di atas sana.',
+        label: 'Tell me about the frontier forest and border watch.',
+        labelId: 'Ceritakan tentang hutan perbatasan dan pengawalan di sekitar benteng.',
         nextId: 'brann_frostpeak_lore',
       },
       {
@@ -566,14 +617,14 @@ export const DIALOGUES: Record<string, DialogueNode> = {
   brann_quest_info: {
     id: 'brann_quest_info',
     speaker: 'Komandan Brann',
-    speakerTitle: 'Panglima Benteng Val-Kragor',
-    text: 'Frostfang wolves have been descending from the high glaciers. Slay them to secure our supply line! Visit Goran at the forge for reinforced highland armor.',
-    textId: 'Kawanan Serigala Frostfang mulai menuruni gletser es dan mengancam jalur pasokan benteng. Basmi mereka untuk mengamankan perbatasan! Jangan lupa temui Goran sang pandai besi gunung untuk memperkuat persenjataanmu.',
+    speakerTitle: 'Panglima Benteng Perbatasan Hutan Val-Kragor',
+    text: 'Fierce borderland wolves have been prowling the misty woodland outskirts and ambushing our supply wagons. Hunt them down to secure our frontier! Visit Goran at the steel smithy for reinforced armor.',
+    textId: 'Kawanan serigala liar mulai bermunculan dari tepi Hutan Kabut dan mengancam jalur kereta pasokan benteng. Basmi mereka untuk mengamankan perbatasan! Jangan lupa temui Goran sang pandai besi baja untuk memperkuat persenjataanmu.',
     avatarIcon: '⚔️',
     options: [
       {
-        label: 'I will eliminate the wolves!',
-        labelId: 'Saya akan tumpas kawanan serigala es itu!',
+        label: 'I will eliminate the borderland wolves!',
+        labelId: 'Saya akan tumpas kawanan serigala perbatasan itu!',
         action: 'acceptQuest',
         questId: 'quest_frostpeak_wolves',
       },
@@ -587,14 +638,14 @@ export const DIALOGUES: Record<string, DialogueNode> = {
   brann_frostpeak_lore: {
     id: 'brann_frostpeak_lore',
     speaker: 'Komandan Brann',
-    speakerTitle: 'Panglima Benteng Val-Kragor',
-    text: 'At the summit lies an ancient Cryo Altar sealed in eternal rime. It is said an ancient weapon lies resting in the glacial chest guarded by ice spirits.',
-    textId: 'Di puncak salju abadi terdapat Kuil Es Kuno yang diselimuti es abadi. Legenda mengatakan ada peti pusaka beku berisi senjata legendaris yang dijaga roh es kuno.',
-    avatarIcon: '🏔️',
+    speakerTitle: 'Panglima Benteng Perbatasan Hutan Val-Kragor',
+    text: 'North of our bastion lie the Moss Rock Valley, Abandoned Castle Ruins, and the Mist Forest leading toward the Golden Capital Astraea. Stay alert when venturing through the fog.',
+    textId: 'Di sebelah utara benteng ini terbentang Puing Kastil Terbengkalai, Lembah Batu Lumut, dan Hutan Kabut menuju Ibukota Astraea. Tetaplah waspada jika menelusuri jalur perbatasan hutan.',
+    avatarIcon: '🌲',
     options: [
       {
-        label: 'I will explore the Cryo Altar!',
-        labelId: 'Saya akan meneliti Kuil Es tersebut!',
+        label: 'I will scout the frontier valley carefully!',
+        labelId: 'Saya akan menelusuri wilayah perbatasan dengan waspada!',
         action: 'close',
       },
     ],
@@ -647,21 +698,21 @@ export const DIALOGUES: Record<string, DialogueNode> = {
   },
   frostsmith_goran: {
     id: 'frostsmith_goran',
-    speaker: 'Goran Pandai Besi',
-    speakerTitle: 'Master Tempa Dataran Tinggi Val-Kragor',
-    text: 'Clang! The mountain cold requires hard steel! I forge weapons cooled in glacier water. Need elite fortress broadswords, frost staves, or want to enhance your gear?',
-    textId: 'Dentang! Dinginnya gunung membutuhkan baja paling keras! Aku menempa senjata dengan pendinginan air es gletser. Butuh pedang tebas badai es, busur elang salju, atau ingin menempa senjatamu?',
+    speaker: 'Goran Pandai Besi Baja',
+    speakerTitle: 'Pandai Besi Baja Benteng Perbatasan Hutan Val-Kragor',
+    text: 'Clang! Guarding the frontier forest demands tempered steel! I forge heavy borderland broadswords, oak-handled spears, and reinforced steel armor. Want to buy or enhance your gear?',
+    textId: 'Dentang! Menjaga benteng perbatasan hutan membutuhkan baja tempa paling tangguh! Aku menempa pedang baja perbatasan, busur berburu rimba, dan zirah pelat besi di perapian arang kayu ek. Butuh senjata baru atau ingin menempa perlengkapanmu?',
     avatarIcon: '🔨',
     options: [
       {
-        label: 'Open Highland Armory & Forge',
-        labelId: '⚔️ Buka Bengkel Senjata & Zirah Benteng (Beli & Tempa)',
+        label: 'Open Frontier Steel Armory & Forge',
+        labelId: '⚔️ Buka Bengkel Baja Benteng Val-Kragor (Beli & Tempa)',
         action: 'openShop',
         shopType: 'blacksmith',
       },
       {
-        label: 'Your work is remarkable, Goran!',
-        labelId: 'Keahlian tempamu sangat hebat, Goran!',
+        label: 'Your steelwork is remarkable, Goran!',
+        labelId: 'Keahlian tempa bajamu sangat hebat, Goran!',
         action: 'close',
       },
     ],

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Item, PlayerStats } from '../types/game';
-import { X, Shield, Sword, Sparkles, Heart } from 'lucide-react';
+import { X, Shield, Sword, Sparkles, Heart, Coins } from 'lucide-react';
 import { soundManager } from '../game/audio';
 
 interface InventoryModalProps {
@@ -55,14 +55,20 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="flex items-center gap-1 px-2.5 py-1 sm:p-2 rounded-xl bg-stone-900 hover:bg-red-950/80 text-stone-300 hover:text-red-300 border border-stone-700 hover:border-red-500/50 text-xs font-bold transition cursor-pointer active:scale-95"
-            title="Tutup Tas (B / Esc)"
-          >
-            <X className="w-4 h-4 sm:w-5 sm:h-5" />
-            <span className="sm:hidden">Exit</span>
-          </button>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-amber-950/70 border border-amber-500/50 text-amber-300 font-bold text-xs sm:text-sm shadow">
+              <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
+              <span>{stats.gold.toLocaleString()} Gold</span>
+            </div>
+            <button
+              onClick={onClose}
+              className="flex items-center gap-1 px-2.5 py-1 sm:p-2 rounded-xl bg-stone-900 hover:bg-red-950/80 text-stone-300 hover:text-red-300 border border-stone-700 hover:border-red-500/50 text-xs font-bold transition cursor-pointer active:scale-95"
+              title="Tutup Tas (B / Esc)"
+            >
+              <X className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span className="sm:hidden">Exit</span>
+            </button>
+          </div>
         </div>
 
         {/* Scrollable Modal Content */}
