@@ -4474,7 +4474,64 @@ export async function buildWorldEnvironmentAsync(
   eastFlowerInst.instanceMatrix.needsUpdate = true;
   eastBerryInst.count = eastBerryCount;
   eastBerryInst.instanceMatrix.needsUpdate = true;
-  eastGrasslandsGroup.add(eastFlowerInst, eastBerryInst);
+
+  // Gugusan pohon bukit kecil tersebar alami di Padang Rumput Timur (InstancedMesh hemat draw call)
+  const EAST_GROVE_MAX = 72;
+  const eastGroveTrunkGeo = new THREE.CylinderGeometry(0.3, 0.5, 3.2, 6);
+  eastGroveTrunkGeo.translate(0, 1.6, 0);
+  const eastGroveCrownGeo = new THREE.DodecahedronGeometry(2.1, 0);
+  eastGroveCrownGeo.translate(0, 4.1, 0);
+  const matEastGroveBark = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92, flatShading: true });
+  const matEastGroveLeaf = new THREE.MeshStandardMaterial({ color: 0x2f6e3a, roughness: 0.85, flatShading: true });
+  const eastGroveTrunks = new THREE.InstancedMesh(eastGroveTrunkGeo, matEastGroveBark, EAST_GROVE_MAX);
+  const eastGroveCrowns = new THREE.InstancedMesh(eastGroveCrownGeo, matEastGroveLeaf, EAST_GROVE_MAX);
+  eastGroveTrunks.castShadow = false;
+  eastGroveCrowns.castShadow = false;
+  eastGroveTrunks.userData.noCastShadow = true;
+  eastGroveCrowns.userData.noCastShadow = true;
+  eastGroveTrunks.userData.isFarFoliage = true;
+  eastGroveCrowns.userData.isFarFoliage = true;
+
+  let eastGroveCount = 0;
+  const groveOffsets: [number, number][] = [
+    [0, 0],
+    [5.8, -3.4],
+    [-4.9, 4.6],
+    [3.2, 6.2],
+  ];
+  for (let cx = 365; cx <= 755 && eastGroveCount < EAST_GROVE_MAX; cx += 62) {
+    for (let cz = -550; cz <= 35 && eastGroveCount < EAST_GROVE_MAX; cz += 68) {
+      const hShiftX = (((cx * 11 + cz * 3) % 19) - 9);
+      const hShiftZ = (((cx * 7 + cz * 13) % 19) - 9);
+      const hx = cx + hShiftX;
+      const hz = cz + hShiftZ;
+      if (Math.hypot(hx - 668, hz + 265) < 96) continue;
+      if (Math.hypot(hx - 618, hz + 380) < 42 || Math.hypot(hx - 528, hz + 366) < 42) continue;
+      for (let t = 0; t < groveOffsets.length && eastGroveCount < EAST_GROVE_MAX; t++) {
+        const tx = hx + groveOffsets[t][0];
+        const tz = hz + groveOffsets[t][1];
+        if (getSnowWeight(tx, tz) > 0.2 || isInsideCastleOrFort(tx, tz) || isDesertBiome(tx, tz)) continue;
+        if (!isValidDryLand(tx, tz, 2.5) || getDistanceToNearestRoad(tx, tz) < 9.5 || isNearBridge(tx, tz)) continue;
+        const ty = getTerrainHeight(tx, tz);
+        if (ty < 1.2 || ty > 20.0) continue;
+        const ts = 0.85 + ((eastGroveCount % 5) * 0.12);
+        dummy.position.set(tx, ty - 0.15, tz);
+        dummy.rotation.set(0, (tx * 0.37 + tz * 0.21), 0);
+        dummy.scale.set(ts, ts * (0.95 + (t % 3) * 0.1), ts);
+        dummy.updateMatrix();
+        eastGroveTrunks.setMatrixAt(eastGroveCount, dummy.matrix);
+        eastGroveCrowns.setMatrixAt(eastGroveCount, dummy.matrix);
+        colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.72 * ts, label: 'Pohon Padang Timur' });
+        eastGroveCount++;
+      }
+    }
+  }
+  eastGroveTrunks.count = eastGroveCount;
+  eastGroveTrunks.instanceMatrix.needsUpdate = true;
+  eastGroveCrowns.count = eastGroveCount;
+  eastGroveCrowns.instanceMatrix.needsUpdate = true;
+
+  eastGrasslandsGroup.add(eastFlowerInst, eastBerryInst, eastGroveTrunks, eastGroveCrowns);
 
   // 3. Formasi Batu Bijih Mineral & Urat Kristal Puncak Bukit Timur (InstancedMesh)
   const EAST_ORE_MAX = 48;

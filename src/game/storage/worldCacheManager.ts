@@ -12,7 +12,7 @@ import {
 import { exportWorldMapRasterToBlob } from '../mapIllustratedRenderer';
 
 export const WORLD_CACHE_PREF_KEY = 'eldoria_local_world_cache_enabled';
-export const WORLD_CACHE_VERSION = 'eldoria-modular-v12';
+export const WORLD_CACHE_VERSION = 'eldoria-modular-v13';
 export const WORLD_CACHE_DB_NAME = 'EldoriaWorldCacheDB';
 export const WORLD_CACHE_STORE_NAME = 'worldModules';
 const WORLD_CACHE_DB_VERSION = 2;
