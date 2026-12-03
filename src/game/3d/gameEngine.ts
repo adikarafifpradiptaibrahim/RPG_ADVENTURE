@@ -4625,6 +4625,9 @@ export class GameEngine {
       if (this.triggerActiveInteriorPortal()) {
         return;
       }
+      if (this.world?.interiorManager?.toggleClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z)) {
+        return;
+      }
       // Slot 2 (E):
       // Mage: Arcane Blink [E] / Rogue: Bayangan Pengecoh [E] Dual Mode / Warrior: Shield Dash [E]
       if (this.charClass === 'mage') {
@@ -16150,7 +16153,7 @@ export class GameEngine {
       if (this.isSwimming) {
         const shoulderSubmerge = this.charClass === 'rogue' ? 1.38 : 1.64;
         const targetFloatY = isMoving
-          ? this.activeWaterSurfaceY - 0.54
+          ? this.activeWaterSurfaceY - (this.charClass === 'rogue' ? 0.55 : 0.62)
           : this.activeWaterSurfaceY - shoulderSubmerge;
         const hoppingOut = this.playerVel.y > 0.25 && this.playerPos.y > targetFloatY + 0.12;
         if (!hoppingOut) {
@@ -16839,8 +16842,8 @@ export class GameEngine {
     }
     } // end land vs swim pose branch
 
-    // Warrior Dynamic Charge Attack Stance & Resource Loop
-    if (this.charClass === 'warrior' && this.isChargingAttack) {
+    // Warrior Dynamic Charge Attack Stance & Resource Loop (disabled while swimming)
+    if (!this.isSwimming && this.charClass === 'warrior' && this.isChargingAttack) {
       this.chargeTimer += delta;
 
       if (this.chargeTimer < 1.0) {
@@ -16906,8 +16909,8 @@ export class GameEngine {
       }
     }
 
-    // Role-specific attack animation
-    if (this.isAttacking) {
+    // Role-specific attack animation (never override swimming limb pose)
+    if (!this.isSwimming && this.isAttacking) {
       this.attackTimer -= delta;
       const progress = Math.max(0, this.attackTimer / (this.attackDuration || 0.35));
 
@@ -17179,8 +17182,8 @@ export class GameEngine {
       }
     }
 
-    // Kunci mutlak sanitasi rotasi karakter Assassin & semua class di akhir updatePlayer
-    if (this.playerMesh) {
+    // Kunci mutlak sanitasi rotasi karakter Assassin & semua class di akhir updatePlayer (KECUALI saat berenang / salto)
+    if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
       this.playerMesh.group.rotation.x = 0;
       this.playerMesh.group.rotation.z = 0;
       if (this.playerMesh.rotation) {
@@ -17256,6 +17259,16 @@ export class GameEngine {
             return;
           }
         }
+      }
+      const nearDoor = interiorMgr?.findClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      if (nearDoor) {
+        this.setNearbyPrompt(
+          `Tekan [E] / [F]: ${nearDoor.door.isOpen ? 'Tutup' : 'Buka'} Pintu ${nearDoor.door.label}`,
+          () => {
+            interiorMgr?.toggleClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+          }
+        );
+        return;
       }
       this.setNearbyPrompt(null);
       return;
@@ -18486,8 +18499,8 @@ export class GameEngine {
     // Single Player Pause: Hentikan sementara loop animasi Three.js dan logika monster
     if (this.isPaused && !this.isMultiplayer) {
       // Render frame yang sedang diam tanpa kalkulasi fisika, monster AI, atau delta waktu
-      // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas
-      if (this.playerMesh) {
+      // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas (preserve swim & flip poses!)
+      if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
         this.playerMesh.group.rotation.x = 0;
         this.playerMesh.group.rotation.z = 0;
         if (this.playerMesh.rotation) {
@@ -19073,9 +19086,9 @@ export class GameEngine {
 
 
 
-    // Animate InteriorManager portals & interior fixtures
+    // Animate InteriorManager portals, hinged doors & interior fixtures
     if (this.world.interiorManager) {
-      this.world.interiorManager.updateAnimations(elapsed);
+      this.world.interiorManager.updateAnimations(elapsed, this.playerPos, delta);
     }
 
     // Animate monumental exterior rings, apex crystals, & arcane obelisks
@@ -19346,8 +19359,8 @@ export class GameEngine {
       });
     }
 
-    // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas
-    if (this.playerMesh) {
+    // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas (preserve swim & flip poses!)
+    if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
       this.playerMesh.group.rotation.x = 0;
       this.playerMesh.group.rotation.z = 0;
       if (this.playerMesh.rotation) {

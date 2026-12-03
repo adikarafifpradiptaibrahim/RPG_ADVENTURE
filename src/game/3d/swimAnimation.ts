@@ -86,13 +86,13 @@ export function applyUnifiedSwimPose(
   playerMesh.group.rotation.y = playerRotationY;
 
   if (isMoving) {
-    const freq = isSprintSwim ? 7.2 : 4.8;
+    const freq = isSprintSwim ? 7.4 : 5.0;
     const phase = swimTime * freq;
 
-    // 1. Horizontal freestyle swim pitch (~73 deg = 1.27 rad) + subtle shoulder roll
-    const targetPitchX = 1.27;
-    const targetRollZ = Math.sin(phase) * (isSprintSwim ? 0.14 : 0.09);
-    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetPitchX, 0.22);
+    // 1. Horizontal freestyle swim pitch (~70 deg = 1.22 rad) + subtle shoulder roll
+    const targetPitchX = 1.22;
+    const targetRollZ = Math.sin(phase) * (isSprintSwim ? 0.12 : 0.08);
+    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetPitchX, 0.24);
     playerMesh.group.rotation.z = THREE.MathUtils.lerp(playerMesh.group.rotation.z, targetRollZ, 0.18);
 
     // Keep chest centered over actual player (X, Z) so water ripples ring the swimmer cleanly
@@ -102,10 +102,10 @@ export function applyUnifiedSwimPose(
       playerMesh.group.position.z = playerPosZ - Math.cos(playerRotationY) * centerBackShift;
     }
 
-    // Align shoulder & chest precisely on water surface while keeping head above water
-    const strokeBob = Math.sin(phase * 2.0) * 0.04;
+    // Align back & shoulders slightly beneath water surface while keeping head above waterline
+    const strokeBob = Math.sin(phase * 2.0) * 0.035;
     if (waterSurfaceY !== undefined) {
-      const desiredY = waterSurfaceY - profile.shoulderY * Math.cos(Math.max(0.2, playerMesh.group.rotation.x)) - 0.02;
+      const desiredY = waterSurfaceY - profile.shoulderY * Math.cos(Math.max(0.25, playerMesh.group.rotation.x)) - 0.04;
       playerMesh.group.position.y = Math.max(playerPosY - 0.04, desiredY) + strokeBob;
     } else {
       const pitchBlend = THREE.MathUtils.clamp(playerMesh.group.rotation.x / targetPitchX, 0, 1);
@@ -119,12 +119,12 @@ export function applyUnifiedSwimPose(
         THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.2),
         THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.2)
       );
-      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.96, 0.22);
+      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.88, 0.24);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.2);
       playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.2);
     }
 
-    // 3. Alternating 360-deg Freestyle Front-Crawl Arm Strokes
+    // 3. Compact Alternating Freestyle Front-Crawl Arm Strokes (tight near torso, never T-pose)
     const leftTargetX = -phase;
     const rightTargetX = -(phase + Math.PI);
     const leftRecLift = Math.max(0, Math.sin(phase));
@@ -132,19 +132,19 @@ export function applyUnifiedSwimPose(
 
     if (playerMesh.leftArm) {
       playerMesh.leftArm.rotation.x = lerpAngleRad(playerMesh.leftArm.rotation.x, leftTargetX, 0.34);
-      playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0.12 * zSign, 0.2);
+      playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0.08 * zSign, 0.22);
       playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(
         playerMesh.leftArm.rotation.z,
-        (0.24 + leftRecLift * 0.32) * zSign,
+        (0.10 + leftRecLift * 0.14) * zSign,
         0.24
       );
     }
     if (playerMesh.rightArm) {
       playerMesh.rightArm.rotation.x = lerpAngleRad(playerMesh.rightArm.rotation.x, rightTargetX, 0.34);
-      playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, -0.12 * zSign, 0.2);
+      playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, -0.08 * zSign, 0.22);
       playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(
         playerMesh.rightArm.rotation.z,
-        -(0.24 + rightRecLift * 0.32) * zSign,
+        -(0.10 + rightRecLift * 0.14) * zSign,
         0.24
       );
     }

@@ -2485,6 +2485,25 @@ export class SoundManager {
     });
   }
 
+  public playDoorToggle(opening = true) {
+    if (this.isMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(opening ? 135 : 185, now);
+    osc.frequency.exponentialRampToValueAtTime(opening ? 210 : 95, now + 0.16);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
   public playPotion() {
     if (this.isMuted) return;
     this.initContext();
