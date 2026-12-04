@@ -1,5 +1,439 @@
 import * as THREE from 'three';
-import { CharacterClass } from '../types/game';
+import { CharacterClass, Item, PlayerStats, SkillLevels, SkillSlotKey } from '../types/game';
+
+export const MAX_LEVEL = 100;
+export const MAX_SKILL_LEVEL = 10;
+
+export const DEFAULT_SKILL_LEVELS: SkillLevels = {
+  basic: 1,
+  q: 1,
+  e: 1,
+  r: 1,
+  f: 1,
+};
+
+export interface RoleProgressionProfile {
+  baseHp: number;
+  baseMp: number;
+  baseStr: number;
+  baseAgi: number;
+  baseInt: number;
+  baseAtk: number;
+  baseDef: number;
+  hpPerLevel: number;
+  mpPerLevel: number;
+  atkPerLevel: number;
+  defPerLevel: number;
+  focusAttr: 'strength' | 'intelligence' | 'agility';
+}
+
+export const ROLE_PROGRESSION_PROFILES: Record<CharacterClass, RoleProgressionProfile> = {
+  warrior: {
+    baseHp: 130,
+    baseMp: 50,
+    baseStr: 7,
+    baseAgi: 4,
+    baseInt: 3,
+    baseAtk: 14,
+    baseDef: 10,
+    hpPerLevel: 28,
+    mpPerLevel: 6,
+    atkPerLevel: 2.2,
+    defPerLevel: 1.8,
+    focusAttr: 'strength',
+  },
+  mage: {
+    baseHp: 100,
+    baseMp: 110,
+    baseStr: 3,
+    baseAgi: 4,
+    baseInt: 9,
+    baseAtk: 16,
+    baseDef: 6,
+    hpPerLevel: 14,
+    mpPerLevel: 18,
+    atkPerLevel: 2.4,
+    defPerLevel: 0.9,
+    focusAttr: 'intelligence',
+  },
+  rogue: {
+    baseHp: 110,
+    baseMp: 60,
+    baseStr: 5,
+    baseAgi: 9,
+    baseInt: 3,
+    baseAtk: 13,
+    baseDef: 7,
+    hpPerLevel: 18,
+    mpPerLevel: 10,
+    atkPerLevel: 2.5,
+    defPerLevel: 1.2,
+    focusAttr: 'agility',
+  },
+};
+
+/**
+ * Rumus EXP progresif bertahap Lv. 1 - 100:
+ * - Lv. 1–15: cepat & responsif
+ * - Lv. 16–50: menuntut penyelesaian misi & mini-boss
+ * - Lv. 51–100: ekspedisi Benua 2, Dungeon, & World Boss
+ */
+export function getExpRequiredForLevel(level: number): number {
+  const clamped = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level || 1)));
+  return Math.floor(100 * Math.pow(clamped, 1.65));
+}
+
+export function getRoleBaseStatsAtLevel(cls: CharacterClass, levelRaw: number) {
+  const profile = ROLE_PROGRESSION_PROFILES[cls] || ROLE_PROGRESSION_PROFILES.warrior;
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(levelRaw || 1)));
+  const lvOffset = level - 1;
+  const evenBonus = Math.floor(lvOffset / 2);
+
+  return {
+    maxHp: Math.round(profile.baseHp + lvOffset * profile.hpPerLevel),
+    maxMp: Math.round(profile.baseMp + lvOffset * profile.mpPerLevel),
+    baseAttack: Math.round((profile.baseAtk + lvOffset * profile.atkPerLevel) * 10) / 10,
+    baseDefense: Math.round((profile.baseDef + lvOffset * profile.defPerLevel) * 10) / 10,
+    strength: profile.baseStr + (profile.focusAttr === 'strength' ? evenBonus : 0),
+    agility: profile.baseAgi + (profile.focusAttr === 'agility' ? evenBonus : 0),
+    intelligence: profile.baseInt + (profile.focusAttr === 'intelligence' ? evenBonus : 0),
+  };
+}
+
+export function createInitialPlayerStats(cls: CharacterClass = 'warrior'): PlayerStats {
+  const base = getRoleBaseStatsAtLevel(cls, 1);
+  return {
+    level: 1,
+    exp: 0,
+    maxExp: getExpRequiredForLevel(1),
+    hp: base.maxHp,
+    maxHp: base.maxHp,
+    mp: base.maxMp,
+    maxMp: base.maxMp,
+    stamina: 100,
+    maxStamina: 100,
+    gold: 50,
+    statPoints: 3,
+    skillPoints: 1,
+    skillLevels: { ...DEFAULT_SKILL_LEVELS },
+    strength: base.strength,
+    agility: base.agility,
+    intelligence: base.intelligence,
+    baseAttack: base.baseAttack,
+    baseDefense: base.baseDefense,
+    characterClass: cls,
+  };
+}
+
+export function sanitizeSkillLevels(raw?: Partial<SkillLevels> | null): SkillLevels {
+  const clampSkill = (val: unknown) => {
+    const n = typeof val === 'number' && Number.isFinite(val) ? Math.floor(val) : 1;
+    return Math.max(1, Math.min(MAX_SKILL_LEVEL, n));
+  };
+  return {
+    basic: clampSkill(raw?.basic),
+    q: clampSkill(raw?.q),
+    e: clampSkill(raw?.e),
+    r: clampSkill(raw?.r),
+    f: clampSkill(raw?.f),
+  };
+}
+
+export function getSpentSkillPoints(skillLevels?: Partial<SkillLevels> | null): number {
+  const clean = sanitizeSkillLevels(skillLevels);
+  return (clean.basic - 1) + (clean.q - 1) + (clean.e - 1) + (clean.r - 1) + (clean.f - 1);
+}
+
+/**
+ * Backward-compatible sanitizer for localStorage & Supabase cloud saves.
+ */
+export function sanitizePlayerStats(
+  raw: Partial<PlayerStats> | undefined | null,
+  fallbackClass: CharacterClass = 'warrior'
+): PlayerStats {
+  const cls: CharacterClass =
+    raw?.characterClass === 'warrior' || raw?.characterClass === 'mage' || raw?.characterClass === 'rogue'
+      ? raw.characterClass
+      : fallbackClass;
+  const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(raw?.level || 1)));
+  const roleBase = getRoleBaseStatsAtLevel(cls, level);
+  const skillLevels = sanitizeSkillLevels(raw?.skillLevels);
+  const spentSkillPoints = getSpentSkillPoints(skillLevels);
+
+  const strength = typeof raw?.strength === 'number' && Number.isFinite(raw.strength) ? raw.strength : roleBase.strength;
+  const agility = typeof raw?.agility === 'number' && Number.isFinite(raw.agility) ? raw.agility : roleBase.agility;
+  const intelligence = typeof raw?.intelligence === 'number' && Number.isFinite(raw.intelligence) ? raw.intelligence : roleBase.intelligence;
+
+  const maxHp = typeof raw?.maxHp === 'number' && raw.maxHp > 0 ? Math.max(roleBase.maxHp, raw.maxHp) : roleBase.maxHp;
+  const maxMp = typeof raw?.maxMp === 'number' && raw.maxMp > 0 ? Math.max(roleBase.maxMp, raw.maxMp) : roleBase.maxMp;
+  const maxStamina = typeof raw?.maxStamina === 'number' && raw.maxStamina > 0 ? raw.maxStamina : 100;
+  const maxExp = getExpRequiredForLevel(level);
+  const exp = typeof raw?.exp === 'number' && Number.isFinite(raw.exp) ? Math.max(0, raw.exp) : 0;
+
+  const skillPoints =
+    typeof raw?.skillPoints === 'number' && Number.isFinite(raw.skillPoints)
+      ? Math.max(0, Math.floor(raw.skillPoints))
+      : Math.max(0, level - spentSkillPoints);
+
+  const statPoints =
+    typeof raw?.statPoints === 'number' && Number.isFinite(raw.statPoints)
+      ? Math.max(0, Math.floor(raw.statPoints))
+      : Math.max(0, level * 3);
+
+  return {
+    level,
+    exp: level >= MAX_LEVEL ? Math.min(exp, maxExp) : exp,
+    maxExp,
+    hp: typeof raw?.hp === 'number' ? Math.max(0, Math.min(maxHp, raw.hp)) : maxHp,
+    maxHp,
+    mp: typeof raw?.mp === 'number' ? Math.max(0, Math.min(maxMp, raw.mp)) : maxMp,
+    maxMp,
+    stamina: typeof raw?.stamina === 'number' ? Math.max(0, Math.min(maxStamina, raw.stamina)) : maxStamina,
+    maxStamina,
+    shield: raw?.shield,
+    maxShield: raw?.maxShield,
+    shieldDuration: raw?.shieldDuration,
+    gold: typeof raw?.gold === 'number' && Number.isFinite(raw.gold) ? Math.max(0, raw.gold) : 50,
+    statPoints,
+    skillPoints,
+    skillLevels,
+    strength,
+    agility,
+    intelligence,
+    baseAttack:
+      typeof raw?.baseAttack === 'number' && Number.isFinite(raw.baseAttack)
+        ? Math.max(roleBase.baseAttack, raw.baseAttack)
+        : roleBase.baseAttack,
+    baseDefense:
+      typeof raw?.baseDefense === 'number' && Number.isFinite(raw.baseDefense)
+        ? Math.max(roleBase.baseDefense, raw.baseDefense)
+        : roleBase.baseDefense,
+    characterClass: cls,
+  };
+}
+
+/**
+ * Grants EXP (and optional Gold) with multi-level-up support up to MAX_LEVEL (100).
+ */
+export function grantPlayerExp(
+  prev: PlayerStats,
+  expGain: number,
+  goldGain = 0
+): { nextStats: PlayerStats; levelsGained: number; newLevel: number } {
+  const cls = prev.characterClass || 'warrior';
+  let level = Math.max(1, Math.min(MAX_LEVEL, prev.level || 1));
+  let exp = Math.max(0, prev.exp + Math.max(0, Math.round(expGain)));
+  let maxExp = getExpRequiredForLevel(level);
+  let statPoints = prev.statPoints ?? 3;
+  let skillPoints = prev.skillPoints ?? Math.max(0, level - getSpentSkillPoints(prev.skillLevels));
+  let maxHp = prev.maxHp;
+  let maxMp = prev.maxMp;
+  let hp = prev.hp;
+  let mp = prev.mp;
+  let baseAttack = prev.baseAttack;
+  let baseDefense = prev.baseDefense;
+  let strength = prev.strength;
+  let agility = prev.agility;
+  let intelligence = prev.intelligence;
+  let levelsGained = 0;
+
+  while (level < MAX_LEVEL && exp >= maxExp) {
+    const prevBase = getRoleBaseStatsAtLevel(cls, level);
+    exp -= maxExp;
+    level += 1;
+    levelsGained += 1;
+    maxExp = getExpRequiredForLevel(level);
+    const nextBase = getRoleBaseStatsAtLevel(cls, level);
+
+    statPoints += 3;
+    skillPoints += 1;
+    maxHp += nextBase.maxHp - prevBase.maxHp;
+    maxMp += nextBase.maxMp - prevBase.maxMp;
+    baseAttack = Math.round((baseAttack + (nextBase.baseAttack - prevBase.baseAttack)) * 10) / 10;
+    baseDefense = Math.round((baseDefense + (nextBase.baseDefense - prevBase.baseDefense)) * 10) / 10;
+    strength += nextBase.strength - prevBase.strength;
+    agility += nextBase.agility - prevBase.agility;
+    intelligence += nextBase.intelligence - prevBase.intelligence;
+  }
+
+  if (level >= MAX_LEVEL) {
+    level = MAX_LEVEL;
+    maxExp = getExpRequiredForLevel(MAX_LEVEL);
+    exp = Math.min(exp, maxExp);
+  }
+
+  if (levelsGained > 0) {
+    hp = maxHp;
+    mp = maxMp;
+  }
+
+  return {
+    nextStats: {
+      ...prev,
+      level,
+      exp,
+      maxExp,
+      statPoints,
+      skillPoints,
+      skillLevels: sanitizeSkillLevels(prev.skillLevels),
+      maxHp,
+      hp,
+      maxMp,
+      mp,
+      baseAttack,
+      baseDefense,
+      strength,
+      agility,
+      intelligence,
+      gold: Math.max(0, (prev.gold || 0) + goldGain),
+    },
+    levelsGained,
+    newLevel: level,
+  };
+}
+
+/**
+ * Recomputes role stats, EXP threshold, Attribute Points, and Skill Points for Dev Tools Set Level (1-100).
+ */
+export function recalculateStatsForLevel(
+  prev: PlayerStats,
+  targetLevelRaw: number,
+  equippedItems: Item[] = []
+): PlayerStats {
+  const cls = prev.characterClass || 'warrior';
+  const targetLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(targetLevelRaw)));
+  const prevBase = getRoleBaseStatsAtLevel(cls, prev.level || 1);
+  const nextBase = getRoleBaseStatsAtLevel(cls, targetLevel);
+
+  const spentStr = Math.max(0, prev.strength - prevBase.strength);
+  const spentAgi = Math.max(0, prev.agility - prevBase.agility);
+  const spentInt = Math.max(0, prev.intelligence - prevBase.intelligence);
+  const totalSpentAttr = spentStr + spentAgi + spentInt;
+
+  const skillLevels = sanitizeSkillLevels(prev.skillLevels);
+  const spentSkills = getSpentSkillPoints(skillLevels);
+
+  let gearAtk = 0;
+  let gearDef = 0;
+  let gearHp = 0;
+  let gearMp = 0;
+  for (const it of equippedItems) {
+    if (it.equipped && it.stats) {
+      if (it.stats.attack) gearAtk += it.stats.attack;
+      if (it.stats.defense) gearDef += it.stats.defense;
+      if (it.stats.hp) gearHp += it.stats.hp;
+      if (it.stats.mp) gearMp += it.stats.mp;
+    }
+  }
+
+  const nextMaxHp = Math.max(80, nextBase.maxHp + spentStr * 5 + gearHp);
+  const nextMaxMp = Math.max(40, nextBase.maxMp + spentInt * 8 + gearMp);
+
+  return {
+    ...prev,
+    level: targetLevel,
+    exp: 0,
+    maxExp: getExpRequiredForLevel(targetLevel),
+    statPoints: Math.max(0, targetLevel * 3 - totalSpentAttr),
+    skillPoints: Math.max(0, targetLevel - spentSkills),
+    skillLevels,
+    strength: nextBase.strength + spentStr,
+    agility: nextBase.agility + spentAgi,
+    intelligence: nextBase.intelligence + spentInt,
+    baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gearAtk) * 10) / 10,
+    baseDefense: Math.round((nextBase.baseDefense + gearDef) * 10) / 10,
+    maxHp: nextMaxHp,
+    hp: nextMaxHp,
+    maxMp: nextMaxMp,
+    mp: nextMaxMp,
+  };
+}
+
+/**
+ * Recomputes stats when equipping/unequipping/enhancing gear without losing level growth or allocated points.
+ */
+export function computeGearRecalculatedStats(prev: PlayerStats, items: Item[]): PlayerStats {
+  const cls = prev.characterClass || 'warrior';
+  const roleBase = getRoleBaseStatsAtLevel(cls, prev.level || 1);
+  const spentStr = Math.max(0, prev.strength - roleBase.strength);
+  const spentInt = Math.max(0, prev.intelligence - roleBase.intelligence);
+
+  let bonusAtk = 0;
+  let bonusDef = 0;
+  let bonusHp = 0;
+  let bonusMp = 0;
+
+  for (const it of items) {
+    if (it.equipped && it.stats) {
+      if (it.stats.attack) bonusAtk += it.stats.attack;
+      if (it.stats.defense) bonusDef += it.stats.defense;
+      if (it.stats.hp) bonusHp += it.stats.hp;
+      if (it.stats.mp) bonusMp += it.stats.mp;
+    }
+  }
+
+  const nextMaxHp = Math.max(80, roleBase.maxHp + spentStr * 5 + bonusHp);
+  const nextMaxMp = Math.max(40, roleBase.maxMp + spentInt * 8 + bonusMp);
+
+  return {
+    ...prev,
+    baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + bonusAtk) * 10) / 10,
+    baseDefense: Math.round((roleBase.baseDefense + bonusDef) * 10) / 10,
+    maxHp: nextMaxHp,
+    hp: Math.min(prev.hp, nextMaxHp),
+    maxMp: nextMaxMp,
+    mp: Math.min(prev.mp, nextMaxMp),
+  };
+}
+
+export interface LevelGapCombatModifiers {
+  levelDiff: number;
+  tier: 'normal' | 'warning' | 'danger';
+  playerDamageMult: number;
+  enemyDamageMult: number;
+  aggroRangeBonus: number;
+  isRedSkull: boolean;
+}
+
+/**
+ * Anti Early-Kill Level-Gap Penalty:
+ * - levelDiff <= 3: 100% normal damage
+ * - 4 <= levelDiff <= 7: player dmg -25%..-55%, enemy dmg +25%
+ * - levelDiff >= 8 (Red Skull): player dmg 12%-15%, enemy dmg 2.0x, alert aggro
+ */
+export function computeLevelGapModifiers(playerLevel: number, enemyLevel: number): LevelGapCombatModifiers {
+  const levelDiff = (enemyLevel || 1) - (playerLevel || 1);
+  if (levelDiff <= 3) {
+    return {
+      levelDiff,
+      tier: 'normal',
+      playerDamageMult: 1.0,
+      enemyDamageMult: 1.0,
+      aggroRangeBonus: 0,
+      isRedSkull: false,
+    };
+  }
+  if (levelDiff <= 7) {
+    const playerDamageMult = Math.max(0.45, Math.round((1.0 - (0.25 + (levelDiff - 4) * 0.10)) * 100) / 100);
+    return {
+      levelDiff,
+      tier: 'warning',
+      playerDamageMult,
+      enemyDamageMult: 1.25,
+      aggroRangeBonus: 2,
+      isRedSkull: false,
+    };
+  }
+  const playerDamageMult = Math.max(0.12, Math.round((0.15 - (levelDiff - 8) * 0.0075) * 1000) / 1000);
+  return {
+    levelDiff,
+    tier: 'danger',
+    playerDamageMult,
+    enemyDamageMult: 2.0,
+    aggroRangeBonus: 4,
+    isRedSkull: true,
+  };
+}
 
 export interface PlayerMovementInput {
   forward: number; // +1 = W / Up, -1 = S / Down

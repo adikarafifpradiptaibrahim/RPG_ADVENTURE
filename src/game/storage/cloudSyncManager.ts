@@ -8,6 +8,7 @@ import {
   RoleSaveData,
 } from './guestSaveManager';
 import { CharacterClass } from '../../types/game';
+import { sanitizePlayerStats } from '../player';
 
 export type CloudSyncStatus = 'guest' | 'synced' | 'syncing' | 'offline' | 'error';
 
@@ -367,6 +368,14 @@ class CloudSyncManager {
       const cloudSaveData = cloudRecord.save_data;
       if (cloudSaveData && typeof cloudSaveData === 'object') {
         const sanitized = this.cloneWithoutLocalOnlyFlags(cloudSaveData);
+        if (sanitized.roleSaves && typeof sanitized.roleSaves === 'object') {
+          for (const key of ['warrior', 'mage', 'rogue'] as CharacterClass[]) {
+            const roleData = sanitized.roleSaves[key];
+            if (roleData && roleData.stats) {
+              roleData.stats = sanitizePlayerStats(roleData.stats, key);
+            }
+          }
+        }
         saveGuestSaveData(sanitized);
         this.lastSyncedAt = new Date(cloudRecord.updated_at).getTime() || Date.now();
         this.isDirty = false;

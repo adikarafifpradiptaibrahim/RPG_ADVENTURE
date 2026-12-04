@@ -87,6 +87,7 @@ interface HUDProps {
     hp?: number;
     maxHp?: number;
     combatActive?: boolean;
+    level?: number;
   };
   bossVictoryName?: string | null;
   isMuted: boolean;
@@ -319,7 +320,7 @@ export const HUD: React.FC<HUDProps> = ({
                 top: `${ft.y}%`,
                 color: ft.color,
                 textShadow: '0 2px 6px rgba(0,0,0,0.9), 0 0 10px rgba(0,0,0,0.6)',
-                fontSize: ft.type === 'crit' ? '22px' : '16px',
+                fontSize: ft.type === 'crit' ? '22px' : ft.color === '#9ca3af' ? '12px' : '16px',
               }}
             >
               {ft.text}
@@ -505,9 +506,9 @@ export const HUD: React.FC<HUDProps> = ({
                 title="Status"
               >
                 <User className="w-3.5 h-3.5 text-blue-400" />
-                {stats.statPoints > 0 && (
+                {(stats.statPoints + (stats.skillPoints || 0)) > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 font-black text-[9px] flex items-center justify-center border border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.9)] animate-pulse leading-none">
-                    {stats.statPoints}
+                    {stats.statPoints + (stats.skillPoints || 0)}
                   </span>
                 )}
               </button>
@@ -856,48 +857,80 @@ export const HUD: React.FC<HUDProps> = ({
       )}
 
       {/* Center Top: Boss Health Bar */}
-      {!isSpectatorMode && bossState.active && (
-        <div
-          style={
-            isMobileUi
-              ? { top: 'calc(40px + env(safe-area-inset-top, 0px))' }
-              : undefined
-          }
-          className={`fixed left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 z-25 pointer-events-none ${
-            isMobileUi ? 'w-[min(235px,calc(100vw-296px))] min-w-[168px]' : 'top-5 w-80 md:w-[26rem] gap-1 z-20'
-          }`}
-        >
-          <div className={`font-black tracking-wider text-red-400 uppercase drop-shadow flex items-center gap-1 truncate max-w-full ${
-            isMobileUi ? 'text-[10.5px]' : 'text-sm tracking-widest gap-1.5'
-          }`}>
-            💀 {bossState.name || 'SANG TITAN KUNO OBSIDIAN'}
-          </div>
-          {!isMobileUi && bossState.title && (
-            <div className="text-[11px] font-semibold tracking-wider text-amber-300/90 uppercase drop-shadow -mt-0.5">
-              {bossState.title}
-            </div>
-          )}
+      {!isSpectatorMode && bossState.active && (() => {
+        const bossLevel = bossState.level;
+        const isDangerBoss = bossLevel !== undefined && (bossLevel - stats.level) >= 8;
+        const isWarningBoss = bossLevel !== undefined && (bossLevel - stats.level) >= 4 && !isDangerBoss;
+        return (
           <div
-            className={`w-full bg-stone-950/90 rounded-full border-2 p-0.5 shadow-2xl overflow-hidden transition-colors ${
-              isMobileUi ? 'h-3' : 'h-5'
-            } ${bossState.combatActive ? 'border-red-500 shadow-red-900/50' : 'border-amber-500/70'}`}
+            style={
+              isMobileUi
+                ? { top: 'calc(40px + env(safe-area-inset-top, 0px))' }
+                : undefined
+            }
+            className={`fixed left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 z-25 pointer-events-none ${
+              isMobileUi ? 'w-[min(235px,calc(100vw-296px))] min-w-[168px]' : 'top-5 w-80 md:w-[26rem] gap-1 z-20'
+            }`}
           >
+            <div className={`font-black tracking-wider uppercase drop-shadow flex items-center gap-1.5 truncate max-w-full ${
+              isDangerBoss ? 'text-red-500' : 'text-red-400'
+            } ${isMobileUi ? 'text-[10.5px]' : 'text-sm tracking-widest gap-1.5'}`}>
+              <span>💀</span>
+              <span className="truncate">{bossState.name || 'SANG TITAN KUNO OBSIDIAN'}</span>
+              {bossLevel !== undefined && (
+                <span
+                  className={`shrink-0 px-1.5 py-0.5 rounded font-mono font-black border leading-none ${
+                    isMobileUi ? 'text-[9px]' : 'text-[11px]'
+                  } ${
+                    isDangerBoss
+                      ? 'bg-red-950/90 text-red-400 border-red-500 shadow-[0_0_10px_rgba(239,68,68,0.65)]'
+                      : isWarningBoss
+                      ? 'bg-amber-950/90 text-amber-300 border-amber-500/70'
+                      : 'bg-stone-900/90 text-stone-200 border-stone-600'
+                  }`}
+                >
+                  {isDangerBoss ? `💀 Lv.${bossLevel}` : `Lv.${bossLevel}`}
+                </span>
+              )}
+            </div>
+            {!isMobileUi && bossState.title && (
+              <div className="text-[11px] font-semibold tracking-wider text-amber-300/90 uppercase drop-shadow -mt-0.5 flex items-center gap-2">
+                <span>{bossState.title}</span>
+                {isDangerBoss && (
+                  <span className="text-[10px] font-black text-red-400 bg-red-950/80 border border-red-500/60 px-1.5 py-0.5 rounded">
+                    ⚠️ TERLALU KUAT
+                  </span>
+                )}
+              </div>
+            )}
             <div
-              className={`h-full rounded-full transition-all duration-200 ${
-                bossState.combatActive
-                  ? 'bg-gradient-to-r from-red-600 via-orange-500 to-amber-400'
-                  : 'bg-gradient-to-r from-amber-700 via-amber-500 to-yellow-400'
+              className={`w-full bg-stone-950/90 rounded-full border-2 p-0.5 shadow-2xl overflow-hidden transition-colors ${
+                isMobileUi ? 'h-3' : 'h-5'
+              } ${
+                isDangerBoss
+                  ? 'border-red-600 shadow-red-900/70'
+                  : bossState.combatActive
+                  ? 'border-red-500 shadow-red-900/50'
+                  : 'border-amber-500/70'
               }`}
-              style={{
-                width: `${bossState.hp !== undefined && bossState.maxHp ? Math.max(0, Math.min(100, (bossState.hp / bossState.maxHp) * 100)) : 100}%`,
-              }}
-            />
+            >
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${
+                  bossState.combatActive
+                    ? 'bg-gradient-to-r from-red-600 via-orange-500 to-amber-400'
+                    : 'bg-gradient-to-r from-amber-700 via-amber-500 to-yellow-400'
+                }`}
+                style={{
+                  width: `${bossState.hp !== undefined && bossState.maxHp ? Math.max(0, Math.min(100, (bossState.hp / bossState.maxHp) * 100)) : 100}%`,
+                }}
+              />
+            </div>
+            <span className={`${isMobileUi ? 'text-[8.5px]' : 'text-[10px]'} text-stone-200 font-mono`}>
+              {Math.ceil(bossState.hp ?? 0)} / {bossState.maxHp} HP
+            </span>
           </div>
-          <span className={`${isMobileUi ? 'text-[8.5px]' : 'text-[10px]'} text-stone-200 font-mono`}>
-            {Math.ceil(bossState.hp ?? 0)} / {bossState.maxHp} HP
-          </span>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Center Interactive Prompt (NPC / Chest) */}
       {!isSpectatorMode && nearbyPrompt && (
@@ -1227,9 +1260,9 @@ export const HUD: React.FC<HUDProps> = ({
           >
             <User className="w-5 h-5 text-blue-400" />
             <span className="text-[8px] font-bold text-stone-400 mt-0.5">Status</span>
-            {stats.statPoints > 0 && (
+            {(stats.statPoints + (stats.skillPoints || 0)) > 0 && (
               <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-stone-950 font-black text-[10px] flex items-center justify-center border border-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.9)] animate-pulse leading-none">
-                {stats.statPoints}
+                {stats.statPoints + (stats.skillPoints || 0)}
               </span>
             )}
           </button>

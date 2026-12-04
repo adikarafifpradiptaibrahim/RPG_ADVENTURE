@@ -1,4 +1,5 @@
 import { CharacterClass, Item, PlayerStats, Quest } from '../../types/game';
+import { sanitizePlayerStats } from '../player';
 import {
   GraphicsSettings,
   PC_GRAPHICS_PRESETS,
@@ -205,7 +206,7 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
         const rData = parsed.roleSaves[key];
         if (rData && rData.stats) {
           roleSaves[key] = {
-            stats: rData.stats,
+            stats: sanitizePlayerStats(rData.stats, key),
             inventory: Array.isArray(rData.inventory) ? rData.inventory : [],
             quests: Array.isArray(rData.quests) ? rData.quests : [],
             lastPosition: rData.lastPosition || { x: 20, y: 0, z: -48 },

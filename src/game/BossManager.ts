@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EnemyData, PlayerStats } from '../types/game';
 import { soundManager } from './audio';
+import { computeLevelGapModifiers } from './player';
 import {
   BOSS_ARENA_ZONES,
   MonsterCombatAI,
@@ -126,6 +127,7 @@ export class BossManager {
     maxRadius: number;
     speed: number;
     damage: number;
+    bossLevel?: number;
   }> = [];
   private stateTimers: Map<string, number> = new Map();
   private activeTelegraphMap: Map<string, ActiveTelegraph> = new Map();
@@ -181,6 +183,7 @@ export class BossManager {
     maxRadius: number;
     speed: number;
     damage: number;
+    bossLevel: number;
     innerSafeRadius: number;
     hasHitPlayer: boolean;
   }> = [];
@@ -461,7 +464,7 @@ export class BossManager {
       const ps = this.pendingShockwaves[i];
       ps.delay -= delta;
       if (ps.delay <= 0) {
-        this.spawnSeismicShockwave(ps.center, ps.startRadius, ps.maxRadius, ps.speed, ps.damage);
+        this.spawnSeismicShockwave(ps.center, ps.startRadius, ps.maxRadius, ps.speed, ps.damage, ps.bossLevel ?? ANCIENT_TITAN_BOSS_CONFIG.level);
         this.pendingShockwaves.splice(i, 1);
       }
     }
@@ -610,10 +613,17 @@ export class BossManager {
         maxRadius: 16.0,
         speed: 10.0,
         damage: 35,
+        bossLevel: ANCIENT_TITAN_BOSS_CONFIG.level,
         innerSafeRadius: 6.5,
         hasHitPlayer: false,
       });
     }
+  }
+
+  private getBossLevelById(bossId: string): number {
+    if (bossId === 'boss_dragonfang') return IGNIS_DRAGON_BOSS_CONFIG.level;
+    if (bossId === 'boss_jarrus') return JARRUS_WORM_BOSS_CONFIG.level;
+    return ANCIENT_TITAN_BOSS_CONFIG.level;
   }
 
   public setDevFlags(godMode: boolean, ccImmune: boolean) {
@@ -1605,12 +1615,13 @@ export class BossManager {
         this.callbacks.onDecoyHit?.();
       }
 
-      // Direct Impact Damage (radius 10u -> 75 dmg + Knockup)
+      // Direct Impact Damage (radius 10u -> Titan Lv.20 Leap Slam + Knockup)
       const distPlayer = Math.hypot(playerPos.x - ePos.x, playerPos.z - ePos.z);
       if (distPlayer <= 10.0 && !this.lastIsPlayerDashing) {
         if (!this.devGodMode) {
           this.callbacks.onUpdateStats((stats) => {
-            let finalDmg = Math.max(8, 75 - Math.round(stats.baseDefense * 0.45));
+            const gapMod = computeLevelGapModifiers(stats.level, ANCIENT_TITAN_BOSS_CONFIG.level);
+            let finalDmg = Math.max(8, Math.round(155 * gapMod.enemyDamageMult) - Math.round(stats.baseDefense * 0.45));
             if (this.callbacks.onDamageAbsorb) finalDmg = this.callbacks.onDamageAbsorb(finalDmg);
             const nextHp = Math.max(0, stats.hp - finalDmg);
             if (finalDmg > 0) {
@@ -1628,8 +1639,8 @@ export class BossManager {
         }
       }
 
-      // Expanding Ground Shockwave Ring (r: 5 -> 26 @ 13 u/s, 38 dmg - jumpable with Spasi!)
-      this.spawnSeismicShockwave(impactPos, 5.0, 26.0, 13.0, 38);
+      // Expanding Ground Shockwave Ring (r: 5 -> 26 @ 13 u/s, 75 dmg - jumpable with Spasi!)
+      this.spawnSeismicShockwave(impactPos, 5.0, 26.0, 13.0, 75, ANCIENT_TITAN_BOSS_CONFIG.level);
       if (this.titanPhase === 2) {
         this.pendingShockwaves.push({
           delay: 0.65,
@@ -1637,7 +1648,8 @@ export class BossManager {
           startRadius: 4.5,
           maxRadius: 26.0,
           speed: 13.5,
-          damage: 38,
+          damage: 75,
+          bossLevel: ANCIENT_TITAN_BOSS_CONFIG.level,
         });
       }
     }
@@ -1767,7 +1779,9 @@ export class BossManager {
       // Serangan benturan landing slam jika pemain berada di area benturan (hormati God Mode):
       if (distToPlayer <= 5.5 && !this.devGodMode) {
         this.callbacks.onUpdateStats((stats) => {
-          const absorbed = this.callbacks.onDamageAbsorb ? this.callbacks.onDamageAbsorb(45) : 45;
+          const gapMod = computeLevelGapModifiers(stats.level, IGNIS_DRAGON_BOSS_CONFIG.level);
+          const rawSlam = Math.round(165 * gapMod.enemyDamageMult);
+          const absorbed = this.callbacks.onDamageAbsorb ? this.callbacks.onDamageAbsorb(rawSlam) : rawSlam;
           const actualDmg = absorbed <= 0 ? 0 : Math.max(5, absorbed - Math.round(stats.baseDefense * 0.4));
           const nextHp = Math.max(0, stats.hp - actualDmg);
           if (actualDmg > 0) {
@@ -2198,7 +2212,8 @@ export class BossManager {
     if (distToImpact <= 6.5) {
       if (!this.devGodMode) {
         this.callbacks.onUpdateStats((stats) => {
-          const rawDmg = 85;
+          const gapMod = computeLevelGapModifiers(stats.level, IGNIS_DRAGON_BOSS_CONFIG.level);
+          const rawDmg = Math.round(280 * gapMod.enemyDamageMult);
           const absorbed = this.callbacks.onDamageAbsorb ? this.callbacks.onDamageAbsorb(rawDmg) : rawDmg;
           const actualDmg = absorbed <= 0 ? 0 : Math.max(12, absorbed - Math.round(stats.baseDefense * 0.4));
           const nextHp = Math.max(0, stats.hp - actualDmg);
@@ -2215,8 +2230,8 @@ export class BossManager {
       this.applyKnockup(impactPos, playerPos, playerVel || this._scratchV3.set(0, 0, 0));
     }
 
-    // 2. Gelombang Kejut Seismik (Seismic Shockwave Ring): radius 2.0 -> 16.0 at 10 unit/s, 35 damage + knockback (dodge via lompat)
-    this.spawnSeismicShockwave(impactPos, 2.0, 16.0, 10.0, 35);
+    // 2. Gelombang Kejut Seismik (Seismic Shockwave Ring): radius 2.0 -> 16.0 at 10 unit/s, 115 damage + knockback (dodge via lompat)
+    this.spawnSeismicShockwave(impactPos, 2.0, 16.0, 10.0, 115, IGNIS_DRAGON_BOSS_CONFIG.level);
 
     // 3. Efek Visual & Audio Ledakan Benturan (zero alloc)
     soundManager.playMeteorImpact();
@@ -2320,7 +2335,8 @@ export class BossManager {
     startRadius = 2.0,
     maxRadius = 16.0,
     speed = 10.0,
-    damage = 35
+    damage = 35,
+    bossLevel = ANCIENT_TITAN_BOSS_CONFIG.level
   ) {
     if (this.seismicShockwavePool.length === 0) {
       this.initSeismicShockwavePool();
@@ -2339,6 +2355,7 @@ export class BossManager {
     sw.maxRadius = maxRadius;
     sw.speed = speed;
     sw.damage = damage;
+    sw.bossLevel = bossLevel;
     sw.innerSafeRadius = 6.5;
     sw.hasHitPlayer = false;
   }
@@ -2384,7 +2401,8 @@ export class BossManager {
             if (!this.devGodMode) {
               // Player grounded -> takes 35 damage and knockback
               this.callbacks.onUpdateStats((stats) => {
-                const rawDmg = sw.damage;
+                const gapMod = computeLevelGapModifiers(stats.level, sw.bossLevel || ANCIENT_TITAN_BOSS_CONFIG.level);
+                const rawDmg = Math.round(sw.damage * gapMod.enemyDamageMult);
                 const absorbed = this.callbacks.onDamageAbsorb ? this.callbacks.onDamageAbsorb(rawDmg) : rawDmg;
                 const actualDmg = absorbed <= 0 ? 0 : Math.max(8, absorbed - Math.round(stats.baseDefense * 0.35));
                 const nextHp = Math.max(0, stats.hp - actualDmg);
@@ -2656,7 +2674,7 @@ export class BossManager {
       this.callbacks.onSpawnShockwave?.(impactPos, 0xef4444, 18.0, 0.85);
       this.callbacks.onSpawnSparks?.(impactPos, 0xf97316, 32, 7.5);
       this.spawnTitanRubbleBurst(impactPos, 14);
-      this.spawnSeismicShockwave(impactPos, 5.0, 24.0, 12.5, 35);
+      this.spawnSeismicShockwave(impactPos, 5.0, 24.0, 12.5, 72, ANCIENT_TITAN_BOSS_CONFIG.level);
       if (this.titanPhase === 2) {
         this.pendingShockwaves.push({
           delay: 0.65,
@@ -2664,7 +2682,8 @@ export class BossManager {
           startRadius: 4.5,
           maxRadius: 24.0,
           speed: 13.0,
-          damage: 35,
+          damage: 72,
+          bossLevel: ANCIENT_TITAN_BOSS_CONFIG.level,
         });
       }
     } else if (tel.skill.id === 'boulder_hurl' || tel.skill.id === 'rock_throw') {
@@ -2769,9 +2788,12 @@ export class BossManager {
 
     // Player is hit! Apply damage and status effects
     const skill = tel.skill;
+    const bossLevel = this.getBossLevelById(tel.bossId);
     if (!this.devGodMode) {
       this.callbacks.onUpdateStats((stats) => {
-        let finalDmg = Math.max(5, skill.damage - Math.round(stats.baseDefense * 0.5));
+        const gapMod = computeLevelGapModifiers(stats.level, bossLevel);
+        const scaledSkillDmg = Math.round(skill.damage * gapMod.enemyDamageMult);
+        let finalDmg = Math.max(5, scaledSkillDmg - Math.round(stats.baseDefense * 0.5));
         if (this.callbacks.onDamageAbsorb) {
           finalDmg = this.callbacks.onDamageAbsorb(finalDmg);
         }
@@ -2897,11 +2919,12 @@ export class BossManager {
       if (this.playerDebuffs.burnTickTimer <= 0) {
         this.playerDebuffs.burnTickTimer = 0.7;
         if (!this.devGodMode) {
-          let burnDmg = 8;
-          if (this.callbacks.onDamageAbsorb) {
-            burnDmg = this.callbacks.onDamageAbsorb(burnDmg);
-          }
           this.callbacks.onUpdateStats((stats) => {
+            const gapMod = computeLevelGapModifiers(stats.level, IGNIS_DRAGON_BOSS_CONFIG.level);
+            let burnDmg = Math.round(18 * gapMod.enemyDamageMult);
+            if (this.callbacks.onDamageAbsorb) {
+              burnDmg = this.callbacks.onDamageAbsorb(burnDmg);
+            }
             const nextHp = Math.max(0, stats.hp - burnDmg);
             if (burnDmg > 0) {
               this.callbacks.onAddFloatingText(`-${burnDmg} HP (Bakar)`, '#ff3d00', 'damage');
@@ -3530,7 +3553,9 @@ export class BossManager {
 
     if (!this.devGodMode && rawDamage > 0) {
       this.callbacks.onUpdateStats((stats) => {
-        let finalDmg = Math.max(5, rawDamage - Math.round(stats.baseDefense * 0.5));
+        const gapMod = computeLevelGapModifiers(stats.level, JARRUS_WORM_BOSS_CONFIG.level);
+        const scaledRaw = Math.round(rawDamage * gapMod.enemyDamageMult);
+        let finalDmg = Math.max(5, scaledRaw - Math.round(stats.baseDefense * 0.5));
         if (this.callbacks.onDamageAbsorb) {
           finalDmg = this.callbacks.onDamageAbsorb(finalDmg);
         }

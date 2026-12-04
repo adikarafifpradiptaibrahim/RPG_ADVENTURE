@@ -1,5 +1,228 @@
-import { CharacterClass } from '../types/game';
+import { CharacterClass, SkillSlotKey } from '../types/game';
 import { SKILL_COOLDOWNS } from './skills';
+
+export const MAX_SKILL_UPGRADE_LEVEL = 10;
+
+/**
+ * Skill effectiveness multiplier (+10% per level from Lv. 1 up to +90% at Lv. 10).
+ */
+export function getSkillPowerMultiplier(skillLevel: number): number {
+  const lvl = Math.max(1, Math.min(MAX_SKILL_UPGRADE_LEVEL, Math.floor(skillLevel || 1)));
+  return 1 + (lvl - 1) * 0.10;
+}
+
+/**
+ * Resource cost multiplier (-3% per level, capped at -25% reduction -> 0.75x cost).
+ */
+export function getSkillCostMultiplier(skillLevel: number): number {
+  const lvl = Math.max(1, Math.min(MAX_SKILL_UPGRADE_LEVEL, Math.floor(skillLevel || 1)));
+  return Math.max(0.75, 1 - (lvl - 1) * 0.03);
+}
+
+export function getScaledSkillResourceCost(baseCost: number, skillLevel: number): number {
+  return Math.max(1, Math.round(baseCost * getSkillCostMultiplier(skillLevel)));
+}
+
+export interface SkillAwakeningState {
+  tier: 1 | 2 | 3;
+  tier2Unlocked: boolean; // Lv. 30
+  tier3Unlocked: boolean; // Lv. 60
+  vfxRadiusMultiplier: number; // 1.0 (<30), 1.15 (30..59), 1.30 (>=60)
+  vfxDurationMultiplier: number;
+  label: string;
+}
+
+export function getSkillAwakeningState(playerLevel: number): SkillAwakeningState {
+  const lvl = Math.max(1, Math.floor(playerLevel || 1));
+  if (lvl >= 60) {
+    return {
+      tier: 3,
+      tier2Unlocked: true,
+      tier3Unlocked: true,
+      vfxRadiusMultiplier: 1.30,
+      vfxDurationMultiplier: 1.30,
+      label: 'Tier III — Puncak Penguasaan',
+    };
+  }
+  if (lvl >= 30) {
+    return {
+      tier: 2,
+      tier2Unlocked: true,
+      tier3Unlocked: false,
+      vfxRadiusMultiplier: 1.15,
+      vfxDurationMultiplier: 1.15,
+      label: 'Tier II — Radius & Efek Ditingkatkan',
+    };
+  }
+  return {
+    tier: 1,
+    tier2Unlocked: false,
+    tier3Unlocked: false,
+    vfxRadiusMultiplier: 1.0,
+    vfxDurationMultiplier: 1.0,
+    label: 'Tier I — Penguasaan Dasar',
+  };
+}
+
+export interface RoleSkillDefinitionMeta {
+  slot: SkillSlotKey;
+  keyLabel: string;
+  nameId: string;
+  icon: string;
+  baseCostText: string;
+  descriptionId: string;
+  effectType: 'damage' | 'shield' | 'heal' | 'utility';
+}
+
+export function getRoleSkillMetadata(charClass: CharacterClass): RoleSkillDefinitionMeta[] {
+  if (charClass === 'warrior') {
+    return [
+      {
+        slot: 'basic',
+        keyLabel: 'LMB',
+        nameId: 'Tebasan Pedang & Charge Cleave',
+        icon: '⚔️',
+        baseCostText: '0 Aura',
+        descriptionId: 'Kombo 4-serangan pedang & Tebasan Charge Petir jarak menengah.',
+        effectType: 'damage',
+      },
+      {
+        slot: 'q',
+        keyLabel: 'Q',
+        nameId: 'Triple Crescent Gale',
+        icon: '🌙',
+        baseCostText: '20 Aura',
+        descriptionId: '3 gelombang sabit energi (3 Charge) yang menebas musuh di depan.',
+        effectType: 'damage',
+      },
+      {
+        slot: 'e',
+        keyLabel: 'E',
+        nameId: 'Shield Dash',
+        icon: '🛡️',
+        baseCostText: '15 Stamina',
+        descriptionId: 'Menerjang ke depan dengan perisai, menabrak dan mementalkan musuh.',
+        effectType: 'damage',
+      },
+      {
+        slot: 'r',
+        keyLabel: 'R',
+        nameId: 'Aegis Retribution',
+        icon: '🔰',
+        baseCostText: '25 Aura + 15 Stm',
+        descriptionId: 'Menciptakan Perisai Aegis tebal, reduksi damage & pantulan serangan.',
+        effectType: 'shield',
+      },
+      {
+        slot: 'f',
+        keyLabel: 'F',
+        nameId: 'Cataclysmic Leap Slam',
+        icon: '💥',
+        baseCostText: '30 Aura',
+        descriptionId: 'Lompatan kolosal menghantam tanah dengan ledakan kawah AoE masif.',
+        effectType: 'damage',
+      },
+    ];
+  }
+
+  if (charClass === 'mage') {
+    return [
+      {
+        slot: 'basic',
+        keyLabel: 'LMB',
+        nameId: 'Arcane Laser Beam',
+        icon: '🔮',
+        baseCostText: '0 MP',
+        descriptionId: 'Sinar laser sihir menembus barisan musuh secara beruntun.',
+        effectType: 'damage',
+      },
+      {
+        slot: 'q',
+        keyLabel: 'Q',
+        nameId: 'Glacial Crystal Barrage',
+        icon: '💠',
+        baseCostText: '18 MP',
+        descriptionId: '12 bilah kristal es beruntun yang membidik target & memberi efek Slow.',
+        effectType: 'damage',
+      },
+      {
+        slot: 'e',
+        keyLabel: 'E',
+        nameId: 'Arcane Blink',
+        icon: '🌌',
+        baseCostText: '15 Stamina',
+        descriptionId: 'Teleportasi menembus ruang dimensi dengan iFrame sesaat.',
+        effectType: 'utility',
+      },
+      {
+        slot: 'r',
+        keyLabel: 'R',
+        nameId: 'Cahaya Suci',
+        icon: '✨',
+        baseCostText: '25 MP (+30 MP)',
+        descriptionId: 'Memulihkan HP besar, membersihkan debuff, & mengubah overheal jadi perisai.',
+        effectType: 'heal',
+      },
+      {
+        slot: 'f',
+        keyLabel: 'F',
+        nameId: 'Celestial Apocalypse',
+        icon: '☄️',
+        baseCostText: '45 MP',
+        descriptionId: 'Badai es & meteor raksasa jatuh dari langit menghancurkan area luas.',
+        effectType: 'damage',
+      },
+    ];
+  }
+
+  return [
+    {
+      slot: 'basic',
+      keyLabel: 'LMB',
+      nameId: 'Belati Kembar / Tarik Busur',
+      icon: '🗡️',
+      baseCostText: '0 MP',
+      descriptionId: 'Kombo belati cepat 360° atau panah Wind-Piercer jarak jauh.',
+      effectType: 'damage',
+    },
+    {
+      slot: 'q',
+      keyLabel: 'Q',
+      nameId: 'Tarian Belati / Panah Rajawali',
+      icon: '🦅',
+      baseCostText: '15–20 MP',
+      descriptionId: 'Putaran 1000 belati (Belati) atau tembakan Panah Rajawali Astral (Busur).',
+      effectType: 'damage',
+    },
+    {
+      slot: 'e',
+      keyLabel: 'E',
+      nameId: 'Bayangan Pengecoh',
+      icon: '👥',
+      baseCostText: '12 Stamina',
+      descriptionId: 'Dash kilat (2 Charge) meninggalkan bayangan pengecoh penarik aggro.',
+      effectType: 'utility',
+    },
+    {
+      slot: 'r',
+      keyLabel: 'R',
+      nameId: 'Bom Asap (Smoke Veil)',
+      icon: '💨',
+      baseCostText: '20 MP',
+      descriptionId: 'Menghilang dalam kabut asap (Stealth), +20% Speed, & serangan Ambush Crit.',
+      effectType: 'utility',
+    },
+    {
+      slot: 'f',
+      keyLabel: 'F',
+      nameId: 'Eksekusi Bayangan / Badai Panah',
+      icon: '⛈️',
+      baseCostText: '35–45 MP',
+      descriptionId: 'Tebasan eksekusi fatal (Belati) atau hujan badai panah AoE (Busur).',
+      effectType: 'damage',
+    },
+  ];
+}
 
 export type SkillCooldownKey =
   | 'rogue_dagger_q'

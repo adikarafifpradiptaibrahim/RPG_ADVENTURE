@@ -1,5 +1,8 @@
 export type CharacterClass = 'warrior' | 'mage' | 'rogue';
 
+export type SkillSlotKey = 'basic' | 'q' | 'e' | 'r' | 'f';
+export type SkillLevels = Record<SkillSlotKey, number>;
+
 export interface PlayerStats {
   level: number;
   exp: number;
@@ -15,6 +18,8 @@ export interface PlayerStats {
   shieldDuration?: number;
   gold: number;
   statPoints: number;
+  skillPoints: number;
+  skillLevels: SkillLevels;
   strength: number;     // boosts physical attack & max HP
   agility: number;      // boosts movement speed, stamina, crit chance
   intelligence: number; // boosts magic attack, max MP, skill cooldowns

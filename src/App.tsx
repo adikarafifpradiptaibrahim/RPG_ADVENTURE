@@ -30,7 +30,17 @@ import {
   PlayerStats,
   Quest,
   RegionInfo,
+  SkillSlotKey,
 } from './types/game';
+import {
+  MAX_LEVEL,
+  createInitialPlayerStats,
+  sanitizePlayerStats,
+  grantPlayerExp,
+  recalculateStatsForLevel,
+  computeGearRecalculatedStats,
+} from './game/player';
+import { MAX_SKILL_UPGRADE_LEVEL } from './game/skillCooldownManager';
 import { DIALOGUES, INITIAL_ITEMS, INITIAL_QUESTS } from './game/data';
 import { QUEST_REGISTRY, toQuestModel } from './game/data/questRegistry';
 import { resolveDialogueNodeForNpc } from './game/data/npcs';
@@ -84,25 +94,7 @@ export default function App() {
   const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   // Player Stats State
-  const [stats, setStats] = useState<PlayerStats>({
-    level: 1,
-    exp: 0,
-    maxExp: 100,
-    hp: 120,
-    maxHp: 120,
-    mp: 60,
-    maxMp: 60,
-    stamina: 100,
-    maxStamina: 100,
-    gold: 50,
-    statPoints: 3,
-    strength: 5,
-    agility: 5,
-    intelligence: 5,
-    baseAttack: 12,
-    baseDefense: 8,
-    characterClass: 'warrior',
-  });
+  const [stats, setStats] = useState<PlayerStats>(() => createInitialPlayerStats('warrior'));
 
   const statsRef = useRef(stats);
   statsRef.current = stats;
@@ -400,6 +392,7 @@ export default function App() {
     hp?: number;
     maxHp?: number;
     combatActive?: boolean;
+    level?: number;
   }>({
     active: false,
   });
@@ -455,47 +448,10 @@ export default function App() {
   // Helper to initialize class base stats
   const applyClassStats = (cls: CharacterClass) => {
     setCharacterClass(cls);
-    setStats((prev) => {
-      let hp = 130;
-      let mp = 50;
-      let str = 7;
-      let agi = 4;
-      let int = 3;
-      let atk = 14;
-      let def = 10;
-
-      if (cls === 'mage') {
-        hp = 100;
-        mp = 110;
-        str = 3;
-        agi = 4;
-        int = 9;
-        atk = 16;
-        def = 6;
-      } else if (cls === 'rogue') {
-        hp = 110;
-        mp = 60;
-        str = 5;
-        agi = 9;
-        int = 3;
-        atk = 13;
-        def = 7;
-      }
-
-      return {
-        ...prev,
-        characterClass: cls,
-        hp,
-        maxHp: hp,
-        mp,
-        maxMp: mp,
-        strength: str,
-        agility: agi,
-        intelligence: int,
-        baseAttack: atk,
-        baseDefense: def,
-      };
-    });
+    const fresh = createInitialPlayerStats(cls);
+    setStats(fresh);
+    statsRef.current = fresh;
+    engineRef.current?.syncPlayerStats(fresh);
   };
 
   // Resume game from Pause Modal
@@ -529,7 +485,12 @@ export default function App() {
       const currentRole = statsRef.current.characterClass;
       if (cloudData.roleSaves && cloudData.roleSaves[currentRole]) {
         const rData = cloudData.roleSaves[currentRole]!;
-        if (rData.stats) setStats({ ...rData.stats });
+        if (rData.stats) {
+          const clean = sanitizePlayerStats(rData.stats, currentRole);
+          setStats(clean);
+          statsRef.current = clean;
+          engineRef.current?.syncPlayerStats(clean);
+        }
         if (rData.inventory) setInventory([...rData.inventory]);
         if (rData.quests) setQuests([...rData.quests]);
       }
@@ -618,9 +579,11 @@ export default function App() {
 
     const savedRole = getRoleSave(selectedClass);
     if (continueRole && savedRole && savedRole.stats) {
+      const cleanStats = sanitizePlayerStats(savedRole.stats, selectedClass);
       setCharacterClass(selectedClass);
-      setStats(savedRole.stats);
-      statsRef.current = savedRole.stats;
+      setStats(cleanStats);
+      statsRef.current = cleanStats;
+      engineRef.current?.syncPlayerStats(cleanStats);
       if (Array.isArray(savedRole.inventory) && savedRole.inventory.length > 0) {
         setInventory(savedRole.inventory);
         inventoryRef.current = savedRole.inventory;
@@ -841,28 +804,9 @@ export default function App() {
     if (!hasStarted || !engineRef.current) {
       return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
     }
-    const targetLevel = Math.max(1, Math.min(100, Math.round(targetLevelRaw)));
-    let nextMaxExp = 100;
-    for (let l = 1; l < targetLevel; l++) {
-      nextMaxExp = Math.min(999999999, Math.round(nextMaxExp * 1.5));
-    }
+    const targetLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(targetLevelRaw)));
     setStats((prev) => {
-      const levelDelta = targetLevel - prev.level;
-      const spentPoints = Math.max(0, prev.strength - 5) + Math.max(0, prev.agility - 5) + Math.max(0, prev.intelligence - 5);
-      const nextStatPoints = Math.max(0, targetLevel * 3 - spentPoints);
-      const nextMaxHp = Math.max(120, prev.maxHp + levelDelta * 15);
-      const nextMaxMp = Math.max(60, prev.maxMp + levelDelta * 10);
-      const updated: PlayerStats = {
-        ...prev,
-        level: targetLevel,
-        exp: 0,
-        maxExp: nextMaxExp,
-        statPoints: nextStatPoints,
-        maxHp: nextMaxHp,
-        hp: nextMaxHp,
-        maxMp: nextMaxMp,
-        mp: nextMaxMp,
-      };
+      const updated = recalculateStatsForLevel(prev, targetLevel, inventoryRef.current);
       engineRef.current?.syncPlayerStats(updated);
       engineRef.current?.setPlayerLevel(targetLevel);
       return updated;
@@ -870,7 +814,7 @@ export default function App() {
     soundManager.playLevelUp();
     addFloatingText(`🛠️ Level Diatur: Lv.${targetLevel}`, '#34d399', 'crit');
     return { ok: true, message: `Level karakter diterapkan ke Lv.${targetLevel} (HP/MP penuh).` };
-  }, [hasStarted]);
+  }, [hasStarted, addFloatingText]);
 
   const getDevDebugTelemetry = useCallback(() => {
     return engineRef.current?.getDevDebugTelemetry() ?? null;
@@ -897,7 +841,11 @@ export default function App() {
         setStats((prev) => {
           const next = updater(prev);
           engine.syncPlayerStats(next);
-          if (next.level > prev.level || next.statPoints !== prev.statPoints) {
+          if (
+            next.level > prev.level ||
+            next.statPoints !== prev.statPoints ||
+            next.skillPoints !== prev.skillPoints
+          ) {
             setTimeout(() => handleSaveRoleProgress(false, 'level_up'), 50);
           }
           return next;
@@ -939,7 +887,7 @@ export default function App() {
         setNearbyPrompt((prev) => (prev === prompt ? prev : prompt));
       },
       onEnemyStatsUpdate: () => {},
-      onBossEncounter: (active, name, hp, maxHp, title, combatActive) => {
+      onBossEncounter: (active, name, hp, maxHp, title, combatActive, bossLevel) => {
         setBossState((prev) => {
           if (
             prev.active === active &&
@@ -947,11 +895,12 @@ export default function App() {
             prev.hp === hp &&
             prev.maxHp === maxHp &&
             prev.title === title &&
-            prev.combatActive === combatActive
+            prev.combatActive === combatActive &&
+            prev.level === bossLevel
           ) {
             return prev;
           }
-          return { active, name, title, hp, maxHp, combatActive };
+          return { active, name, title, hp, maxHp, combatActive, level: bossLevel };
         });
       },
       onBossDefeated: (name) => {
@@ -1224,28 +1173,10 @@ export default function App() {
 
   // Recalculate stats when gear is equipped/unequipped
   const recalculateGearStats = (items: Item[]) => {
-    let bonusAtk = 0;
-    let bonusDef = 0;
-    let bonusHp = 0;
-    let bonusMp = 0;
-
-    items.forEach((it) => {
-      if (it.equipped && it.stats) {
-        if (it.stats.attack) bonusAtk += it.stats.attack;
-        if (it.stats.defense) bonusDef += it.stats.defense;
-        if (it.stats.hp) bonusHp += it.stats.hp;
-        if (it.stats.mp) bonusMp += it.stats.mp;
-      }
-    });
-
     setStats((prev) => {
-      const baseAtk = prev.strength * 1.5 + bonusAtk;
-      const baseDef = 8 + bonusDef;
-      return {
-        ...prev,
-        baseAttack: baseAtk,
-        baseDefense: baseDef,
-      };
+      const updated = computeGearRecalculatedStats(prev, items);
+      engineRef.current?.syncPlayerStats(updated);
+      return updated;
     });
   };
 
@@ -1315,20 +1246,45 @@ export default function App() {
         next.mp = Math.min(next.maxMp, next.mp + 8);
       }
 
+      engineRef.current?.syncPlayerStats(next);
       return next;
     });
+  };
+
+  const handleUpgradeSkill = (slot: SkillSlotKey) => {
+    setStats((prev) => {
+      if ((prev.skillPoints ?? 0) <= 0) return prev;
+      const curSkills = prev.skillLevels || { basic: 1, q: 1, e: 1, r: 1, f: 1 };
+      const curLv = curSkills[slot] ?? 1;
+      if (curLv >= MAX_SKILL_UPGRADE_LEVEL) return prev;
+      const next: PlayerStats = {
+        ...prev,
+        skillPoints: prev.skillPoints - 1,
+        skillLevels: {
+          ...curSkills,
+          [slot]: curLv + 1,
+        },
+      };
+      engineRef.current?.syncPlayerStats(next);
+      return next;
+    });
+    setTimeout(() => handleSaveRoleProgress(false, 'skill_upgrade'), 50);
   };
 
   const handleClaimQuestReward = (questId: string) => {
     setQuests((prev) =>
       prev.map((q) => {
         if (q.id === questId && q.completed && !q.claimed) {
-          // Grant rewards
-          setStats((st) => ({
-            ...st,
-            exp: st.exp + q.rewardExp,
-            gold: st.gold + q.rewardGold,
-          }));
+          // Grant rewards with full Lv. 1-100 progression & multi-level-up handling
+          setStats((st) => {
+            const { nextStats, levelsGained, newLevel } = grantPlayerExp(st, q.rewardExp, q.rewardGold);
+            engineRef.current?.syncPlayerStats(nextStats);
+            if (levelsGained > 0) {
+              soundManager.playLevelUp();
+              addFloatingText(`LEVEL UP! Level ${newLevel}`, '#ffd700', 'crit');
+            }
+            return nextStats;
+          });
 
           if (q.rewardItem) {
             setInventory((inv) => [...inv, q.rewardItem!]);
@@ -1869,6 +1825,7 @@ export default function App() {
         onClose={() => setIsStatsOpen(false)}
         stats={stats}
         onAllocatePoint={handleAllocateStatPoint}
+        onUpgradeSkill={handleUpgradeSkill}
       />
 
       <QuestModal
