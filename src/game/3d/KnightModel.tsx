@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CharacterClass, GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
+import { createWeaponMesh } from './weaponModels';
 
 /**
  * ============================================================================
@@ -1355,4 +1356,18 @@ export function animateKnightSwim(
     playerPosZ,
     waterSurfaceY
   );
+}
+
+/**
+ * Dynamically swaps the 3D sword mesh in the Knight's right hand without rebuilding the character.
+ */
+export function swapKnightWeapon(
+  playerMesh: PlayerMeshObjects | undefined | null,
+  visualStyle: string = 'knight_iron',
+  enhancementLevel: number = 0
+): void {
+  if (!playerMesh?.weapon) return;
+  playerMesh.weapon.clear();
+  const nextSword = createWeaponMesh(visualStyle || 'knight_iron', enhancementLevel);
+  playerMesh.weapon.add(nextSword);
 }

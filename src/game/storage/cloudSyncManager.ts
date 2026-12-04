@@ -9,6 +9,7 @@ import {
 } from './guestSaveManager';
 import { CharacterClass } from '../../types/game';
 import { sanitizePlayerStats } from '../player';
+import { migrateLegacyInventory } from '../craftingSystem';
 
 export type CloudSyncStatus = 'guest' | 'synced' | 'syncing' | 'offline' | 'error';
 
@@ -373,6 +374,9 @@ class CloudSyncManager {
             const roleData = sanitized.roleSaves[key];
             if (roleData && roleData.stats) {
               roleData.stats = sanitizePlayerStats(roleData.stats, key);
+              if (Array.isArray(roleData.inventory)) {
+                roleData.inventory = migrateLegacyInventory(roleData.inventory, key);
+              }
             }
           }
         }

@@ -46,6 +46,20 @@ import {
 } from './game/player';
 import { MAX_SKILL_UPGRADE_LEVEL } from './game/skillCooldownManager';
 import { DIALOGUES, INITIAL_ITEMS, INITIAL_QUESTS } from './game/data';
+import {
+  ALL_BLUEPRINT_IDS,
+  MATERIAL_CATALOG,
+  WeaponRecipe,
+  addItemToInventory,
+  applyEnhanceAttempt,
+  buildWeaponInstance,
+  canEquipItem,
+  consumeMaterialsFromInventory,
+  getEnhanceCost,
+  getStarterItemsForClass,
+  inferWeaponClassAndSlot,
+  migrateLegacyInventory,
+} from './game/craftingSystem';
 import { QUEST_REGISTRY, toQuestModel } from './game/data/questRegistry';
 import { resolveDialogueNodeForNpc } from './game/data/npcs';
 import { REGIONS } from './game/mapData';
@@ -497,7 +511,12 @@ export default function App() {
           statsRef.current = clean;
           engineRef.current?.syncPlayerStats(clean);
         }
-        if (rData.inventory) setInventory([...rData.inventory]);
+        if (rData.inventory) {
+          const migrated = migrateLegacyInventory(rData.inventory, currentRole);
+          setInventory(migrated);
+          inventoryRef.current = migrated;
+          engineRef.current?.syncEquippedWeapons(migrated);
+        }
         if (rData.quests) setQuests([...rData.quests]);
       }
       addFloatingText('☁️ Save Data Cloud Berhasil Dimuat!', '#38bdf8', 'info');
@@ -586,25 +605,34 @@ export default function App() {
 
     const savedRole = getRoleSave(selectedClass);
     if (continueRole && savedRole && savedRole.stats) {
-      const cleanStats = sanitizePlayerStats(savedRole.stats, selectedClass);
+      const migratedInv = migrateLegacyInventory(savedRole.inventory || [], selectedClass);
+      const cleanStats = computeGearRecalculatedStats(
+        sanitizePlayerStats(savedRole.stats, selectedClass),
+        migratedInv
+      );
       setCharacterClass(selectedClass);
       setStats(cleanStats);
       statsRef.current = cleanStats;
       engineRef.current?.setPlayerGender(cleanStats.gender);
       engineRef.current?.syncPlayerStats(cleanStats);
-      if (Array.isArray(savedRole.inventory) && savedRole.inventory.length > 0) {
-        setInventory(savedRole.inventory);
-        inventoryRef.current = savedRole.inventory;
-      }
+      setInventory(migratedInv);
+      inventoryRef.current = migratedInv;
       if (Array.isArray(savedRole.quests) && savedRole.quests.length > 0) {
         setQuests(savedRole.quests);
         questsRef.current = savedRole.quests;
       }
       playTimeRef.current = savedRole.playTimeSeconds || 0;
     } else {
-      applyClassStats(selectedClass, selectedGender);
-      setInventory(INITIAL_ITEMS);
-      inventoryRef.current = INITIAL_ITEMS;
+      const starterInv = getStarterItemsForClass(selectedClass);
+      setCharacterClass(selectedClass);
+      const freshBase = createInitialPlayerStats(selectedClass, selectedGender);
+      const starterStats = computeGearRecalculatedStats(freshBase, starterInv);
+      setStats(starterStats);
+      statsRef.current = starterStats;
+      engineRef.current?.setPlayerGender(selectedGender);
+      engineRef.current?.syncPlayerStats(starterStats);
+      setInventory(starterInv);
+      inventoryRef.current = starterInv;
       setQuests(INITIAL_QUESTS);
       questsRef.current = INITIAL_QUESTS;
       playTimeRef.current = 0;
@@ -638,6 +666,7 @@ export default function App() {
       });
       engineRef.current.setGameMode('singleplayer', 'Pahlawan');
       engineRef.current.setCharacterClass(selectedClass);
+      engineRef.current.syncEquippedWeapons(inventoryRef.current);
       engineRef.current.clearRemotePlayers();
       engineRef.current.setMenuMode('gameplay');
 
@@ -679,7 +708,14 @@ export default function App() {
     setIsPauseMenuOpen(false);
     setGameMode('multiplayer');
     setMultiplayerConfig(options);
-    applyClassStats(options.charClass, options.gender || 'male');
+    const starterInv = getStarterItemsForClass(options.charClass);
+    setCharacterClass(options.charClass);
+    const freshBase = createInitialPlayerStats(options.charClass, options.gender || 'male');
+    const starterStats = computeGearRecalculatedStats(freshBase, starterInv);
+    setStats(starterStats);
+    statsRef.current = starterStats;
+    setInventory(starterInv);
+    inventoryRef.current = starterInv;
     setHasStarted(true);
 
     // Time-Sliced Async World Loading Pipeline (Anti-Freeze 15% -> 100%)
@@ -696,6 +732,7 @@ export default function App() {
       });
       engineRef.current.setGameMode('multiplayer', options.playerName);
       engineRef.current.setCharacterClass(options.charClass);
+      engineRef.current.syncEquippedWeapons(inventoryRef.current);
       engineRef.current.setMenuMode('gameplay');
 
       const latestDev = getDeviceSettings();
@@ -813,8 +850,9 @@ export default function App() {
       return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
     }
     const targetLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(targetLevelRaw)));
+    const activeRogueMode = engineRef.current?.getHunterWeaponMode?.() || 'dagger';
     setStats((prev) => {
-      const updated = recalculateStatsForLevel(prev, targetLevel, inventoryRef.current);
+      const updated = recalculateStatsForLevel(prev, targetLevel, inventoryRef.current, activeRogueMode);
       engineRef.current?.syncPlayerStats(updated);
       engineRef.current?.setPlayerLevel(targetLevel);
       return updated;
@@ -823,6 +861,52 @@ export default function App() {
     addFloatingText(`🛠️ Level Diatur: Lv.${targetLevel}`, '#34d399', 'crit');
     return { ok: true, message: `Level karakter diterapkan ke Lv.${targetLevel} (HP/MP penuh).` };
   }, [hasStarted, addFloatingText]);
+
+  const handleDevGrantCraftingPack = useCallback(() => {
+    if (!hasStarted) {
+      return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+    }
+    setStats((prev) => {
+      const nextBlueprints = Array.from(
+        new Set([...(prev.unlockedBlueprints || []), ...ALL_BLUEPRINT_IDS])
+      );
+      const updated = {
+        ...prev,
+        gold: prev.gold + 5000,
+        unlockedBlueprints: nextBlueprints,
+      };
+      statsRef.current = updated;
+      engineRef.current?.syncPlayerStats(updated);
+      return updated;
+    });
+    setInventory((prev) => {
+      let next = prev;
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_enhance_stone, 15);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_iron_ore, 10);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_mana_crystal, 10);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_bone_shard, 8);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_goblin_ear, 8);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_spider_silk, 8);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_golem_stone, 6);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_wolf_pelt, 6);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_crawler_chitin, 6);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_magic_dust, 6);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_magma_core, 6);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_obsidian_shard, 8);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_titan_core, 3);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_jarrus_fang, 3);
+      next = addItemToInventory(next, MATERIAL_CATALOG.mat_ignis_scale, 3);
+      inventoryRef.current = next;
+      return next;
+    });
+    soundManager.playLevelUp();
+    addFloatingText('🎁 Paket Bahan Tempa, Batu Tempa, & Semua Resep Diberikan!', '#fbbf24', 'crit');
+    setTimeout(() => handleSaveRoleProgress(false, 'dev_crafting_pack'), 50);
+    return {
+      ok: true,
+      message: 'Berhasil menambahkan +5.000 Gold, 15 Batu Tempa, seluruh material, dan semua cetak biru!',
+    };
+  }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
 
   const getDevDebugTelemetry = useCallback(() => {
     return engineRef.current?.getDevDebugTelemetry() ?? null;
@@ -867,8 +951,25 @@ export default function App() {
         });
       },
       onAddItem: (item) => {
+        if (item.type === 'blueprint' && item.blueprintId) {
+          const bpId = item.blueprintId;
+          setStats((prev) => {
+            if (prev.unlockedBlueprints?.includes(bpId)) return prev;
+            const nextStats = {
+              ...prev,
+              unlockedBlueprints: [...(prev.unlockedBlueprints || []), bpId],
+            };
+            statsRef.current = nextStats;
+            return nextStats;
+          });
+          soundManager.playLevelUp();
+          addFloatingText(`📜 Resep Terbuka: ${item.nameId}!`, '#fbbf24', 'crit');
+          setTimeout(() => handleSaveRoleProgress(false, 'blueprint_unlocked'), 50);
+          return;
+        }
         setInventory((prev) => {
-          const next = [...prev, item];
+          const next = addItemToInventory(prev, item, 1);
+          inventoryRef.current = next;
           setTimeout(() => handleSaveRoleProgress(false, 'item_added'), 50);
           return next;
         });
@@ -940,6 +1041,7 @@ export default function App() {
       },
       onHunterWeaponSwitch: (mode) => {
         setHunterWeaponMode(mode);
+        recalculateGearStats(inventoryRef.current, mode);
       },
       onWeaponDrawnChange: (drawn) => {
         setIsWeaponDrawn(drawn);
@@ -1182,32 +1284,69 @@ export default function App() {
   }, [stats.level]);
 
   // Recalculate stats when gear is equipped/unequipped
-  const recalculateGearStats = (items: Item[]) => {
+  const recalculateGearStats = (items: Item[], explicitRogueMode?: 'dagger' | 'bow') => {
+    const mode = explicitRogueMode || engineRef.current?.getHunterWeaponMode?.() || 'dagger';
     setStats((prev) => {
-      const updated = computeGearRecalculatedStats(prev, items);
+      const updated = computeGearRecalculatedStats(prev, items, mode);
+      statsRef.current = updated;
       engineRef.current?.syncPlayerStats(updated);
       return updated;
     });
   };
 
   const handleEquipItem = (item: Item) => {
+    const check = canEquipItem(item, statsRef.current.characterClass, statsRef.current.level);
+    if (!item.equipped && !check.allowed) {
+      soundManager.playEnhanceFail();
+      addFloatingText(check.reasonId || 'Syarat pemakaian belum terpenuhi!', '#ef4444', 'crit');
+      return;
+    }
     soundManager.playChestOpen();
+    const targetSlot = item.type === 'weapon' ? inferWeaponClassAndSlot(item).weaponSlot : null;
     setInventory((prev) => {
       const updated = prev.map((it) => {
-        // Toggle if same item
         if (it.id === item.id) {
           return { ...it, equipped: !it.equipped };
         }
-        // Unequip previous item of same type
-        if (it.type === item.type && !item.equipped) {
-          return { ...it, equipped: false };
+        if (!item.equipped && it.type === item.type) {
+          if (item.type === 'weapon') {
+            const itSlot = inferWeaponClassAndSlot(it).weaponSlot;
+            if (itSlot === targetSlot) {
+              return { ...it, equipped: false };
+            }
+          } else {
+            return { ...it, equipped: false };
+          }
         }
         return it;
       });
 
+      inventoryRef.current = updated;
       recalculateGearStats(updated);
+      engineRef.current?.syncEquippedWeapons(updated);
       return updated;
     });
+  };
+
+  const handleLearnBlueprint = (item: Item) => {
+    if (!item.blueprintId) return;
+    const bpId = item.blueprintId;
+    setStats((prev) => {
+      if (prev.unlockedBlueprints?.includes(bpId)) return prev;
+      const next = { ...prev, unlockedBlueprints: [...(prev.unlockedBlueprints || []), bpId] };
+      statsRef.current = next;
+      return next;
+    });
+    setInventory((prev) => {
+      const idx = prev.findIndex((i) => i.id === item.id);
+      if (idx === -1) return prev;
+      const next = [...prev];
+      next.splice(idx, 1);
+      inventoryRef.current = next;
+      return next;
+    });
+    soundManager.playLevelUp();
+    addFloatingText(`📜 Resep Terbuka: ${item.nameId}!`, '#fbbf24', 'crit');
   };
 
   const handleUseConsumable = (item: Item) => {
@@ -1226,15 +1365,19 @@ export default function App() {
       addFloatingText(`+${item.consumableEffect.mpRestore} MP`, '#4fc3f7', 'heal');
     }
 
-    // Remove single used potion from inventory
+    // Consume 1 unit cleanly (supports stacked quantities)
     setInventory((prev) => {
       const idx = prev.findIndex((i) => i.id === item.id);
-      if (idx !== -1) {
-        const copy = [...prev];
+      if (idx === -1) return prev;
+      const copy = [...prev];
+      const currentQty = copy[idx].quantity || 1;
+      if (currentQty > 1) {
+        copy[idx] = { ...copy[idx], quantity: currentQty - 1 };
+      } else {
         copy.splice(idx, 1);
-        return copy;
       }
-      return prev;
+      inventoryRef.current = copy;
+      return copy;
     });
   };
 
@@ -1284,6 +1427,7 @@ export default function App() {
   const handleChangeGender = (gender: GenderType) => {
     setPreviewGender(gender);
     engineRef.current?.setPlayerGender(gender);
+    engineRef.current?.syncEquippedWeapons(inventoryRef.current);
     setStats((prev) => {
       const next: PlayerStats = { ...prev, gender };
       statsRef.current = next;
@@ -1354,17 +1498,32 @@ export default function App() {
       addFloatingText('Emas tidak cukup!', '#ef4444', 'crit');
       return;
     }
+    if (item.type === 'blueprint' && item.blueprintId) {
+      const bpId = item.blueprintId;
+      if (stats.unlockedBlueprints?.includes(bpId)) {
+        addFloatingText('Resep ini sudah kamu kuasai!', '#f59e0b', 'info');
+        return;
+      }
+      setStats((prev) => {
+        const nextStats = {
+          ...prev,
+          gold: prev.gold - totalCost,
+          unlockedBlueprints: [...(prev.unlockedBlueprints || []), bpId],
+        };
+        statsRef.current = nextStats;
+        return nextStats;
+      });
+      soundManager.playLevelUp();
+      addFloatingText(`📜 Resep Terbuka: ${item.nameId}!`, '#fbbf24', 'crit');
+      setTimeout(() => handleSaveRoleProgress(false, 'blueprint_bought'), 50);
+      return;
+    }
+
     setStats((prev) => ({ ...prev, gold: prev.gold - totalCost }));
     setInventory((prev) => {
-      const newItems: Item[] = [];
-      for (let i = 0; i < quantity; i++) {
-        newItems.push({
-          ...item,
-          id: `${item.id}_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`,
-          equipped: false,
-        });
-      }
-      return [...prev, ...newItems];
+      const next = addItemToInventory(prev, item, quantity);
+      inventoryRef.current = next;
+      return next;
     });
     soundManager.playChestOpen();
     addFloatingText(`Beli: ${item.nameId} (${quantity}x)`, '#ffd700', 'info');
@@ -1377,9 +1536,18 @@ export default function App() {
       const idx = prev.findIndex((i) => i.id === item.id);
       if (idx === -1) return prev;
       const updated = [...prev];
-      const [removed] = updated.splice(idx, 1);
-      if (removed.equipped) {
+      const currentQty = updated[idx].quantity || 1;
+      let removedEquipped = false;
+      if (currentQty > 1) {
+        updated[idx] = { ...updated[idx], quantity: currentQty - 1 };
+      } else {
+        const [removed] = updated.splice(idx, 1);
+        removedEquipped = Boolean(removed.equipped);
+      }
+      inventoryRef.current = updated;
+      if (removedEquipped) {
         recalculateGearStats(updated);
+        engineRef.current?.syncEquippedWeapons(updated);
       }
       return updated;
     });
@@ -1388,26 +1556,117 @@ export default function App() {
     setTimeout(() => handleSaveRoleProgress(false, 'shop_sell'), 50);
   };
 
-  const handleEnhanceItem = (item: Item, cost: number, upgradedItem: Item) => {
-    if (stats.gold < cost) {
-      addFloatingText('Emas tidak cukup untuk menempa!', '#ef4444', 'crit');
-      return;
+  const handleCraftWeapon = (recipe: WeaponRecipe): { ok: boolean; message: string } => {
+    const unlocked = statsRef.current.unlockedBlueprints || [];
+    if (recipe.requiresBlueprintUnlock && !unlocked.includes(recipe.blueprintId)) {
+      return { ok: false, message: `Butuh ${recipe.blueprintNameId} terlebih dahulu!` };
     }
-    setStats((prev) => ({ ...prev, gold: prev.gold - cost }));
-    setInventory((prev) => {
-      const updated = prev.map((it) => (it.id === item.id ? upgradedItem : it));
-      if (item.equipped) {
-        recalculateGearStats(updated);
-      }
-      return updated;
+    if (statsRef.current.gold < recipe.goldCost) {
+      return { ok: false, message: 'Gold tidak mencukupi untuk menempa senjata ini.' };
+    }
+    const consumeRes = consumeMaterialsFromInventory(inventoryRef.current, recipe.materials);
+    if (!consumeRes.ok) {
+      return { ok: false, message: 'Bahan tempa belum mencukupi.' };
+    }
+    const forgedWeapon = buildWeaponInstance(recipe.resultItemId);
+    if (!forgedWeapon) {
+      return { ok: false, message: 'Resep senjata tidak ditemukan.' };
+    }
+
+    const nextInv = [...consumeRes.updated, forgedWeapon];
+    setInventory(nextInv);
+    inventoryRef.current = nextInv;
+    setStats((prev) => {
+      const next = { ...prev, gold: Math.max(0, prev.gold - recipe.goldCost) };
+      statsRef.current = next;
+      return next;
     });
-    soundManager.playLevelUp();
-    addFloatingText(
-      `Tempa Berhasil! ${upgradedItem.nameId} (+${upgradedItem.enhancementLevel || 1})`,
-      '#f59e0b',
-      'crit'
+    soundManager.playAnvilForge(false);
+    addFloatingText(`🔨 Berhasil Menempa ${forgedWeapon.nameId}!`, '#fb923c', 'crit');
+    setTimeout(() => handleSaveRoleProgress(false, 'weapon_crafted'), 50);
+    return {
+      ok: true,
+      message: `Berhasil menempa ${forgedWeapon.nameId}! Cek Tas Penyimpanan untuk memakainya.`,
+    };
+  };
+
+  const handleEnhanceItem = (
+    item: Item
+  ): { ok: boolean; success: boolean; message: string; newLevel: number } => {
+    const plan = getEnhanceCost(item);
+    if (plan.isMax) {
+      return { ok: false, success: false, message: 'Senjata sudah mencapai level maksimal (+15).', newLevel: plan.currentLevel };
+    }
+    if (statsRef.current.gold < plan.gold) {
+      addFloatingText('Gold tidak cukup!', '#ef4444', 'crit');
+      return { ok: false, success: false, message: 'Gold tidak mencukupi.', newLevel: plan.currentLevel };
+    }
+
+    const consumeRes = consumeMaterialsFromInventory(inventoryRef.current, [
+      { itemId: 'mat_enhance_stone', count: plan.stones },
+    ]);
+    if (!consumeRes.ok) {
+      addFloatingText('Butuh Batu Tempa!', '#ef4444', 'crit');
+      return {
+        ok: false,
+        success: false,
+        message: `Butuh ${plan.stones}x Batu Tempa untuk enhance ini.`,
+        newLevel: plan.currentLevel,
+      };
+    }
+
+    setStats((prev) => {
+      const next = { ...prev, gold: Math.max(0, prev.gold - plan.gold) };
+      statsRef.current = next;
+      return next;
+    });
+
+    const attempt = applyEnhanceAttempt(item);
+    const updatedInv = consumeRes.updated.map((it) =>
+      it.id === item.id ? attempt.updatedItem : it
     );
-    setTimeout(() => handleSaveRoleProgress(false, 'item_enhanced'), 50);
+    setInventory(updatedInv);
+    inventoryRef.current = updatedInv;
+
+    if (attempt.success) {
+      if (item.equipped) {
+        recalculateGearStats(updatedInv);
+        engineRef.current?.syncEquippedWeapons(updatedInv);
+      }
+      soundManager.playAnvilForge(true);
+      const auraNote =
+        attempt.newLevel === 7
+          ? ' ✨ Aura Kilau Senjata Aktif!'
+          : attempt.newLevel === 12
+            ? ' 🌟 Aura Mitik +12 Aktif!'
+            : '';
+      addFloatingText(
+        `✨ Enhance Berhasil! ${attempt.updatedItem.nameId} (+${attempt.newLevel})${auraNote}`,
+        '#38bdf8',
+        'crit'
+      );
+      setTimeout(() => handleSaveRoleProgress(false, 'item_enhanced'), 50);
+      return {
+        ok: true,
+        success: true,
+        message: `Sukses! ${attempt.updatedItem.nameId} meningkat ke +${attempt.newLevel}.${auraNote}`,
+        newLevel: attempt.newLevel,
+      };
+    } else {
+      soundManager.playEnhanceFail();
+      addFloatingText(
+        `Tempa Gagal — ${item.nameId} tetap aman di +${attempt.previousLevel}!`,
+        '#f59e0b',
+        'info'
+      );
+      setTimeout(() => handleSaveRoleProgress(false, 'item_enhance_fail'), 50);
+      return {
+        ok: true,
+        success: false,
+        message: `Tempa Gagal! Untungnya ${item.nameId} tidak hancur dan tetap utuh di +${attempt.previousLevel}.`,
+        newLevel: attempt.previousLevel,
+      };
+    }
   };
 
   const handleDialogueOption = (option: DialogueNode['options'][0]) => {
@@ -1874,6 +2133,7 @@ export default function App() {
         stats={stats}
         onEquipItem={handleEquipItem}
         onUseConsumable={handleUseConsumable}
+        onLearnBlueprint={handleLearnBlueprint}
       />
 
       <StatsModal
@@ -1924,9 +2184,11 @@ export default function App() {
         playerLevel={stats.level}
         playerClass={stats.characterClass}
         inventory={inventory}
+        unlockedBlueprints={stats.unlockedBlueprints}
         onClose={() => setShopState((prev) => ({ ...prev, isOpen: false }))}
         onBuyItem={handleBuyItem}
         onSellItem={handleSellItem}
+        onCraftWeapon={handleCraftWeapon}
         onEnhanceItem={handleEnhanceItem}
       />
 
@@ -1958,6 +2220,7 @@ export default function App() {
         onToggleSpectator={handleDevSetSpectator}
         onSetTimeOfDay={handleDevSetTimeOfDay}
         onSetCharacterLevel={handleDevSetCharacterLevel}
+        onGrantCraftingPack={handleDevGrantCraftingPack}
       />
 
       {/* Graphics & Performance Settings Modal (Optimization for Low-End PCs) */}
@@ -1983,6 +2246,7 @@ export default function App() {
         onToggleSpectator={handleDevSetSpectator}
         onSetTimeOfDay={handleDevSetTimeOfDay}
         onSetCharacterLevel={handleDevSetCharacterLevel}
+        onGrantCraftingPack={handleDevGrantCraftingPack}
       />
 
       <DevDebugOverlay

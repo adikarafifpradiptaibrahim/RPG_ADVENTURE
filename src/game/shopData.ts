@@ -1,4 +1,11 @@
 import { Item, CharacterClass } from '../types/game';
+import {
+  BLUEPRINT_CATALOG,
+  LEGACY_WEAPON_METADATA,
+  MATERIAL_CATALOG,
+  WEAPON_CATALOG,
+  inferWeaponClassAndSlot,
+} from './craftingSystem';
 
 export type ShopId = 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
 
@@ -218,6 +225,61 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
         requiredLevel: 3,
         tag: 'Pemburu',
       },
+      // Role Tier 1 & Tier 2 Weapons (Role-Locked + Visual Style)
+      {
+        item: WEAPON_CATALOG.sword_knight_valkragor,
+        price: 420,
+        forClass: 'warrior',
+        requiredLevel: 10,
+        tag: 'Senjata Lv.10',
+      },
+      {
+        item: WEAPON_CATALOG.staff_mage_lightning,
+        price: 440,
+        forClass: 'mage',
+        requiredLevel: 10,
+        tag: 'Senjata Lv.10',
+      },
+      {
+        item: WEAPON_CATALOG.dagger_rogue_shadow,
+        price: 420,
+        forClass: 'rogue',
+        requiredLevel: 10,
+        tag: 'Belati Lv.10',
+      },
+      {
+        item: WEAPON_CATALOG.bow_rogue_astraea,
+        price: 430,
+        forClass: 'rogue',
+        requiredLevel: 10,
+        tag: 'Busur Lv.10',
+      },
+      // Crafting & Enhance Materials
+      {
+        item: MATERIAL_CATALOG.mat_enhance_stone,
+        price: 110,
+        forClass: 'all',
+        tag: 'Bahan Enhance',
+      },
+      {
+        item: MATERIAL_CATALOG.mat_iron_ore,
+        price: 35,
+        forClass: 'all',
+        tag: 'Bahan Tempa',
+      },
+      {
+        item: MATERIAL_CATALOG.mat_mana_crystal,
+        price: 95,
+        forClass: 'all',
+        tag: 'Bahan Tempa',
+      },
+      // Epic & Legendary Blueprints
+      ...Object.values(BLUEPRINT_CATALOG).map((bp) => ({
+        item: bp,
+        price: bp.value,
+        forClass: 'all' as const,
+        tag: 'Resep Tempa',
+      })),
     ],
   },
 
@@ -666,3 +728,23 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
     ],
   },
 };
+
+// Enrich legacy shop weapons with weaponClass, weaponSlot, visualStyle, passiveEffect, and baseStats
+for (const shop of Object.values(SHOPS)) {
+  for (const entry of shop.items) {
+    if (entry.item.type === 'weapon') {
+      const legacy = LEGACY_WEAPON_METADATA[entry.item.id];
+      const inferred = inferWeaponClassAndSlot(entry.item);
+      entry.item = {
+        ...entry.item,
+        templateId: entry.item.templateId || entry.item.id,
+        weaponClass: entry.item.weaponClass || legacy?.weaponClass || inferred.weaponClass,
+        weaponSlot: entry.item.weaponSlot || legacy?.weaponSlot || inferred.weaponSlot,
+        requiredLevel: entry.item.requiredLevel ?? entry.requiredLevel ?? legacy?.requiredLevel ?? 1,
+        visualStyle: entry.item.visualStyle || legacy?.visualStyle,
+        passiveEffect: entry.item.passiveEffect || legacy?.passiveEffect,
+        baseStats: entry.item.baseStats || (entry.item.stats ? { ...entry.item.stats } : undefined),
+      };
+    }
+  }
+}

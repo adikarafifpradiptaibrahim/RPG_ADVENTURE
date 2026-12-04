@@ -3053,6 +3053,91 @@ export class SoundManager {
     chime.start(now + 0.035);
     chime.stop(now + 0.22);
   }
+
+  /** Metallic anvil strike + bright harmonic ring for weapon crafting / successful enhance */
+  public playAnvilForge(isEnhanceSuccess = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const hitCount = isEnhanceSuccess ? 2 : 3;
+    for (let i = 0; i < hitCount; i++) {
+      const t = now + i * 0.14;
+      const clang = this.ctx.createOscillator();
+      const overtone = this.ctx.createOscillator();
+      const clangGain = this.ctx.createGain();
+      clang.type = 'triangle';
+      overtone.type = 'sine';
+      const baseFreq = isEnhanceSuccess && i === hitCount - 1 ? 1080 : 760 + i * 95;
+      clang.frequency.setValueAtTime(baseFreq, t);
+      clang.frequency.exponentialRampToValueAtTime(baseFreq * 0.88, t + 0.26);
+      overtone.frequency.setValueAtTime(baseFreq * 2.35, t);
+      overtone.frequency.exponentialRampToValueAtTime(baseFreq * 1.9, t + 0.24);
+      clangGain.gain.setValueAtTime(0.28, t);
+      clangGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      clang.connect(clangGain);
+      overtone.connect(clangGain);
+      clangGain.connect(this.sfxGain);
+      clang.start(t);
+      overtone.start(t);
+      clang.stop(t + 0.29);
+      overtone.stop(t + 0.29);
+    }
+
+    this.playNoiseBurst({
+      duration: 0.12,
+      gain: 0.18,
+      filterType: 'highpass',
+      freqStart: 2200,
+      freqEnd: 4600,
+      delay: (hitCount - 1) * 0.14,
+    });
+  }
+
+  /** Low muted spark + dull metallic clink on safe enhance failure */
+  public playEnhanceFail() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.26);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.3);
+  }
+
+  /** Crisp electric crackle when chain_lightning passive procs */
+  public playChainLightning() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    this.playNoiseBurst({
+      duration: 0.15,
+      gain: 0.24,
+      filterType: 'bandpass',
+      freqStart: 3800,
+      freqEnd: 950,
+    });
+    const zap = this.ctx.createOscillator();
+    const zGain = this.ctx.createGain();
+    zap.type = 'sawtooth';
+    zap.frequency.setValueAtTime(1450, now);
+    zap.frequency.exponentialRampToValueAtTime(420, now + 0.13);
+    zGain.gain.setValueAtTime(0.18, now);
+    zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    zap.connect(zGain);
+    zGain.connect(this.sfxGain);
+    zap.start(now);
+    zap.stop(now + 0.15);
+  }
 }
 
 export const soundManager = new SoundManager();

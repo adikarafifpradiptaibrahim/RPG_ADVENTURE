@@ -71,6 +71,7 @@ interface PauseModalProps {
   onToggleSpectator?: (next: boolean) => void;
   onSetTimeOfDay?: (normalizedTime: number) => void;
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
+  onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -93,6 +94,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onToggleSpectator,
   onSetTimeOfDay,
   onSetCharacterLevel,
+  onGrantCraftingPack,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -902,6 +904,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 onToggleSpectator={onToggleSpectator}
                 onSetTimeOfDay={onSetTimeOfDay}
                 onSetCharacterLevel={onSetCharacterLevel}
+                onGrantCraftingPack={onGrantCraftingPack}
               />
             </div>
           )}

@@ -11,6 +11,7 @@ import {
   animateKnightSwim,
   setKnightBladeGlow,
   resetKnightBladeGlow,
+  swapKnightWeapon,
 } from './KnightModel';
 import {
   createHeroicMageMesh,
@@ -20,6 +21,7 @@ import {
   animateMageWalk,
   animateMageSkillPose,
   animateMageSwim,
+  swapMageStaff,
 } from './MageModel';
 import {
   createHunterModel,
@@ -31,7 +33,9 @@ import {
   animateHunterBowAim,
   animateHunterSkyVolley,
   animateHunterSwim,
+  swapHunterWeapons,
 } from './playerModel';
+import { animateWeaponEnhanceAuras } from './weaponModels';
 
 export {
   createHeroicKnightMesh,
@@ -42,6 +46,7 @@ export {
   animateKnightSwim,
   setKnightBladeGlow,
   resetKnightBladeGlow,
+  swapKnightWeapon,
   createHeroicMageMesh,
   buildMageModel,
   createLegacyMageMesh,
@@ -49,6 +54,7 @@ export {
   animateMageWalk,
   animateMageSkillPose,
   animateMageSwim,
+  swapMageStaff,
   createHunterModel,
   createBlockyHunterMesh,
   createLegacyHunterMesh,
@@ -58,7 +64,35 @@ export {
   animateHunterBowAim,
   animateHunterSkyVolley,
   animateHunterSwim,
+  swapHunterWeapons,
+  animateWeaponEnhanceAuras,
 };
+
+export function applyEquippedWeaponsToPlayerMesh(
+  playerMesh: PlayerMeshObjects | undefined | null,
+  opts: {
+    mainStyle?: string;
+    mainEnhance?: number;
+    daggerStyle?: string;
+    daggerEnhance?: number;
+    bowStyle?: string;
+    bowEnhance?: number;
+  }
+): void {
+  if (!playerMesh) return;
+  if (playerMesh.charClass === 'warrior') {
+    swapKnightWeapon(playerMesh, opts.mainStyle || 'knight_iron', opts.mainEnhance || 0);
+  } else if (playerMesh.charClass === 'mage') {
+    swapMageStaff(playerMesh, opts.mainStyle || 'mage_scholar_wood', opts.mainEnhance || 0);
+  } else if (playerMesh.charClass === 'rogue') {
+    swapHunterWeapons(playerMesh, {
+      daggerStyle: opts.daggerStyle || 'rogue_iron_dagger',
+      daggerEnhance: opts.daggerEnhance || 0,
+      bowStyle: opts.bowStyle || 'rogue_wood_bow',
+      bowEnhance: opts.bowEnhance || 0,
+    });
+  }
+}
 
 // Materials cache to optimize performance and prevent memory duplication
 export const createPaletteMaterials = () => {

@@ -37,9 +37,38 @@ export interface PlayerStats {
   characterClass: CharacterClass;
   gender: GenderType;
   subclass: SubclassId | null;
+  unlockedBlueprints?: string[];
 }
 
-export type ItemType = 'weapon' | 'armor' | 'accessory' | 'consumable' | 'quest' | 'material';
+export type WeaponClass = 'knight' | 'mage' | 'rogue';
+export type WeaponSlot = 'main' | 'dagger' | 'bow';
+export type WeaponPassiveType =
+  | 'burn'
+  | 'frostbite'
+  | 'lifesteal'
+  | 'armor_shred'
+  | 'crit_surge'
+  | 'chain_lightning';
+
+export interface WeaponPassiveEffect {
+  type: WeaponPassiveType;
+  chance: number;
+  value: number;
+  labelId: string;
+}
+
+export interface WeaponSetBonus {
+  setId: string;
+  nameId: string;
+  descriptionId: string;
+  critDamageBonus: number;
+  moveSpeedBonus: number;
+  attackSpeedBonus: number;
+  armorPierceBonus: number;
+  attackPercentBonus: number;
+}
+
+export type ItemType = 'weapon' | 'armor' | 'accessory' | 'consumable' | 'quest' | 'material' | 'blueprint';
 export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export interface Item {
@@ -65,6 +94,22 @@ export interface Item {
   };
   equipped?: boolean;
   enhancementLevel?: number;
+  templateId?: string;
+  quantity?: number;
+  weaponClass?: WeaponClass;
+  weaponSlot?: WeaponSlot;
+  requiredLevel?: number;
+  visualStyle?: string;
+  setId?: string;
+  passiveEffect?: WeaponPassiveEffect;
+  blueprintId?: string;
+  baseStats?: {
+    attack?: number;
+    defense?: number;
+    hp?: number;
+    mp?: number;
+    speed?: number;
+  };
 }
 
 export type QuestCategory = 'main_story' | 'world_quest' | 'side_quest';

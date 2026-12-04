@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { CharacterClass, GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
+import { createWeaponMesh } from './weaponModels';
 
 /**
  * ============================================================================
@@ -1802,6 +1803,22 @@ export function animateMageSwim(
     playerPosZ,
     waterSurfaceY
   );
+}
+
+/**
+ * Dynamically swaps the Mage's 3D staff and rebinds StaffFloatingCrystal / StaffFloatingRuneRing refs.
+ */
+export function swapMageStaff(
+  playerMesh: PlayerMeshObjects | undefined | null,
+  visualStyle: string = 'mage_scholar_wood',
+  enhancementLevel: number = 0
+): void {
+  if (!playerMesh?.weapon) return;
+  playerMesh.weapon.clear();
+  const nextStaff = createWeaponMesh(visualStyle || 'mage_scholar_wood', enhancementLevel);
+  playerMesh.weapon.add(nextStaff);
+  playerMesh.orbMesh = (nextStaff.getObjectByName('StaffFloatingCrystal') as THREE.Mesh) || undefined;
+  playerMesh.orbRing = (nextStaff.getObjectByName('StaffFloatingRuneRing') as THREE.Mesh) || undefined;
 }
 
 export default MageModel;

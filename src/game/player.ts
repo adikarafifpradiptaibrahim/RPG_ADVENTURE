@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { CharacterClass, GenderType, Item, PlayerStats, SkillLevels, SkillSlotKey, SubclassId } from '../types/game';
+import {
+  STARTER_BLUEPRINTS,
+  doesWeaponMatchClass,
+  getActiveAssassinSetBonus,
+  inferWeaponClassAndSlot,
+} from './craftingSystem';
 
 export const MAX_LEVEL = 100;
 export const MAX_SKILL_LEVEL = 10;
@@ -252,6 +258,7 @@ export function createInitialPlayerStats(cls: CharacterClass = 'warrior', gender
     characterClass: cls,
     gender: sanitizeGender(gender),
     subclass: null,
+    unlockedBlueprints: [...STARTER_BLUEPRINTS],
   };
 }
 
@@ -312,6 +319,11 @@ export function sanitizePlayerStats(
       ? Math.max(0, Math.floor(raw.statPoints))
       : Math.max(0, level * 3);
 
+  const rawBlueprints = Array.isArray(raw?.unlockedBlueprints)
+    ? raw.unlockedBlueprints.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : [];
+  const unlockedBlueprints = Array.from(new Set([...STARTER_BLUEPRINTS, ...rawBlueprints]));
+
   return {
     level,
     exp: level >= MAX_LEVEL ? Math.min(exp, maxExp) : exp,
@@ -343,6 +355,7 @@ export function sanitizePlayerStats(
     characterClass: cls,
     gender,
     subclass,
+    unlockedBlueprints,
   };
 }
 
@@ -427,12 +440,83 @@ export function grantPlayerExp(
 }
 
 /**
+ * Computes aggregated gear stat bonuses with role-lock validation and Assassin dual-slot synergy.
+ */
+export function computeEquippedGearBonuses(
+  items: Item[],
+  charClass: CharacterClass,
+  rogueActiveMode: 'dagger' | 'bow' = 'dagger'
+): { attack: number; defense: number; hp: number; mp: number; setAtkMult: number } {
+  let attack = 0;
+  let defense = 0;
+  let hp = 0;
+  let mp = 0;
+  let mainWeaponCounted = false;
+  let rogueDagger: Item | null = null;
+  let rogueBow: Item | null = null;
+
+  for (const it of items) {
+    if (!it.equipped) continue;
+    if (it.type !== 'weapon') {
+      if (it.stats?.attack) attack += it.stats.attack;
+      if (it.stats?.defense) defense += it.stats.defense;
+      if (it.stats?.hp) hp += it.stats.hp;
+      if (it.stats?.mp) mp += it.stats.mp;
+      continue;
+    }
+
+    const { weaponClass, weaponSlot } = inferWeaponClassAndSlot(it);
+    if (!doesWeaponMatchClass(weaponClass, charClass)) continue;
+
+    if (charClass === 'rogue') {
+      if (weaponSlot === 'dagger' && !rogueDagger) {
+        rogueDagger = it;
+      } else if (weaponSlot === 'bow' && !rogueBow) {
+        rogueBow = it;
+      } else if (!rogueDagger) {
+        rogueDagger = it;
+      }
+    } else if (!mainWeaponCounted) {
+      mainWeaponCounted = true;
+      if (it.stats?.attack) attack += it.stats.attack;
+      if (it.stats?.defense) defense += it.stats.defense;
+      if (it.stats?.hp) hp += it.stats.hp;
+      if (it.stats?.mp) mp += it.stats.mp;
+    }
+  }
+
+  if (charClass === 'rogue') {
+    const primary = rogueActiveMode === 'bow' ? rogueBow || rogueDagger : rogueDagger || rogueBow;
+    const secondary = rogueActiveMode === 'bow' ? rogueDagger : rogueBow;
+    if (primary && primary.stats) {
+      attack += primary.stats.attack || 0;
+      defense += primary.stats.defense || 0;
+      hp += primary.stats.hp || 0;
+      mp += primary.stats.mp || 0;
+    }
+    if (secondary && secondary !== primary && secondary.stats) {
+      // Backup slot grants secondary stats + 25% resonance ATK so enhancing both slots matters
+      attack += Math.round((secondary.stats.attack || 0) * 0.25);
+      defense += secondary.stats.defense || 0;
+      hp += secondary.stats.hp || 0;
+      mp += secondary.stats.mp || 0;
+    }
+  }
+
+  const activeSetBonus = getActiveAssassinSetBonus(items, charClass);
+  const setAtkMult = activeSetBonus ? 1 + activeSetBonus.attackPercentBonus : 1.0;
+
+  return { attack, defense, hp, mp, setAtkMult };
+}
+
+/**
  * Recomputes role stats, EXP threshold, Attribute Points, and Skill Points for Dev Tools Set Level (1-100).
  */
 export function recalculateStatsForLevel(
   prev: PlayerStats,
   targetLevelRaw: number,
-  equippedItems: Item[] = []
+  equippedItems: Item[] = [],
+  rogueActiveMode: 'dagger' | 'bow' = 'dagger'
 ): PlayerStats {
   const cls = prev.characterClass || 'warrior';
   const targetLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(targetLevelRaw)));
@@ -447,22 +531,11 @@ export function recalculateStatsForLevel(
   const skillLevels = sanitizeSkillLevels(prev.skillLevels);
   const spentSkills = getSpentSkillPoints(skillLevels);
 
-  let gearAtk = 0;
-  let gearDef = 0;
-  let gearHp = 0;
-  let gearMp = 0;
-  for (const it of equippedItems) {
-    if (it.equipped && it.stats) {
-      if (it.stats.attack) gearAtk += it.stats.attack;
-      if (it.stats.defense) gearDef += it.stats.defense;
-      if (it.stats.hp) gearHp += it.stats.hp;
-      if (it.stats.mp) gearMp += it.stats.mp;
-    }
-  }
+  const gear = computeEquippedGearBonuses(equippedItems, cls, rogueActiveMode);
 
   const vanguardMult = prev.subclass === 'vanguard' && targetLevel >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
-  const nextMaxHp = Math.round(Math.max(80, nextBase.maxHp + spentStr * 5 + gearHp) * vanguardMult);
-  const nextMaxMp = Math.max(40, nextBase.maxMp + spentInt * 8 + gearMp);
+  const nextMaxHp = Math.round(Math.max(80, nextBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult);
+  const nextMaxMp = Math.max(40, nextBase.maxMp + spentInt * 8 + gear.mp);
 
   return {
     ...prev,
@@ -476,8 +549,8 @@ export function recalculateStatsForLevel(
     strength: nextBase.strength + spentStr,
     agility: nextBase.agility + spentAgi,
     intelligence: nextBase.intelligence + spentInt,
-    baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gearAtk) * 10) / 10,
-    baseDefense: Math.round((nextBase.baseDefense + gearDef) * vanguardMult * 10) / 10,
+    baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * 10) / 10,
+    baseDefense: Math.round((nextBase.baseDefense + gear.defense) * vanguardMult * 10) / 10,
     maxHp: nextMaxHp,
     hp: nextMaxHp,
     maxMp: nextMaxMp,
@@ -488,34 +561,26 @@ export function recalculateStatsForLevel(
 /**
  * Recomputes stats when equipping/unequipping/enhancing gear without losing level growth or allocated points.
  */
-export function computeGearRecalculatedStats(prev: PlayerStats, items: Item[]): PlayerStats {
+export function computeGearRecalculatedStats(
+  prev: PlayerStats,
+  items: Item[],
+  rogueActiveMode: 'dagger' | 'bow' = 'dagger'
+): PlayerStats {
   const cls = prev.characterClass || 'warrior';
   const roleBase = getRoleBaseStatsAtLevel(cls, prev.level || 1);
   const spentStr = Math.max(0, prev.strength - roleBase.strength);
   const spentInt = Math.max(0, prev.intelligence - roleBase.intelligence);
 
-  let bonusAtk = 0;
-  let bonusDef = 0;
-  let bonusHp = 0;
-  let bonusMp = 0;
-
-  for (const it of items) {
-    if (it.equipped && it.stats) {
-      if (it.stats.attack) bonusAtk += it.stats.attack;
-      if (it.stats.defense) bonusDef += it.stats.defense;
-      if (it.stats.hp) bonusHp += it.stats.hp;
-      if (it.stats.mp) bonusMp += it.stats.mp;
-    }
-  }
+  const gear = computeEquippedGearBonuses(items, cls, rogueActiveMode);
 
   const vanguardMult = prev.subclass === 'vanguard' && (prev.level || 1) >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
-  const nextMaxHp = Math.round(Math.max(80, roleBase.maxHp + spentStr * 5 + bonusHp) * vanguardMult);
-  const nextMaxMp = Math.max(40, roleBase.maxMp + spentInt * 8 + bonusMp);
+  const nextMaxHp = Math.round(Math.max(80, roleBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult);
+  const nextMaxMp = Math.max(40, roleBase.maxMp + spentInt * 8 + gear.mp);
 
   return {
     ...prev,
-    baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + bonusAtk) * 10) / 10,
-    baseDefense: Math.round((roleBase.baseDefense + bonusDef) * vanguardMult * 10) / 10,
+    baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * 10) / 10,
+    baseDefense: Math.round((roleBase.baseDefense + gear.defense) * vanguardMult * 10) / 10,
     maxHp: nextMaxHp,
     hp: Math.min(prev.hp, nextMaxHp),
     maxMp: nextMaxMp,

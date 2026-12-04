@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PlayerMeshObjects } from './models';
 import { CharacterClass, GenderType } from '../../types/game';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
+import { createWeaponMesh } from './weaponModels';
 
 export type { PlayerMeshObjects };
 export const USE_LEGACY_HUNTER = false;
@@ -1568,4 +1569,82 @@ export function animateHunterSwim(
     playerPosZ,
     waterSurfaceY
   );
+}
+
+/**
+ * Dynamically swaps the Assassin's separate Dagger (twin hands) and Bow (BackBow + HandBow)
+ * while preserving BowArrow, ArrowVortex, and active visibility stance.
+ */
+export function swapHunterWeapons(
+  playerMesh: PlayerMeshObjects | undefined | null,
+  opts: {
+    daggerStyle?: string;
+    daggerEnhance?: number;
+    bowStyle?: string;
+    bowEnhance?: number;
+  }
+): void {
+  const model = playerMesh?.group;
+  if (!model) return;
+
+  const leftArmPose = model.getObjectByName('LeftArmPose');
+  const rightArmPose = model.getObjectByName('RightArmPose');
+
+  if (opts.daggerStyle !== undefined) {
+    const style = opts.daggerStyle || 'rogue_iron_dagger';
+    const enh = opts.daggerEnhance || 0;
+
+    if (leftArmPose) {
+      const oldLeft = leftArmPose.getObjectByName('HandDagger');
+      const wasVisible = oldLeft ? oldLeft.visible : false;
+      if (oldLeft) leftArmPose.remove(oldLeft);
+      const nextLeft = createWeaponMesh(style, enh);
+      nextLeft.name = 'HandDagger';
+      nextLeft.position.set(-0.022, -0.435, 0.01);
+      nextLeft.rotation.set(Math.PI * 0.78, 0.16, 0);
+      nextLeft.visible = wasVisible;
+      leftArmPose.add(nextLeft);
+    }
+
+    if (rightArmPose) {
+      const oldRight = rightArmPose.getObjectByName('HandDagger');
+      const wasVisible = oldRight ? oldRight.visible : false;
+      if (oldRight) rightArmPose.remove(oldRight);
+      const nextRight = createWeaponMesh(style, enh);
+      nextRight.name = 'HandDagger';
+      nextRight.position.set(0.022, -0.435, 0.01);
+      nextRight.rotation.set(Math.PI * 0.72, -0.16, 0);
+      nextRight.visible = wasVisible;
+      rightArmPose.add(nextRight);
+    }
+  }
+
+  if (opts.bowStyle !== undefined) {
+    const bowStyle = opts.bowStyle || 'rogue_wood_bow';
+    const bowEnh = opts.bowEnhance || 0;
+
+    const backBowHolder = model.getObjectByName('BackBow');
+    if (backBowHolder) {
+      backBowHolder.clear();
+      const backMesh = createWeaponMesh(bowStyle, bowEnh, { includeArrow: false });
+      backMesh.scale.set(0.8, 0.8, 0.8);
+      backMesh.rotation.set(0, Math.PI / 2, 0);
+      backBowHolder.add(backMesh);
+    }
+
+    if (leftArmPose) {
+      const oldHandBow = leftArmPose.getObjectByName('HandBow');
+      const wasVisible = oldHandBow ? oldHandBow.visible : false;
+      const savedPos = oldHandBow ? oldHandBow.position.clone() : new THREE.Vector3(0.02, -0.43, 0.03);
+      const savedRot = oldHandBow ? oldHandBow.rotation.clone() : new THREE.Euler(0.2, Math.PI, 0.18);
+      if (oldHandBow) leftArmPose.remove(oldHandBow);
+
+      const nextHandBow = createWeaponMesh(bowStyle, bowEnh, { includeArrow: true });
+      nextHandBow.name = 'HandBow';
+      nextHandBow.position.copy(savedPos);
+      nextHandBow.rotation.copy(savedRot);
+      nextHandBow.visible = wasVisible;
+      leftArmPose.add(nextHandBow);
+    }
+  }
 }

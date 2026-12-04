@@ -1,6 +1,23 @@
 import { Item, Quest, DialogueNode } from '../types/game';
 import { buildInitialQuestsFromRegistry } from './data/questRegistry';
 import { EXTRA_NPC_DIALOGUES } from './data/npcs';
+import {
+  BLUEPRINT_CATALOG,
+  MATERIAL_CATALOG,
+  WEAPON_CATALOG,
+  WEAPON_RECIPES,
+  WEAPON_SET_BONUSES,
+  getStarterItemsForClass,
+} from './craftingSystem';
+
+export {
+  BLUEPRINT_CATALOG,
+  MATERIAL_CATALOG,
+  WEAPON_CATALOG,
+  WEAPON_RECIPES,
+  WEAPON_SET_BONUSES,
+  getStarterItemsForClass,
+};
 
 export const INITIAL_ITEMS: Item[] = [
   {
@@ -68,18 +85,7 @@ export const INITIAL_ITEMS: Item[] = [
 ];
 
 export const CHEST_LOOT_POOL: Item[] = [
-  {
-    id: 'sword_crystal',
-    name: 'Azure Crystal Claymore',
-    nameId: 'Pedang Kristal Biru',
-    type: 'weapon',
-    rarity: 'epic',
-    description: 'Forged from ancient resonant crystals. Radiates pure arcane strike power.',
-    descriptionId: 'Ditempa dari kristal kuno. Memancarkan daya serang sihir murni.',
-    icon: '⚔️',
-    value: 180,
-    stats: { attack: 28, mp: 30 },
-  },
+  WEAPON_CATALOG.sword_crystal,
   {
     id: 'armor_plate_knight',
     name: 'Aegis Guardian Armor',
@@ -118,49 +124,20 @@ export const CHEST_LOOT_POOL: Item[] = [
   },
 ];
 
-export const BOSS_UNIQUE_LOOT: Record<'jarrusDagger' | 'jarrusBow' | 'ignisStaff' | 'ignisArmor', Item> = {
-  jarrusDagger: {
-    id: 'dagger_jarrus_sandfang',
-    name: 'Jarrus Sandfang Twinblade',
-    nameId: 'Belati Taring Pasir Jarrus',
-    type: 'weapon',
-    rarity: 'epic',
-    description: 'Twin curved fangs of the ancient sandworm forged into razor daggers.',
-    descriptionId: 'Sepasang belati taring Cacing Purba Solaria yang mematikan dan super lincah.',
-    icon: '🗡️',
-    value: 340,
-    stats: { attack: 32, speed: 5 },
-  },
-  jarrusBow: {
-    id: 'bow_solaria_sandstorm',
-    name: 'Sandstorm Dune Recurve',
-    nameId: 'Busur Badai Pasir Solaria',
-    type: 'weapon',
-    rarity: 'epic',
-    description: 'Lightweight desert composite bow imbued with Solaria whirlwind speed.',
-    descriptionId: 'Busur komposit gurun ringan berdaya luncur badai pasir untuk Pemburu.',
-    icon: '🏹',
-    value: 350,
-    stats: { attack: 34, speed: 4 },
-  },
-  ignisStaff: {
-    id: 'staff_ignis_caldera',
-    name: 'Ignis Caldera Ember Staff',
-    nameId: 'Tongkat Bara Naga Purba Ignis',
-    type: 'weapon',
-    rarity: 'legendary',
-    description: 'Dragonheart molten staff blazing with primal caldera flames.',
-    descriptionId: 'Tongkat sihir legendaris berinti bara Kaldera Naga Purba Ignis.',
-    icon: '🔥',
-    value: 520,
-    stats: { attack: 42, mp: 55 },
-  },
+export const BOSS_UNIQUE_LOOT = {
+  jarrusDagger: WEAPON_CATALOG.dagger_jarrus_sandfang,
+  jarrusBow: WEAPON_CATALOG.bow_solaria_sandstorm,
+  ignisStaff: WEAPON_CATALOG.staff_ignis_caldera,
+  titanSword: WEAPON_CATALOG.sword_obsidian_titan,
+  ignisSword: WEAPON_CATALOG.sword_ignis_emberblade,
+  obsidianDagger: WEAPON_CATALOG.dagger_obsidian_kodachi,
+  obsidianBow: WEAPON_CATALOG.bow_obsidian_eclipse,
   ignisArmor: {
     id: 'armor_ignis_dragonplate',
     name: 'Ignis Obsidian Scaleplate',
     nameId: 'Zirah Sisik Naga Obsidian Ignis',
-    type: 'armor',
-    rarity: 'legendary',
+    type: 'armor' as const,
+    rarity: 'legendary' as const,
     description: 'Impenetrable volcanic dragonscale plate forged in caldera fire.',
     descriptionId: 'Zirah tempur sisik naga legendaris tahan api dari Kaldera Ignis.',
     icon: '🐉',
@@ -280,6 +257,10 @@ export const MONSTER_MATERIALS: Record<string, Item> = {
     icon: '💎',
     value: 250,
   },
+  boss_titan: MATERIAL_CATALOG.mat_titan_core,
+  boss_jarrus: MATERIAL_CATALOG.mat_jarrus_fang,
+  boss_ignis: MATERIAL_CATALOG.mat_ignis_scale,
+  ...MATERIAL_CATALOG,
 };
 
 export const INITIAL_QUESTS: Quest[] = buildInitialQuestsFromRegistry();

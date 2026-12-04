@@ -1,8 +1,33 @@
-import React, { useState } from 'react';
-import { Item, CharacterClass } from '../types/game';
-import { SHOPS, ShopId, ShopItem } from '../game/shopData';
-import { X, Coins, ShoppingBag, DollarSign, Anvil, Sparkles, AlertCircle, Check, ArrowRight } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Anvil,
+  Check,
+  Coins,
+  Hammer,
+  Lock,
+  Shield,
+  ShoppingBag,
+  Sparkles,
+  Store,
+  Sword,
+  X,
+} from 'lucide-react';
+import { CharacterClass, Item } from '../types/game';
+import { SHOPS, ShopConfig, ShopId, ShopItem } from '../game/shopData';
 import { soundManager } from '../game/audio';
+import {
+  MATERIAL_CATALOG,
+  MAX_ENHANCE_LEVEL,
+  STARTER_BLUEPRINTS,
+  WEAPON_CATALOG,
+  WEAPON_RECIPES,
+  WeaponRecipe,
+  computeEnhancedWeaponStats,
+  countMaterialInInventory,
+  getCanonicalTemplateId,
+  getEnhanceCost,
+  inferWeaponClassAndSlot,
+} from '../game/craftingSystem';
 
 interface ShopModalProps {
   isOpen: boolean;
@@ -11,11 +36,24 @@ interface ShopModalProps {
   playerLevel: number;
   playerClass: CharacterClass;
   inventory: Item[];
+  unlockedBlueprints?: string[];
   onClose: () => void;
   onBuyItem: (item: Item, totalCost: number, quantity: number) => void;
   onSellItem: (item: Item, sellPrice: number) => void;
-  onEnhanceItem: (item: Item, cost: number, upgradedItem: Item) => void;
+  onCraftWeapon?: (recipe: WeaponRecipe) => { ok: boolean; message: string };
+  onEnhanceItem: (item: Item) => { ok: boolean; success: boolean; message: string; newLevel: number };
 }
+
+const RARITY_STYLES: Record<string, { border: string; badge: string; label: string }> = {
+  common: { border: 'border-stone-700/80', badge: 'text-stone-400', label: 'Biasa' },
+  rare: { border: 'border-sky-500/60', badge: 'text-sky-400', label: 'Langka' },
+  epic: { border: 'border-purple-500/70', badge: 'text-purple-400', label: 'Epik' },
+  legendary: {
+    border: 'border-amber-400/80 shadow-[0_0_20px_rgba(245,158,11,0.18)]',
+    badge: 'text-amber-400',
+    label: 'Legendaris',
+  },
+};
 
 export const ShopModal: React.FC<ShopModalProps> = ({
   isOpen,
@@ -24,246 +62,275 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   playerLevel,
   playerClass,
   inventory,
+  unlockedBlueprints = STARTER_BLUEPRINTS,
   onClose,
   onBuyItem,
   onSellItem,
+  onCraftWeapon,
   onEnhanceItem,
 }) => {
   const [activeShopId, setActiveShopId] = useState<ShopId>(initialShopId);
-  const [activeTab, setActiveTab] = useState<'buy' | 'sell' | 'enhance'>('buy');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | 'weapon' | 'armor' | 'accessory' | 'consumable'>('all');
+  const [activeTab, setActiveTab] = useState<'buy' | 'sell' | 'craft' | 'enhance'>('buy');
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | 'weapon' | 'armor' | 'accessory' | 'consumable' | 'material'
+  >('all');
+  const [craftRoleFilter, setCraftRoleFilter] = useState<'all' | 'knight' | 'mage' | 'rogue'>('all');
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [selectedEnhanceItemId, setSelectedEnhanceItemId] = useState<string | null>(null);
-  const [enhanceSuccessMsg, setEnhanceSuccessMsg] = useState<string | null>(null);
+  const [feedbackBanner, setFeedbackBanner] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Sync shop ID when opened with a specific one
   React.useEffect(() => {
     if (initialShopId) {
       setActiveShopId(initialShopId);
     }
-  }, [initialShopId]);
+  }, [initialShopId, isOpen]);
+
+  const currentShop: ShopConfig = SHOPS[activeShopId] || SHOPS.blacksmith;
+
+  const enhanceStoneCount = useMemo(
+    () => countMaterialInInventory(inventory, 'mat_enhance_stone'),
+    [inventory]
+  );
+
+  const filteredShopItems = useMemo(() => {
+    return currentShop.items.filter((entry) => {
+      if (categoryFilter === 'all') return true;
+      if (categoryFilter === 'material') {
+        return entry.item.type === 'material' || entry.item.type === 'blueprint';
+      }
+      return entry.item.type === categoryFilter;
+    });
+  }, [currentShop.items, categoryFilter]);
+
+  const sortedRecipes = useMemo(() => {
+    return WEAPON_RECIPES.filter((r) => {
+      if (craftRoleFilter === 'all') return true;
+      return r.weaponClass === craftRoleFilter;
+    }).sort((a, b) => a.requiredLevel - b.requiredLevel);
+  }, [craftRoleFilter]);
+
+  const enhanceableItems = useMemo(() => {
+    return inventory
+      .filter((i) => i.type === 'weapon' || i.type === 'armor' || i.type === 'accessory')
+      .sort((a, b) => {
+        if (a.type === 'weapon' && b.type !== 'weapon') return -1;
+        if (a.type !== 'weapon' && b.type === 'weapon') return 1;
+        if (a.equipped && !b.equipped) return -1;
+        if (!a.equipped && b.equipped) return 1;
+        return (b.enhancementLevel || 0) - (a.enhancementLevel || 0);
+      });
+  }, [inventory]);
+
+  const selectedEnhanceItem = useMemo(() => {
+    if (!enhanceableItems.length) return null;
+    if (selectedEnhanceItemId) {
+      const found = enhanceableItems.find((i) => i.id === selectedEnhanceItemId);
+      if (found) return found;
+    }
+    return enhanceableItems[0];
+  }, [enhanceableItems, selectedEnhanceItemId]);
 
   if (!isOpen) return null;
 
-  const currentShop = SHOPS[activeShopId] || SHOPS.blacksmith;
-
-  // Filter items in Buy tab
-  const filteredShopItems = currentShop.items.filter((entry) => {
-    if (categoryFilter === 'all') return true;
-    return entry.item.type === categoryFilter;
-  });
-
-  const getQuantity = (id: string) => quantities[id] || 1;
-
-  const setQuantity = (id: string, qty: number) => {
-    setQuantities((prev) => ({ ...prev, [id]: Math.max(1, Math.min(20, qty)) }));
+  const showToast = (ok: boolean, text: string) => {
+    setFeedbackBanner({ ok, text });
+    setTimeout(() => setFeedbackBanner(null), 3500);
   };
 
-  const getRarityBadge = (rarity: Item['rarity']) => {
-    switch (rarity) {
-      case 'legendary':
-        return { label: 'Legendaris', color: 'bg-amber-950 text-amber-300 border-amber-500' };
-      case 'epic':
-        return { label: 'Epik', color: 'bg-purple-950 text-purple-300 border-purple-500' };
-      case 'rare':
-        return { label: 'Langka', color: 'bg-cyan-950 text-cyan-300 border-cyan-500' };
-      default:
-        return { label: 'Biasa', color: 'bg-stone-800 text-stone-300 border-stone-600' };
-    }
+  const getQty = (itemId: string) => quantities[itemId] || 1;
+  const setQty = (itemId: string, val: number) => {
+    setQuantities((prev) => ({ ...prev, [itemId]: Math.max(1, Math.min(20, val)) }));
   };
 
-  // Enhance calculation
-  const equippedEnhanceableItems = inventory.filter(
-    (it) => it.equipped && (it.type === 'weapon' || it.type === 'armor')
-  );
-
-  const selectedEnhanceItem =
-    equippedEnhanceableItems.find((it) => it.id === selectedEnhanceItemId) ||
-    equippedEnhanceableItems[0] ||
-    null;
-
-  const currentEnhanceLvl = selectedEnhanceItem?.enhancementLevel || 0;
-  const enhanceCost = 45 * (currentEnhanceLvl + 1);
-
-  const calculateUpgradedItem = (item: Item): Item => {
-    const nextLvl = (item.enhancementLevel || 0) + 1;
-    const stats = { ...(item.stats || {}) };
-
-    if (item.type === 'weapon') {
-      const baseAtk = stats.attack || 8;
-      stats.attack = baseAtk + Math.round(4 + nextLvl * 1.5);
-    } else if (item.type === 'armor') {
-      const baseDef = stats.defense || 5;
-      stats.defense = baseDef + Math.round(3 + nextLvl * 1.2);
-      if (stats.hp) stats.hp += 20;
-    }
-
-    return {
-      ...item,
-      nameId: `${item.nameId.replace(/\s\(\+\d+\)/, '')} (+${nextLvl})`,
-      enhancementLevel: nextLvl,
-      stats,
-      value: Math.round(item.value * 1.35),
-    };
-  };
-
-  const handleTriggerEnhance = () => {
-    if (!selectedEnhanceItem) return;
-    if (playerGold < enhanceCost) {
-      soundManager.playDash();
-      return;
-    }
-    const upgraded = calculateUpgradedItem(selectedEnhanceItem);
+  const handleBuy = (entry: ShopItem) => {
+    const qty = entry.item.type === 'blueprint' ? 1 : getQty(entry.item.id);
+    const total = entry.price * qty;
+    if (playerGold < total) return;
     soundManager.playChestOpen();
-    onEnhanceItem(selectedEnhanceItem, enhanceCost, upgraded);
-    setEnhanceSuccessMsg(`Berhasil Menempa! ${upgraded.nameId} (+${upgraded.enhancementLevel})`);
-    setTimeout(() => setEnhanceSuccessMsg(null), 3000);
+    onBuyItem(entry.item, total, qty);
+    showToast(true, `Berhasil membeli ${qty}x ${entry.item.nameId}!`);
   };
+
+  const handleSell = (item: Item) => {
+    const sellPrice = Math.max(2, Math.floor((item.value || 10) * 0.6));
+    soundManager.playChestOpen();
+    onSellItem(item, sellPrice);
+    showToast(true, `Menjual ${item.nameId} seharga +${sellPrice} Gold.`);
+  };
+
+  const handleForge = (recipe: WeaponRecipe) => {
+    if (!onCraftWeapon) return;
+    const res = onCraftWeapon(recipe);
+    if (res.ok) {
+      soundManager.playAnvilForge(false);
+    } else {
+      soundManager.playEnhanceFail();
+    }
+    showToast(res.ok, res.message);
+  };
+
+  const handleEnhance = () => {
+    if (!selectedEnhanceItem) return;
+    const res = onEnhanceItem(selectedEnhanceItem);
+    if (res.ok && res.success) {
+      soundManager.playAnvilForge(true);
+    } else {
+      soundManager.playEnhanceFail();
+    }
+    showToast(res.ok && res.success, res.message);
+  };
+
+  const enhancePlan = selectedEnhanceItem ? getEnhanceCost(selectedEnhanceItem) : null;
+  const previewEnhancedStats =
+    selectedEnhanceItem && enhancePlan && !enhancePlan.isMax
+      ? computeEnhancedWeaponStats(selectedEnhanceItem, enhancePlan.nextLevel)
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-black/75 backdrop-blur-sm font-sans pointer-events-auto">
-      <div className="game-modal-card relative w-full max-w-4xl max-h-[85vh] bg-stone-950 border-2 border-amber-500/50 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-stone-100 animate-fade-in">
-        
-        {/* Top Header: Shop & NPC identity + Gold */}
-        <div className="sticky top-0 z-10 shrink-0 flex flex-wrap items-center justify-between gap-3 p-4 md:p-5 bg-stone-900/90 border-b border-stone-800">
+      <div className="game-modal-card relative w-full max-w-5xl max-h-[88vh] bg-stone-950 border-2 border-amber-500/50 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-stone-100 animate-fade-in">
+        {/* Header */}
+        <div className="bg-gradient-to-r from-stone-900 via-amber-950/50 to-stone-900 px-5 py-3.5 border-b border-amber-500/30 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-amber-600/30 to-amber-950/80 border border-amber-500/60 flex items-center justify-center text-3xl shadow-inner shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl shadow-inner">
               {currentShop.avatarIcon}
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg md:text-xl font-black text-amber-300 tracking-wide">
-                  {currentShop.title}
-                </h2>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 border border-stone-700 font-medium">
-                  {currentShop.npcName}
-                </span>
-              </div>
-              <p className="text-xs text-stone-400 font-medium line-clamp-1">
-                {currentShop.location} &bull; {currentShop.npcRole}
+              <h2 className="text-base md:text-lg font-extrabold text-amber-300 tracking-wide">
+                {currentShop.title}
+              </h2>
+              <p className="text-xs text-stone-300 font-medium">
+                {currentShop.npcName} — {currentShop.npcRole}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            {/* Player Gold Pill */}
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-stone-950 border border-amber-500/50 text-amber-300 shadow-inner">
-              <Coins className="w-5 h-5 text-yellow-400 animate-pulse" />
-              <span className="font-mono font-bold text-sm md:text-base">
-                {playerGold.toLocaleString('id-ID')}
-              </span>
-              <span className="text-xs text-amber-400 font-medium">Gold</span>
+          <div className="flex items-center gap-2.5">
+            <div className="px-3 py-1.5 rounded-xl bg-stone-900/90 border border-cyan-500/40 flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+              <span>💎</span>
+              <span>{enhanceStoneCount}</span>
             </div>
-
-            {/* Close Button */}
+            <div className="px-3.5 py-1.5 rounded-xl bg-amber-950/60 border border-amber-500/50 flex items-center gap-1.5 shadow-inner">
+              <Coins className="w-4 h-4 text-amber-400" />
+              <span className="font-bold text-amber-300 text-xs md:text-sm">
+                {playerGold.toLocaleString()} Gold
+              </span>
+            </div>
             <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-white border border-stone-700 transition cursor-pointer"
-              title="Tutup Toko (Esc)"
+              onClick={() => {
+                soundManager.playMenuClick();
+                onClose();
+              }}
+              className="p-2 rounded-xl bg-stone-800/80 hover:bg-stone-700 text-stone-400 hover:text-white transition cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Quick Shop Switcher Bar */}
-        <div className="flex items-center gap-1.5 px-4 py-2.5 bg-stone-900/60 border-b border-stone-800/80 overflow-x-auto scrollbar-none text-xs">
-          <span className="text-stone-400 font-semibold uppercase tracking-wider text-[10px] shrink-0 mr-1">
-            Pilih Toko:
-          </span>
+        {/* Shop Switcher */}
+        <div className="px-5 py-2 bg-stone-900/80 border-b border-stone-800/80 flex items-center gap-2 overflow-x-auto text-xs">
+          <span className="text-stone-400 font-semibold shrink-0 mr-1">Kunjungi Pedagang:</span>
           {(Object.keys(SHOPS) as ShopId[]).map((sId) => {
             const shop = SHOPS[sId];
-            const isSelected = sId === activeShopId;
+            const isSelected = activeShopId === sId;
             return (
               <button
                 key={sId}
                 onClick={() => {
-                  soundManager.playChestOpen();
+                  soundManager.playMenuClick();
                   setActiveShopId(sId);
-                  if (activeTab === 'enhance' && !shop.canEnhance) {
+                  if ((activeTab === 'enhance' || activeTab === 'craft') && !shop.canEnhance) {
                     setActiveTab('buy');
                   }
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-medium border transition cursor-pointer shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl font-medium border transition cursor-pointer shrink-0 ${
                   isSelected
                     ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold shadow'
                     : 'bg-stone-900/80 hover:bg-stone-800 text-stone-300 border-stone-700/80'
                 }`}
               >
                 <span>{shop.avatarIcon}</span>
-                <span>{shop.npcName}</span>
+                <span>{shop.npcName.split(' ')[0]}</span>
               </button>
             );
           })}
         </div>
 
-        {/* NPC Greeting Speech Bubble */}
-        <div className="px-4 py-2.5 bg-amber-950/20 border-b border-amber-900/30 flex items-center gap-2.5 text-xs text-amber-200/90 italic">
-          <span className="text-sm shrink-0">💬</span>
-          <span className="line-clamp-2">&ldquo;{currentShop.greeting}&rdquo;</span>
-        </div>
-
-        {/* Mode Navigation Tabs (Beli / Jual / Tempa) */}
-        <div className="flex items-center justify-between px-4 pt-3 pb-2 border-b border-stone-800 bg-stone-950">
-          <div className="flex items-center gap-2">
+        {/* Navigation Tabs */}
+        <div className="px-5 py-2.5 bg-stone-950 border-b border-stone-800/80 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               onClick={() => setActiveTab('buy')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-2xl font-bold text-xs md:text-sm border transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
                 activeTab === 'buy'
                   ? 'bg-gradient-to-r from-amber-600 to-yellow-600 text-stone-950 border-amber-300 shadow'
                   : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
               }`}
             >
-              <ShoppingBag className="w-4 h-4" />
-              <span>Beli Barang ({currentShop.items.length})</span>
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Beli Barang</span>
             </button>
 
             <button
               onClick={() => setActiveTab('sell')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-2xl font-bold text-xs md:text-sm border transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
                 activeTab === 'sell'
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-emerald-400 shadow'
                   : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
               }`}
             >
-              <DollarSign className="w-4 h-4" />
-              <span>Jual Milikmu ({inventory.length})</span>
+              <Store className="w-3.5 h-3.5" />
+              <span>Jual ({inventory.length})</span>
             </button>
 
             {currentShop.canEnhance && (
-              <button
-                onClick={() => setActiveTab('enhance')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-2xl font-bold text-xs md:text-sm border transition cursor-pointer ${
-                  activeTab === 'enhance'
-                    ? 'bg-gradient-to-r from-orange-600 to-amber-600 text-white border-orange-400 shadow'
-                    : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
-                }`}
-              >
-                <Anvil className="w-4 h-4" />
-                <span>Tempa & Upgrade</span>
-              </button>
+              <>
+                <button
+                  onClick={() => setActiveTab('craft')}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
+                    activeTab === 'craft'
+                      ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white border-orange-300 shadow'
+                      : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                  }`}
+                >
+                  <Hammer className="w-3.5 h-3.5" />
+                  <span>Tempa Senjata</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('enhance')}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
+                    activeTab === 'enhance'
+                      ? 'bg-gradient-to-r from-cyan-600 to-indigo-600 text-white border-cyan-300 shadow'
+                      : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Enhance (+1..+15)</span>
+                </button>
+              </>
             )}
           </div>
 
-          {/* Category Filter on Buy Tab */}
           {activeTab === 'buy' && (
-            <div className="hidden sm:flex items-center gap-1.5 text-xs">
+            <div className="flex items-center gap-1 text-[11px] overflow-x-auto">
               {(
                 [
                   { id: 'all', label: 'Semua' },
                   { id: 'weapon', label: 'Senjata' },
                   { id: 'armor', label: 'Zirah' },
-                  { id: 'accessory', label: 'Aksesori' },
                   { id: 'consumable', label: 'Ramuan' },
+                  { id: 'material', label: 'Bahan & Resep' },
                 ] as const
               ).map((cat) => (
                 <button
                   key={cat.id}
                   onClick={() => setCategoryFilter(cat.id)}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer shrink-0 ${
                     categoryFilter === cat.id
                       ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-stone-400 hover:text-stone-200'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   {cat.label}
@@ -271,171 +338,173 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               ))}
             </div>
           )}
+
+          {activeTab === 'craft' && (
+            <div className="flex items-center gap-1 text-[11px]">
+              {(
+                [
+                  { id: 'all', label: 'Semua Role' },
+                  { id: 'knight', label: 'Knight' },
+                  { id: 'mage', label: 'Mage' },
+                  { id: 'rogue', label: 'Assassin' },
+                ] as const
+              ).map((rf) => (
+                <button
+                  key={rf.id}
+                  onClick={() => setCraftRoleFilter(rf.id)}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                    craftRoleFilter === rf.id
+                      ? 'bg-orange-500/25 text-orange-200 border border-orange-400/50'
+                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/60'
+                  }`}
+                >
+                  {rf.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Tab Content Container */}
-        <div className="flex-1 overflow-y-auto modal-scroll-area p-4 md:p-5 space-y-3">
-          
-          {/* ==================================================== */}
-          {/* TAB 1: BELI (BUY ITEMS) */}
-          {/* ==================================================== */}
+        {/* Feedback Toast */}
+        {feedbackBanner && (
+          <div
+            className={`mx-5 mt-3 px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+              feedbackBanner.ok
+                ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'
+                : 'bg-amber-950/70 border-amber-500/50 text-amber-200'
+            }`}
+          >
+            <span>{feedbackBanner.ok ? '✅' : '⚠️'}</span>
+            <span>{feedbackBanner.text}</span>
+          </div>
+        )}
+
+        {/* Content Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {/* BUY TAB */}
           {activeTab === 'buy' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredShopItems.length === 0 ? (
                 <div className="col-span-full py-12 text-center text-stone-500 text-sm">
-                  Tidak ada barang untuk kategori ini di toko ini.
+                  Tidak ada barang di kategori ini.
                 </div>
               ) : (
                 filteredShopItems.map((entry) => {
                   const it = entry.item;
-                  const qty = it.type === 'consumable' ? getQuantity(it.id) : 1;
-                  const totalCost = entry.price * qty;
-                  const canAfford = playerGold >= totalCost;
-                  const levelSatisfied = !entry.requiredLevel || playerLevel >= entry.requiredLevel;
-                  const rarityStyle = getRarityBadge(it.rarity);
-                  const isWrongClass = entry.forClass && entry.forClass !== 'all' && entry.forClass !== playerClass;
+                  const rStyle = RARITY_STYLES[it.rarity] || RARITY_STYLES.common;
+                  const qty = it.type === 'blueprint' ? 1 : getQty(it.id);
+                  const total = entry.price * qty;
+                  const canAfford = playerGold >= total;
+                  const reqLvl = it.requiredLevel ?? entry.requiredLevel ?? 1;
+                  const isBlueprint = it.type === 'blueprint';
+                  const alreadyUnlocked =
+                    isBlueprint && it.blueprintId && unlockedBlueprints.includes(it.blueprintId);
+                  const isClassMatched =
+                    !entry.forClass || entry.forClass === 'all' || entry.forClass === playerClass;
 
                   return (
                     <div
                       key={it.id}
-                      className="flex flex-col justify-between p-3.5 rounded-2xl bg-stone-900/80 border border-stone-800 hover:border-amber-500/40 transition shadow-sm group"
+                      className={`flex flex-col justify-between p-4 rounded-2xl bg-stone-900/90 border ${rStyle.border}`}
                     >
                       <div>
-                        {/* Top line: Icon, Name, Rarity badge */}
-                        <div className="flex items-start justify-between gap-2.5 pb-2">
+                        <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-3">
-                            <div className="w-11 h-11 rounded-xl bg-stone-950 border border-stone-700 flex items-center justify-center text-2xl shrink-0 group-hover:scale-105 transition">
+                            <div className="w-11 h-11 rounded-xl bg-stone-800/90 border border-stone-700/80 flex items-center justify-center text-2xl shrink-0">
                               {it.icon}
                             </div>
                             <div>
-                              <h4 className="font-bold text-sm text-stone-100 group-hover:text-amber-300 transition">
-                                {it.nameId}
-                              </h4>
-                              <div className="flex items-center gap-2 mt-0.5">
-                                <span
-                                  className={`text-[10px] px-2 py-0.2 rounded-md font-semibold border ${rarityStyle.color}`}
-                                >
-                                  {rarityStyle.label}
+                              <h4 className="font-bold text-sm text-stone-100 leading-tight">{it.nameId}</h4>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                <span className={`text-[10px] font-bold uppercase ${rStyle.badge}`}>
+                                  {rStyle.label}
                                 </span>
-                                {entry.tag && (
-                                  <span className="text-[10px] text-stone-400 font-medium">
-                                    &bull; {entry.tag}
+                                {reqLvl > 1 && (
+                                  <span
+                                    className={`text-[10px] px-1.5 rounded ${
+                                      playerLevel >= reqLvl
+                                        ? 'bg-stone-800 text-amber-300'
+                                        : 'bg-red-950/60 text-red-400'
+                                    }`}
+                                  >
+                                    Lv.{reqLvl}+
+                                  </span>
+                                )}
+                                {!isClassMatched && (
+                                  <span className="text-[10px] px-1.5 rounded bg-red-950/50 text-red-300">
+                                    Role Lain
                                   </span>
                                 )}
                               </div>
                             </div>
                           </div>
-
-                          {/* Price Tag */}
-                          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-stone-950 border border-amber-500/30 text-amber-300 shrink-0">
-                            <Coins className="w-3.5 h-3.5 text-yellow-400" />
-                            <span className="font-mono font-bold text-xs">
-                              {totalCost.toLocaleString('id-ID')}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Description */}
-                        <p className="text-xs text-stone-400 line-clamp-2 my-1.5">
-                          {it.descriptionId}
-                        </p>
-
-                        {/* Stat Pills */}
-                        <div className="flex flex-wrap gap-1.5 my-2 text-[11px]">
-                          {it.stats?.attack && (
-                            <span className="px-2 py-0.5 rounded-md bg-red-950/60 text-red-300 border border-red-900/60 font-medium">
-                              ⚔️ Serangan +{it.stats.attack}
-                            </span>
-                          )}
-                          {it.stats?.defense && (
-                            <span className="px-2 py-0.5 rounded-md bg-blue-950/60 text-blue-300 border border-blue-900/60 font-medium">
-                              🛡️ Pertahanan +{it.stats.defense}
-                            </span>
-                          )}
-                          {it.stats?.hp && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-950/60 text-emerald-300 border border-emerald-900/60 font-medium">
-                              ❤️ HP +{it.stats.hp}
-                            </span>
-                          )}
-                          {it.stats?.mp && (
-                            <span className="px-2 py-0.5 rounded-md bg-cyan-950/60 text-cyan-300 border border-cyan-900/60 font-medium">
-                              💧 MP +{it.stats.mp}
-                            </span>
-                          )}
-                          {it.stats?.speed && (
-                            <span className="px-2 py-0.5 rounded-md bg-teal-950/60 text-teal-300 border border-teal-900/60 font-medium">
-                              ⚡ Lari +{it.stats.speed}
-                            </span>
-                          )}
-                          {it.consumableEffect?.hpRestore && (
-                            <span className="px-2 py-0.5 rounded-md bg-green-950/60 text-green-300 border border-green-900/60 font-medium">
-                              ❤️ Pulihkan {it.consumableEffect.hpRestore} HP
-                            </span>
-                          )}
-                          {it.consumableEffect?.mpRestore && (
-                            <span className="px-2 py-0.5 rounded-md bg-sky-950/60 text-sky-300 border border-sky-900/60 font-medium">
-                              💧 Pulihkan {it.consumableEffect.mpRestore} MP
+                          {entry.tag && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold shrink-0">
+                              {entry.tag}
                             </span>
                           )}
                         </div>
 
-                        {/* Warnings (Level or Class) */}
-                        {entry.requiredLevel && playerLevel < entry.requiredLevel && (
-                          <div className="text-[11px] text-amber-400 flex items-center gap-1 my-1 font-medium">
-                            <AlertCircle className="w-3.5 h-3.5" />
-                            <span>Membutuhkan Karakter Level {entry.requiredLevel}</span>
+                        <p className="text-xs text-stone-400 mt-2">{it.descriptionId}</p>
+
+                        {it.stats && (
+                          <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold">
+                            {it.stats.attack ? <span className="text-red-400">ATK +{it.stats.attack}</span> : null}
+                            {it.stats.defense ? <span className="text-sky-400">DEF +{it.stats.defense}</span> : null}
+                            {it.stats.hp ? <span className="text-emerald-400">HP +{it.stats.hp}</span> : null}
+                            {it.stats.mp ? <span className="text-indigo-400">MP +{it.stats.mp}</span> : null}
+                            {it.stats.speed ? <span className="text-cyan-400">SPD +{it.stats.speed}</span> : null}
                           </div>
                         )}
-                        {isWrongClass && (
-                          <div className="text-[11px] text-stone-400 flex items-center gap-1 my-1">
-                            <span>Dirancang khusus untuk role {entry.tag}</span>
+                        {it.passiveEffect && (
+                          <div className="mt-1.5 text-[11px] text-amber-300 bg-amber-950/35 border border-amber-500/25 rounded px-2 py-0.5">
+                            ✨ {it.passiveEffect.labelId}
                           </div>
                         )}
                       </div>
 
-                      {/* Bottom action row */}
-                      <div className="flex items-center justify-between gap-3 pt-3 border-t border-stone-800/80 mt-2">
-                        {/* Quantity picker for consumables */}
-                        {it.type === 'consumable' ? (
-                          <div className="flex items-center gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
-                            {[1, 5, 10].map((count) => (
-                              <button
-                                key={count}
-                                onClick={() => setQuantity(it.id, count)}
-                                className={`px-2 py-0.5 rounded-lg text-xs font-mono font-bold transition cursor-pointer ${
-                                  qty === count
-                                    ? 'bg-amber-500 text-stone-950'
-                                    : 'text-stone-400 hover:text-white'
-                                }`}
-                              >
-                                {count}x
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="text-xs text-stone-500 font-mono">1 Buah</div>
-                        )}
-
-                        {/* Buy Button */}
-                        <button
-                          disabled={!canAfford || !levelSatisfied}
-                          onClick={() => {
-                            soundManager.playChestOpen();
-                            onBuyItem(it, totalCost, qty);
-                          }}
-                          className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs md:text-sm transition cursor-pointer ${
-                            !canAfford
-                              ? 'bg-stone-800 text-stone-500 border border-stone-700 cursor-not-allowed'
-                              : !levelSatisfied
-                              ? 'bg-stone-800 text-amber-500 border border-amber-900 cursor-not-allowed'
-                              : 'bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-500 hover:to-yellow-500 text-stone-950 border border-amber-300 shadow hover:scale-[1.02] active:scale-[0.98]'
-                          }`}
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>
-                            {!canAfford ? 'Gold Kurang' : !levelSatisfied ? 'Level Rendah' : 'Beli Sekarang'}
+                      <div className="mt-3 pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-amber-300 font-bold text-xs flex items-center gap-1">
+                            <Coins className="w-3.5 h-3.5" />
+                            {total.toLocaleString()} Gold
                           </span>
-                        </button>
+                          {(it.type === 'consumable' || it.type === 'material') && (
+                            <div className="flex items-center bg-stone-950 rounded-lg border border-stone-700 overflow-hidden">
+                              <button
+                                onClick={() => setQty(it.id, qty - 1)}
+                                className="px-2 py-0.5 text-stone-300 hover:bg-stone-800 cursor-pointer"
+                              >
+                                -
+                              </button>
+                              <span className="px-2 text-xs font-bold">{qty}</span>
+                              <button
+                                onClick={() => setQty(it.id, qty + 1)}
+                                className="px-2 py-0.5 text-stone-300 hover:bg-stone-800 cursor-pointer"
+                              >
+                                +
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {alreadyUnlocked ? (
+                          <span className="px-3 py-1.5 rounded-xl bg-stone-800 text-emerald-400 text-xs font-bold border border-emerald-500/30">
+                            ✓ Terbuka
+                          </span>
+                        ) : (
+                          <button
+                            disabled={!canAfford}
+                            onClick={() => handleBuy(entry)}
+                            className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                              canAfford
+                                ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            {canAfford ? (isBlueprint ? 'Buka Resep' : 'Beli') : 'Gold Kurang'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -444,265 +513,431 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             </div>
           )}
 
-          {/* ==================================================== */}
-          {/* TAB 2: JUAL (SELL INVENTORY) */}
-          {/* ==================================================== */}
+          {/* SELL TAB */}
           {activeTab === 'sell' && (
-            <div>
-              <div className="mb-3 px-3 py-2 rounded-xl bg-emerald-950/30 border border-emerald-900/40 text-xs text-emerald-300 flex items-center justify-between">
-                <span>Jual perlengkapan atau rampasan monster yang tidak digunakan untuk mendapatkan Gold tambahan.</span>
-                <span className="font-medium text-stone-400">Harga Jual: ~60% Nilai Asli</span>
-              </div>
-
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {inventory.length === 0 ? (
-                <div className="py-12 text-center text-stone-500 text-sm">
-                  Tas ranselmu kosong. Jelajahi dunia dan kalahkan monster untuk mendapatkan item!
-                </div>
+                <div className="col-span-full py-12 text-center text-stone-500 text-sm">Tas kosong.</div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {inventory.map((it, idx) => {
-                    const sellPrice = Math.max(5, Math.round(it.value * 0.6));
-                    const rarityStyle = getRarityBadge(it.rarity);
-
-                    return (
-                      <div
-                        key={`${it.id}-${idx}`}
-                        className="flex items-center justify-between p-3.5 rounded-2xl bg-stone-900/80 border border-stone-800 hover:border-emerald-500/40 transition shadow-sm"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-xl bg-stone-950 border border-stone-700 flex items-center justify-center text-2xl shrink-0">
-                            {it.icon}
+                inventory.map((it) => {
+                  const sellPrice = Math.max(2, Math.floor((it.value || 10) * 0.6));
+                  const enhLv = it.enhancementLevel || 0;
+                  return (
+                    <div
+                      key={it.id}
+                      className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-stone-900/80 border border-stone-800"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="text-2xl shrink-0">{it.icon}</span>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-stone-100 truncate">
+                            {it.nameId}{' '}
+                            {enhLv > 0 && <span className="text-amber-300">+{enhLv}</span>}
+                            {(it.quantity || 1) > 1 && (
+                              <span className="text-stone-400 ml-1">x{it.quantity}</span>
+                            )}
                           </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="font-bold text-sm text-stone-100">{it.nameId}</h4>
-                              {it.equipped && (
-                                <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">
-                                  Dipakai
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span
-                                className={`text-[10px] px-2 py-0.2 rounded-md font-semibold border ${rarityStyle.color}`}
-                              >
-                                {rarityStyle.label}
-                              </span>
-                              <span className="text-[10px] text-stone-400">
-                                {it.type === 'weapon'
-                                  ? `⚔️ +${it.stats?.attack || 0}`
-                                  : it.type === 'armor'
-                                  ? `🛡️ +${it.stats?.defense || 0}`
-                                  : it.type === 'consumable'
-                                  ? '🧪 Ramuan'
-                                  : '💍 Aksesori'}
-                              </span>
-                            </div>
+                          <div className="text-[11px] text-stone-400">
+                            Harga Jual: <span className="text-emerald-400 font-bold">+{sellPrice} Gold</span>
                           </div>
-                        </div>
-
-                        <div className="flex items-center gap-3 shrink-0">
-                          <div className="text-right">
-                            <span className="text-[10px] text-stone-400 block">Dapat:</span>
-                            <div className="flex items-center gap-1 text-emerald-400 font-mono font-bold text-xs">
-                              <Coins className="w-3.5 h-3.5 text-yellow-400" />
-                              <span>+{sellPrice}</span>
-                            </div>
-                          </div>
-
-                          <button
-                            onClick={() => {
-                              soundManager.playChestOpen();
-                              onSellItem(it, sellPrice);
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-stone-950 font-bold text-xs transition cursor-pointer shadow active:scale-95"
-                          >
-                            Jual
-                          </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                      {it.equipped ? (
+                        <span className="text-[11px] px-2.5 py-1 rounded-lg bg-stone-800 text-stone-400 font-semibold shrink-0">
+                          Dipakai
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => handleSell(it)}
+                          className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition cursor-pointer shrink-0"
+                        >
+                          Jual
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           )}
 
-          {/* ==================================================== */}
-          {/* TAB 3: TEMPA & UPGRADE (BLACKSMITH ONLY) */}
-          {/* ==================================================== */}
-          {activeTab === 'enhance' && currentShop.canEnhance && (
-            <div className="flex flex-col gap-4">
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-orange-950/40 to-amber-950/30 border border-orange-800/40 text-xs text-orange-200 flex items-center justify-between">
-                <div>
-                  <h4 className="font-bold text-amber-300 text-sm flex items-center gap-1.5">
-                    <Anvil className="w-4 h-4 text-orange-400" />
-                    Bengkel Tempa & Penajaman Senjata Master Torvald
-                  </h4>
-                  <p className="text-stone-300 mt-0.5">
-                    Tingkatkan kekuatan serangan senjata atau pertahanan zirah yang sedang kamu pakai (+1, +2, +3...)!
-                  </p>
+          {/* CRAFT TAB */}
+          {activeTab === 'craft' && currentShop.canEnhance && (
+            <div className="space-y-3">
+              <div className="p-3 rounded-2xl bg-gradient-to-r from-orange-950/50 to-amber-950/30 border border-orange-500/35 text-xs text-orange-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Anvil className="w-4 h-4 text-orange-400 shrink-0" />
+                  <span>
+                    Tempa senjata tingkat lanjut menggunakan Material Monster & Cetak Biru!
+                  </span>
                 </div>
+                <span className="text-stone-300 shrink-0">
+                  Resep Terbuka: <strong className="text-amber-300">{unlockedBlueprints.length}</strong> /{' '}
+                  {WEAPON_RECIPES.length}
+                </span>
               </div>
 
-              {enhanceSuccessMsg && (
-                <div className="p-3 rounded-2xl bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-bold flex items-center gap-2 animate-bounce">
-                  <Sparkles className="w-4 h-4" />
-                  <span>{enhanceSuccessMsg}</span>
-                </div>
-              )}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                {sortedRecipes.map((recipe) => {
+                  const weapon = WEAPON_CATALOG[recipe.resultItemId];
+                  if (!weapon) return null;
+                  const rStyle = RARITY_STYLES[weapon.rarity] || RARITY_STYLES.rare;
+                  const blueprintUnlocked =
+                    !recipe.requiresBlueprintUnlock || unlockedBlueprints.includes(recipe.blueprintId);
+                  const hasAllMats = recipe.materials.every(
+                    (req) => countMaterialInInventory(inventory, req.itemId) >= req.count
+                  );
+                  const canAffordGold = playerGold >= recipe.goldCost;
+                  const canCraft = blueprintUnlocked && hasAllMats && canAffordGold;
+                  const roleLabel =
+                    recipe.weaponClass === 'knight'
+                      ? 'Knight'
+                      : recipe.weaponClass === 'mage'
+                        ? 'Mage'
+                        : recipe.weaponSlot === 'bow'
+                          ? 'Assassin • Busur'
+                          : 'Assassin • Belati';
 
-              {equippedEnhanceableItems.length === 0 ? (
-                <div className="py-12 text-center text-stone-500 text-sm">
-                  Tidak ada senjata atau zirah yang sedang dipakai. Pakai perlengkapanmu terlebih dahulu di menu Tas!
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Left: Selector of equipped items */}
-                  <div className="flex flex-col gap-2">
-                    <span className="text-xs font-bold text-stone-400 uppercase tracking-wider">
-                      Pilih Senjata / Zirah yang Dipakai:
-                    </span>
-                    {equippedEnhanceableItems.map((it) => {
-                      const isSelected = selectedEnhanceItem?.id === it.id;
-                      const lvl = it.enhancementLevel || 0;
-                      return (
-                        <button
-                          key={it.id}
-                          onClick={() => {
-                            soundManager.playChestOpen();
-                            setSelectedEnhanceItemId(it.id);
-                          }}
-                          className={`flex items-center justify-between p-3 rounded-2xl border text-left transition cursor-pointer ${
-                            isSelected
-                              ? 'bg-amber-500/15 border-amber-400 text-amber-200'
-                              : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
-                          }`}
-                        >
+                  return (
+                    <div
+                      key={recipe.recipeId}
+                      className={`p-4 rounded-2xl bg-stone-900/90 border ${rStyle.border} flex flex-col justify-between gap-3`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-3">
-                            <span className="text-2xl">{it.icon}</span>
+                            <div className="w-11 h-11 rounded-xl bg-stone-800 border border-stone-700 flex items-center justify-center text-2xl">
+                              {weapon.icon}
+                            </div>
                             <div>
-                              <div className="font-bold text-sm text-stone-100">{it.nameId}</div>
-                              <div className="text-xs text-amber-400 font-mono">
-                                Tingkat Tempa: +{lvl}
+                              <h4 className="font-bold text-sm text-amber-100">{weapon.nameId}</h4>
+                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10px]">
+                                <span className={`font-bold uppercase ${rStyle.badge}`}>{rStyle.label}</span>
+                                <span className="px-1.5 rounded bg-stone-800 text-stone-300 font-semibold">
+                                  {roleLabel}
+                                </span>
+                                <span className="px-1.5 rounded bg-amber-950/60 text-amber-300 font-bold">
+                                  Lv.{recipe.requiredLevel}+
+                                </span>
+                                {weapon.setId && (
+                                  <span className="px-1.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-semibold">
+                                    Set Bonus
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
-                          <div className="text-xs text-stone-400 font-mono">
-                            {it.type === 'weapon'
-                              ? `⚔️ ${it.stats?.attack || 0}`
-                              : `🛡️ ${it.stats?.defense || 0}`}
+
+                          {blueprintUnlocked ? (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold flex items-center gap-1 shrink-0">
+                              <Check className="w-3 h-3" /> Resep Siap
+                            </span>
+                          ) : (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-950/60 text-red-300 border border-red-500/40 font-bold flex items-center gap-1 shrink-0">
+                              <Lock className="w-3 h-3" /> Resep Terkunci
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                          {weapon.stats?.attack ? (
+                            <span className="text-red-400">ATK +{weapon.stats.attack}</span>
+                          ) : null}
+                          {weapon.stats?.defense ? (
+                            <span className="text-sky-400">DEF +{weapon.stats.defense}</span>
+                          ) : null}
+                          {weapon.stats?.hp ? <span className="text-emerald-400">HP +{weapon.stats.hp}</span> : null}
+                          {weapon.stats?.mp ? <span className="text-indigo-400">MP +{weapon.stats.mp}</span> : null}
+                          {weapon.stats?.speed ? (
+                            <span className="text-cyan-400">SPD +{weapon.stats.speed}</span>
+                          ) : null}
+                        </div>
+
+                        {weapon.passiveEffect && (
+                          <div className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-500/25 rounded px-2 py-1">
+                            ✨ {weapon.passiveEffect.labelId}
                           </div>
+                        )}
+
+                        {/* Materials Checklist */}
+                        <div className="pt-1 space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                            Bahan yang Dibutuhkan:
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {recipe.materials.map((req) => {
+                              const matDef = MATERIAL_CATALOG[req.itemId];
+                              const owned = countMaterialInInventory(inventory, req.itemId);
+                              const ok = owned >= req.count;
+                              return (
+                                <div
+                                  key={req.itemId}
+                                  className={`px-2 py-1 rounded-lg border text-[11px] flex items-center justify-between gap-1 ${
+                                    ok
+                                      ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+                                      : 'bg-stone-950/70 border-red-500/30 text-stone-300'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {matDef?.icon || '📦'} {matDef?.nameId || req.itemId}
+                                  </span>
+                                  <span className={`font-black shrink-0 ${ok ? 'text-emerald-400' : 'text-red-400'}`}>
+                                    {owned}/{req.count}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {!blueprintUnlocked && (
+                          <p className="text-[10px] text-amber-300/90 italic">
+                            💡 Sumber Resep: {recipe.sourceHintId} (atau beli di Tab Beli → Bahan & Resep)
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
+                        <span
+                          className={`text-xs font-bold flex items-center gap-1 ${
+                            canAffordGold ? 'text-amber-300' : 'text-red-400'
+                          }`}
+                        >
+                          <Coins className="w-3.5 h-3.5" /> {recipe.goldCost.toLocaleString()} Gold
+                        </span>
+
+                        <button
+                          disabled={!canCraft}
+                          onClick={() => handleForge(recipe)}
+                          className={`px-4 py-1.5 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer ${
+                            canCraft
+                              ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-stone-950 shadow'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Hammer className="w-3.5 h-3.5" />
+                          <span>{blueprintUnlocked ? 'Tempa Senjata' : 'Butuh Resep'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ENHANCE TAB (+1..+15) */}
+          {activeTab === 'enhance' && currentShop.canEnhance && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Item Picker */}
+              <div className="lg:col-span-5 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-stone-400">
+                  Pilih Senjata / Perlengkapan
+                </div>
+                {enhanceableItems.length === 0 ? (
+                  <div className="p-6 rounded-2xl bg-stone-900 border border-stone-800 text-center text-xs text-stone-500">
+                    Tidak ada senjata atau perlengkapan di tas.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                    {enhanceableItems.map((it) => {
+                      const isSelected = selectedEnhanceItem?.id === it.id;
+                      const lv = it.enhancementLevel || 0;
+                      const slotTag =
+                        it.type === 'weapon'
+                          ? inferWeaponClassAndSlot(it).weaponSlot === 'bow'
+                            ? 'Busur'
+                            : inferWeaponClassAndSlot(it).weaponSlot === 'dagger'
+                              ? 'Belati'
+                              : 'Utama'
+                          : it.type === 'armor'
+                            ? 'Zirah'
+                            : 'Cincin';
+                      return (
+                        <button
+                          key={it.id}
+                          onClick={() => setSelectedEnhanceItemId(it.id)}
+                          className={`w-full text-left p-3 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                            isSelected
+                              ? 'bg-cyan-950/50 border-cyan-400 shadow'
+                              : 'bg-stone-900/80 border-stone-800 hover:bg-stone-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="text-xl shrink-0">{it.icon}</span>
+                            <div className="min-w-0">
+                              <div className="font-bold text-xs text-stone-100 truncate">
+                                {it.nameId} {lv > 0 && <span className="text-amber-300">+{lv}</span>}
+                              </div>
+                              <div className="text-[10px] text-stone-400 flex items-center gap-2">
+                                <span>{slotTag}</span>
+                                {it.stats?.attack ? <span className="text-red-400">ATK +{it.stats.attack}</span> : null}
+                                {it.equipped && <span className="text-emerald-400 font-bold">• Dipakai</span>}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-stone-950 border border-stone-700 text-amber-300 font-bold shrink-0">
+                            +{lv}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
+                )}
+              </div>
 
-                  {/* Right: Upgrade Preview Card */}
-                  {selectedEnhanceItem && (
-                    <div className="p-4 rounded-3xl bg-stone-900/90 border-2 border-orange-500/40 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between pb-3 border-b border-stone-800">
-                          <div>
-                            <span className="text-xs text-orange-400 font-bold uppercase tracking-wider">
-                              Hasil Penempaan
-                            </span>
-                            <h3 className="text-base font-black text-amber-300 mt-0.5">
-                              {selectedEnhanceItem.nameId}
-                            </h3>
-                          </div>
-                          <div className="w-12 h-12 rounded-2xl bg-orange-950/60 border border-orange-500 flex items-center justify-center text-3xl">
-                            {selectedEnhanceItem.icon}
-                          </div>
+              {/* Detail & Enhance Action */}
+              <div className="lg:col-span-7">
+                {selectedEnhanceItem && enhancePlan ? (
+                  <div className="p-5 rounded-2xl bg-gradient-to-b from-stone-900 to-stone-950 border border-cyan-500/40 space-y-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-stone-800 border border-cyan-500/40 flex items-center justify-center text-2xl">
+                          {selectedEnhanceItem.icon}
                         </div>
-
-                        {/* Stat Comparison Before -> After */}
-                        <div className="py-4 space-y-2.5">
-                          <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                            <span className="text-stone-400">Tingkat Penempaan:</span>
-                            <div className="flex items-center gap-2 font-mono font-bold">
-                              <span className="text-stone-400">+{currentEnhanceLvl}</span>
-                              <ArrowRight className="w-3.5 h-3.5 text-amber-400" />
-                              <span className="text-amber-300 text-sm">+{currentEnhanceLvl + 1}</span>
-                            </div>
-                          </div>
-
-                          {selectedEnhanceItem.type === 'weapon' && (
-                            <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                              <span className="text-red-300 flex items-center gap-1">
-                                ⚔️ Daya Serang:
-                              </span>
-                              <div className="flex items-center gap-2 font-mono font-bold">
-                                <span className="text-stone-400">
-                                  {selectedEnhanceItem.stats?.attack || 8}
-                                </span>
-                                <ArrowRight className="w-3.5 h-3.5 text-red-400" />
-                                <span className="text-red-400 text-sm">
-                                  {(selectedEnhanceItem.stats?.attack || 8) +
-                                    Math.round(4 + (currentEnhanceLvl + 1) * 1.5)}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-
-                          {selectedEnhanceItem.type === 'armor' && (
-                            <div className="flex items-center justify-between p-2.5 rounded-xl bg-stone-950 border border-stone-800 text-xs">
-                              <span className="text-blue-300 flex items-center gap-1">
-                                🛡️ Pertahanan:
-                              </span>
-                              <div className="flex items-center gap-2 font-mono font-bold">
-                                <span className="text-stone-400">
-                                  {selectedEnhanceItem.stats?.defense || 5}
-                                </span>
-                                <ArrowRight className="w-3.5 h-3.5 text-blue-400" />
-                                <span className="text-blue-400 text-sm">
-                                  {(selectedEnhanceItem.stats?.defense || 5) +
-                                    Math.round(3 + (currentEnhanceLvl + 1) * 1.2)}
-                                </span>
-                              </div>
-                            </div>
-                          )}
+                        <div>
+                          <h4 className="font-black text-base text-amber-200">{selectedEnhanceItem.nameId}</h4>
+                          <p className="text-xs text-stone-400">
+                            Level Tempa: <strong className="text-amber-300">+{enhancePlan.currentLevel}</strong> / +
+                            {MAX_ENHANCE_LEVEL}
+                          </p>
                         </div>
                       </div>
-
-                      {/* Forge Action Button */}
-                      <div className="pt-3 border-t border-stone-800 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-1.5 text-amber-300 font-mono font-bold text-sm">
-                          <Coins className="w-4 h-4 text-yellow-400" />
-                          <span>Biaya: {enhanceCost} Gold</span>
-                        </div>
-
-                        <button
-                          disabled={playerGold < enhanceCost}
-                          onClick={handleTriggerEnhance}
-                          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl font-black text-xs md:text-sm transition cursor-pointer ${
-                            playerGold < enhanceCost
-                              ? 'bg-stone-800 text-stone-500 border border-stone-700 cursor-not-allowed'
-                              : 'bg-gradient-to-r from-orange-600 via-amber-600 to-yellow-600 text-stone-950 border border-yellow-300 shadow hover:scale-105 active:scale-95'
+                      <div className="text-right">
+                        <div className="text-[10px] text-stone-400 uppercase font-bold">Peluang Sukses</div>
+                        <div
+                          className={`text-lg font-black ${
+                            enhancePlan.successRate >= 1
+                              ? 'text-emerald-400'
+                              : enhancePlan.successRate >= 0.8
+                                ? 'text-sky-400'
+                                : enhancePlan.successRate >= 0.6
+                                  ? 'text-amber-400'
+                                  : 'text-orange-400'
                           }`}
                         >
-                          <Anvil className="w-4 h-4" />
-                          <span>{playerGold < enhanceCost ? 'Gold Kurang' : 'Tempa Sekarang!'}</span>
-                        </button>
+                          {Math.round(enhancePlan.successRate * 100)}%
+                        </div>
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
+
+                    {enhancePlan.isMax ? (
+                      <div className="p-4 rounded-xl bg-amber-950/50 border border-amber-400/50 text-center text-sm font-bold text-amber-200">
+                        ✨ Senjata ini telah mencapai batas maksimal (+15) dengan Aura Mitik Penuh!
+                      </div>
+                    ) : (
+                      <>
+                        {/* Stat Preview */}
+                        <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-stone-950/90 border border-stone-800 text-xs">
+                          <div>
+                            <div className="text-[10px] text-stone-400 uppercase font-bold mb-1">Sekarang (+{enhancePlan.currentLevel})</div>
+                            <div className="space-y-0.5 font-semibold">
+                              {selectedEnhanceItem.stats?.attack ? (
+                                <div className="text-stone-200">ATK: +{selectedEnhanceItem.stats.attack}</div>
+                              ) : null}
+                              {selectedEnhanceItem.stats?.defense ? (
+                                <div className="text-stone-300">DEF: +{selectedEnhanceItem.stats.defense}</div>
+                              ) : null}
+                              {selectedEnhanceItem.stats?.hp ? (
+                                <div className="text-stone-300">HP: +{selectedEnhanceItem.stats.hp}</div>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-cyan-400 uppercase font-bold mb-1">
+                              Setelah Berhasil (+{enhancePlan.nextLevel})
+                            </div>
+                            <div className="space-y-0.5 font-bold">
+                              {previewEnhancedStats?.attack ? (
+                                <div className="text-emerald-400">ATK: +{previewEnhancedStats.attack} (+8% base)</div>
+                              ) : null}
+                              {previewEnhancedStats?.defense ? (
+                                <div className="text-sky-300">DEF: +{previewEnhancedStats.defense}</div>
+                              ) : null}
+                              {previewEnhancedStats?.hp ? (
+                                <div className="text-emerald-300">HP: +{previewEnhancedStats.hp}</div>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Aura Progression Info */}
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span
+                            className={`px-2.5 py-1 rounded-lg border ${
+                              enhancePlan.nextLevel >= 7
+                                ? 'bg-cyan-950/50 border-cyan-400/50 text-cyan-200 font-bold'
+                                : 'bg-stone-900 border-stone-800 text-stone-400'
+                            }`}
+                          >
+                            +7 s.d. +11: Aura Kilau Senjata 3D
+                          </span>
+                          <span
+                            className={`px-2.5 py-1 rounded-lg border ${
+                              enhancePlan.nextLevel >= 12
+                                ? 'bg-amber-950/60 border-amber-400/60 text-amber-200 font-bold'
+                                : 'bg-stone-900 border-stone-800 text-stone-400'
+                            }`}
+                          >
+                            +12 s.d. +15: Cincin Energi Mitik Bercahaya!
+                          </span>
+                        </div>
+
+                        {/* Safe Fail Guarantee */}
+                        <div className="px-3 py-2 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-[11px] text-emerald-200 flex items-center gap-2">
+                          <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <span>
+                            <strong>Sistem Enhance Aman:</strong> Kegagalan hanya menghabiskan Batu Tempa & Gold —{' '}
+                            <strong>senjata tidak pernah hancur atau turun level (+)</strong>.
+                          </span>
+                        </div>
+
+                        {/* Costs & Action */}
+                        <div className="pt-2 border-t border-stone-800 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 text-xs font-bold">
+                            <span
+                              className={`flex items-center gap-1 ${
+                                enhanceStoneCount >= enhancePlan.stones ? 'text-cyan-300' : 'text-red-400'
+                              }`}
+                            >
+                              💎 {enhancePlan.stones} Batu Tempa
+                            </span>
+                            <span
+                              className={`flex items-center gap-1 ${
+                                playerGold >= enhancePlan.gold ? 'text-amber-300' : 'text-red-400'
+                              }`}
+                            >
+                              🪙 {enhancePlan.gold.toLocaleString()} Gold
+                            </span>
+                          </div>
+
+                          <button
+                            disabled={
+                              enhanceStoneCount < enhancePlan.stones || playerGold < enhancePlan.gold
+                            }
+                            onClick={handleEnhance}
+                            className={`px-5 py-2 rounded-xl font-black text-xs transition flex items-center gap-1.5 cursor-pointer ${
+                              enhanceStoneCount >= enhancePlan.stones && playerGold >= enhancePlan.gold
+                                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg'
+                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
+                          >
+                            <Sword className="w-3.5 h-3.5" />
+                            <span>✨ Enhance (+{enhancePlan.nextLevel})</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl bg-stone-900 border border-stone-800 text-center text-xs text-stone-400">
+                    Pilih senjata di panel sebelah kiri untuk mulai menempa kekuatan!
+                  </div>
+                )}
+              </div>
             </div>
           )}
-
         </div>
-
-        {/* Modal Footer Info */}
-        <div className="px-5 py-3 bg-stone-900/90 border-t border-stone-800 flex items-center justify-between text-xs text-stone-400">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <span>Kunjungi NPC penjual di sekitar desa atau pantai untuk berbelanja kapan saja!</span>
-          </div>
-          <span className="font-mono text-stone-500 hidden sm:inline">Tekan ESC untuk Menutup</span>
-        </div>
-
       </div>
     </div>
   );

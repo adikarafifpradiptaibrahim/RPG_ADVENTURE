@@ -78,6 +78,7 @@ interface GraphicsSettingsModalProps {
   onToggleSpectator?: (next: boolean) => void;
   onSetTimeOfDay?: (normalizedTime: number) => void;
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
+  onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
 }
 
 export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
@@ -95,6 +96,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
   onToggleSpectator,
   onSetTimeOfDay,
   onSetCharacterLevel,
+  onGrantCraftingPack,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -1262,6 +1264,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                 onToggleSpectator={onToggleSpectator}
                 onSetTimeOfDay={onSetTimeOfDay}
                 onSetCharacterLevel={onSetCharacterLevel}
+                onGrantCraftingPack={onGrantCraftingPack}
               />
             </div>
           )}

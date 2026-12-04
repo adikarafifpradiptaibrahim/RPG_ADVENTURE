@@ -1,5 +1,6 @@
 import { CharacterClass, Item, PlayerStats, Quest } from '../../types/game';
 import { sanitizePlayerStats } from '../player';
+import { migrateLegacyInventory } from '../craftingSystem';
 import {
   GraphicsSettings,
   PC_GRAPHICS_PRESETS,
@@ -207,7 +208,9 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
         if (rData && rData.stats) {
           roleSaves[key] = {
             stats: sanitizePlayerStats(rData.stats, key),
-            inventory: Array.isArray(rData.inventory) ? rData.inventory : [],
+            inventory: Array.isArray(rData.inventory)
+              ? migrateLegacyInventory(rData.inventory, key)
+              : [],
             quests: Array.isArray(rData.quests) ? rData.quests : [],
             lastPosition: rData.lastPosition || { x: 20, y: 0, z: -48 },
             lastSafeExteriorPos: rData.lastSafeExteriorPos,

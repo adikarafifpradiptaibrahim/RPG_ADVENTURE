@@ -11,6 +11,8 @@ import {
   RegionInfo,
   SkillSlotKey,
   SubclassId,
+  WeaponPassiveEffect,
+  WeaponSetBonus,
 } from '../../types/game';
 import {
   DEFAULT_SKILL_LEVELS,
@@ -19,7 +21,14 @@ import {
   grantPlayerExp,
 } from '../player';
 import { soundManager } from '../audio';
-import { BOSS_UNIQUE_LOOT, CHEST_LOOT_POOL, MONSTER_MATERIALS } from '../data';
+import {
+  BLUEPRINT_CATALOG,
+  BOSS_UNIQUE_LOOT,
+  CHEST_LOOT_POOL,
+  MATERIAL_CATALOG,
+  MONSTER_MATERIALS,
+} from '../data';
+import { getActiveAssassinSetBonus, getEquippedWeapons } from '../craftingSystem';
 import { getCurrentRegion } from '../mapData';
 import { isPointOnRoad, getProceduralContinentHeight, isDesertBiome } from '../mapSampler';
 export { isDesertBiome };
@@ -44,6 +53,8 @@ import {
   animateHunterBowAim,
   animateHunterSkyVolley,
   animateHunterSwim,
+  applyEquippedWeaponsToPlayerMesh,
+  animateWeaponEnhanceAuras,
 } from './models';
 export { USE_LEGACY_KNIGHT, USE_LEGACY_MAGE, USE_LEGACY_HUNTER };
 import { setPlayerSwimWeaponsHidden } from './swimAnimation';
@@ -614,6 +625,53 @@ export class GameEngine {
     subclass: null,
   };
 
+  private equippedWeaponsState: {
+    main?: Item;
+    dagger?: Item;
+    bow?: Item;
+    setBonus: WeaponSetBonus | null;
+  } = { setBonus: null };
+
+  public syncEquippedWeapons(items: Item[]) {
+    const equipped = getEquippedWeapons(items, this.charClass);
+    const setBonus = getActiveAssassinSetBonus(items, this.charClass);
+    this.equippedWeaponsState = {
+      main: equipped.main,
+      dagger: equipped.dagger,
+      bow: equipped.bow,
+      setBonus,
+    };
+    this.applyWeaponModelsToCurrentMesh();
+  }
+
+  private applyWeaponModelsToCurrentMesh() {
+    if (!this.playerMesh) return;
+    const { main, dagger, bow } = this.equippedWeaponsState;
+    applyEquippedWeaponsToPlayerMesh(this.playerMesh, {
+      mainStyle: main?.visualStyle,
+      mainEnhance: main?.enhancementLevel || 0,
+      daggerStyle: dagger?.visualStyle,
+      daggerEnhance: dagger?.enhancementLevel || 0,
+      bowStyle: bow?.visualStyle,
+      bowEnhance: bow?.enhancementLevel || 0,
+    });
+    if (this.charClass === 'rogue') {
+      this.syncHunterWeaponModel();
+    }
+    if (this.isSwimming) {
+      setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
+    }
+  }
+
+  private getActiveCombatWeapon(): Item | undefined {
+    if (this.charClass === 'rogue') {
+      return this.hunterWeaponMode === 'bow'
+        ? this.equippedWeaponsState.bow || this.equippedWeaponsState.dagger
+        : this.equippedWeaponsState.dagger || this.equippedWeaponsState.bow;
+    }
+    return this.equippedWeaponsState.main;
+  }
+
   public syncPlayerStats(stats: Partial<PlayerStats>) {
     const prevGender = this.playerGender;
     Object.assign(this.currentStats, stats);
@@ -691,6 +749,94 @@ export class GameEngine {
     enemy.bleedDps = Math.max(enemy.bleedDps || 0, Math.round(dps * bleedMult));
     if (enemy.bleedTickTimer === undefined || enemy.bleedTickTimer <= 0) {
       enemy.bleedTickTimer = 0.5;
+    }
+  }
+
+  private spawnChainLightningArc(fromPos: THREE.Vector3, toPos: THREE.Vector3, colorHex = 0x22d3ee) {
+    if (this.chainLightningPool.length === 0) return;
+    const bolt = this.chainLightningPool[this.chainLightningNextIndex];
+    this.chainLightningNextIndex = (this.chainLightningNextIndex + 1) % this.chainLightningPool.length;
+    const segments = 9;
+    const posAttr = bolt.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let s = 0; s <= segments; s++) {
+      const t = s / segments;
+      const jitter = s === 0 || s === segments ? 0 : 0.42;
+      const lx = THREE.MathUtils.lerp(fromPos.x, toPos.x, t) + (Math.random() - 0.5) * jitter;
+      const ly =
+        THREE.MathUtils.lerp(fromPos.y + 1.15, toPos.y + 1.15, t) +
+        (s === 0 || s === segments ? 0 : (Math.random() - 0.3) * 0.45);
+      const lz = THREE.MathUtils.lerp(fromPos.z, toPos.z, t) + (Math.random() - 0.5) * jitter;
+      posAttr.setXYZ(s, lx, ly, lz);
+    }
+    posAttr.needsUpdate = true;
+    bolt.mat.color.setHex(colorHex);
+    bolt.mat.opacity = 1.0;
+    bolt.elapsed = 0;
+    bolt.active = true;
+    bolt.line.visible = true;
+  }
+
+  private triggerWeaponPassiveEffect(
+    enemy: (typeof this.enemies)[0],
+    actualDamage: number,
+    passive: WeaponPassiveEffect | undefined
+  ) {
+    if (!passive || Math.random() > passive.chance) return;
+
+    const hitPos = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+    if (passive.type === 'burn') {
+      const dps = Math.max(6, Math.round(actualDamage * (passive.value || 0.25)));
+      this.applyBurnToEnemy(enemy, dps, 4.0);
+      this.spawnSparks(hitPos, 0xf97316, 8, 3.6);
+      this.callbacks.onAddFloatingText('🔥 TERBAKAR!', '#fb923c', 'info');
+    } else if (passive.type === 'frostbite') {
+      enemy.slowFactor = Math.max(enemy.slowFactor || 0, passive.value || 0.35);
+      enemy.slowTimer = Math.max(enemy.slowTimer || 0, 3.0);
+      this.spawnSparks(hitPos, 0x38bdf8, 8, 3.2);
+      this.callbacks.onAddFloatingText('❄️ BEKU!', '#38bdf8', 'info');
+    } else if (passive.type === 'lifesteal') {
+      const healAmt = Math.max(3, Math.round(actualDamage * (passive.value || 0.14)));
+      this.callbacks.onUpdateStats((s) => ({
+        ...s,
+        hp: Math.min(s.maxHp, s.hp + healAmt),
+      }));
+      this.spawnSparks(this.playerPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x10b981, 6, 2.8);
+      this.callbacks.onAddFloatingText(`+${healAmt} HP`, '#34d399', 'heal');
+    } else if (passive.type === 'armor_shred') {
+      enemy.armorBreakBonus = Math.max(enemy.armorBreakBonus || 0, passive.value || 0.22);
+      enemy.armorBreakTimer = Math.max(enemy.armorBreakTimer || 0, 4.0);
+      this.spawnSparks(hitPos, 0xfbbf24, 7, 3.5);
+      this.callbacks.onAddFloatingText('💥 ZIRAH RETAK!', '#fbbf24', 'info');
+    } else if (passive.type === 'chain_lightning') {
+      const maxJumpDist = 8.5;
+      const nearbyTargets = this.enemies
+        .filter(
+          (other) =>
+            other !== enemy &&
+            !other.data.isDead &&
+            !other.isIndoorDummy &&
+            other.mesh.position.distanceTo(enemy.mesh.position) <= maxJumpDist
+        )
+        .sort(
+          (a, b) =>
+            a.mesh.position.distanceTo(enemy.mesh.position) -
+            b.mesh.position.distanceTo(enemy.mesh.position)
+        )
+        .slice(0, 2);
+
+      const chainDmg = Math.max(4, Math.round(actualDamage * (passive.value || 0.42)));
+      soundManager.playChainLightning();
+      if (nearbyTargets.length > 0) {
+        let prevPos = enemy.mesh.position;
+        for (const nt of nearbyTargets) {
+          this.spawnChainLightningArc(prevPos, nt.mesh.position, 0x22d3ee);
+          this.damageEnemy(nt, chainDmg, false, 0.15, false);
+          prevPos = nt.mesh.position;
+        }
+        this.callbacks.onAddFloatingText('⚡ RANTAI PETIR!', '#22d3ee', 'info');
+      } else {
+        this.spawnSparks(hitPos, 0x22d3ee, 10, 4.2);
+      }
     }
   }
 
@@ -821,6 +967,15 @@ export class GameEngine {
     dirZ: number;
   }> = [];
   private crescentSlashNextIndex = 0;
+
+  private chainLightningPool: Array<{
+    line: THREE.Line;
+    mat: THREE.LineBasicMaterial;
+    active: boolean;
+    elapsed: number;
+    duration: number;
+  }> = [];
+  private chainLightningNextIndex = 0;
 
   private shadowStepPool: Array<{
     group: THREE.Group;
@@ -2792,6 +2947,7 @@ export class GameEngine {
     if (this.isSwimming) {
       setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
     }
+    this.applyWeaponModelsToCurrentMesh();
   }
 
   // ==========================================
@@ -3570,6 +3726,9 @@ export class GameEngine {
       isDead: false,
       dropItems: [
         { item: CHEST_LOOT_POOL[0], chance: 1.0 }, // Azure Crystal Claymore
+        { item: BOSS_UNIQUE_LOOT.titanSword, chance: 0.7 },
+        { item: BLUEPRINT_CATALOG.bp_sword_obsidian_titan, chance: 1.0 },
+        { item: BLUEPRINT_CATALOG.bp_staff_solaria_sun, chance: 0.75 },
       ],
     };
 
@@ -3939,8 +4098,13 @@ export class GameEngine {
       isDead: false,
       dropItems: [
         { item: BOSS_UNIQUE_LOOT.ignisStaff, chance: 1.0 },
+        { item: BOSS_UNIQUE_LOOT.ignisSword, chance: 0.75 },
         { item: BOSS_UNIQUE_LOOT.ignisArmor, chance: 1.0 },
         { item: CHEST_LOOT_POOL[1], chance: 1.0 }, // Aegis Guardian Armor
+        { item: BLUEPRINT_CATALOG.bp_sword_ignis, chance: 1.0 },
+        { item: BLUEPRINT_CATALOG.bp_staff_ignis, chance: 1.0 },
+        { item: BLUEPRINT_CATALOG.bp_dagger_obsidian, chance: 1.0 },
+        { item: BLUEPRINT_CATALOG.bp_bow_obsidian, chance: 1.0 },
       ],
     };
 
@@ -3988,6 +4152,8 @@ export class GameEngine {
         { item: BOSS_UNIQUE_LOOT.jarrusDagger, chance: 1.0 },
         { item: BOSS_UNIQUE_LOOT.jarrusBow, chance: 1.0 },
         { item: CHEST_LOOT_POOL[2], chance: 1.0 }, // Ring of the Swift Wind
+        { item: BLUEPRINT_CATALOG.bp_dagger_jarrus, chance: 1.0 },
+        { item: BLUEPRINT_CATALOG.bp_bow_jarrus, chance: 1.0 },
       ],
     };
 
@@ -7999,6 +8165,30 @@ export class GameEngine {
       });
     }
 
+    // 3b. Pre-allocated Chain Lightning Zigzag Arc Pool (4 bolts, ZERO PointLight)
+    for (let i = 0; i < 4; i++) {
+      const geo = new THREE.BufferGeometry();
+      const positions = new Float32Array(10 * 3);
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      line.visible = false;
+      this.scene.add(line);
+      this.chainLightningPool.push({
+        line,
+        mat,
+        active: false,
+        elapsed: 0,
+        duration: 0.2,
+      });
+    }
+
     // 4. Shadow Step Silhouettes Pool (8 pre-allocated silhouettes)
     const stepTorsoGeom = new THREE.BoxGeometry(0.7, 0.9, 0.4);
     const stepHeadGeom = new THREE.BoxGeometry(0.45, 0.45, 0.45);
@@ -9416,6 +9606,19 @@ export class GameEngine {
       item.group.position.x += item.dirX * delta * 2.8;
       item.group.position.y += item.dirY * delta * 2.8;
       item.group.position.z += item.dirZ * delta * 2.8;
+    }
+
+    // Update active chain lightning arcs
+    for (let i = 0; i < this.chainLightningPool.length; i++) {
+      const bolt = this.chainLightningPool[i];
+      if (!bolt.active) continue;
+      bolt.elapsed += delta;
+      if (bolt.elapsed >= bolt.duration) {
+        bolt.active = false;
+        bolt.line.visible = false;
+        continue;
+      }
+      bolt.mat.opacity = 1 - bolt.elapsed / bolt.duration;
     }
 
     // Update active shadow step silhouettes
@@ -13349,207 +13552,6 @@ export class GameEngine {
       item.vz = Math.sin(angle) * (2.6 + Math.random() * 2.2);
       item.riseSpeed = 0.32 + Math.random() * 0.25;
       item.growRate = 0.52;
-      item.elapsed = 0;
-      item.duration = 3.5;
-      item.active = true;
-      item.mesh.visible = true;
-    }
-
-    this.spawnShockwaveRing(origin, 0x9ca3af, 6.5, 0.7);
-    this._scratchVec1.set(origin.x, origin.y + 0.7, origin.z);
-    this.spawnSparks(this._scratchVec1, 0xd1d5db, 14, 3.8);
-    this.triggerCameraShake(0.16);
-  }
-
-  private spawnShadowDecoyDispelPuffs(pos: THREE.Vector3) {
-    const count = Math.min(10, this.smokePuffPool.length);
-    for (let i = 0; i < count; i++) {
-      const item = this.smokePuffPool[this.smokePuffNextIndex];
-      this.smokePuffNextIndex = (this.smokePuffNextIndex + 1) % this.smokePuffPool.length;
-      const angle = (i / count) * Math.PI * 2;
-      item.mesh.position.set(
-        pos.x + Math.cos(angle) * 0.35,
-        pos.y + 0.55 + Math.random() * 0.9,
-        pos.z + Math.sin(angle) * 0.35
-      );
-      item.mesh.scale.setScalar(0.5 + Math.random() * 0.35);
-      item.mat.color.setHex(i % 3 === 0 ? 0x67e8f9 : i % 2 === 0 ? 0x9ca3af : 0x6b7280);
-      item.baseOpacity = 0.56;
-      item.mat.opacity = 0.56;
-      item.vx = Math.cos(angle) * (1.5 + Math.random() * 1.1);
-      item.vz = Math.sin(angle) * (1.5 + Math.random() * 1.1);
-      item.riseSpeed = 0.65;
-      item.growRate = 0.75;
-      item.elapsed = 0;
-      item.duration = 0.9;
-      item.active = true;
-      item.mesh.visible = true;
-    }
-  }
-
-  // Helper to dynamically align player facing direction to active movement or closest 360Ã‚Â° enemy
-  private alignPlayerOrientationToInputOrTarget(maxTargetRange = 18): void {
-    if (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active && this.mobileAimWorldDir.lengthSq() > 0.01) {
-      this.playerRotationY = Math.atan2(this.mobileAimWorldDir.x, this.mobileAimWorldDir.z);
-      if (this.playerMesh?.group) {
-        this.playerMesh.group.rotation.y = this.playerRotationY;
-      }
-      return;
-    }
-
-    let inputForward = 0;
-    let inputRight = 0;
-    if (this.isKeyPressed('w', 'arrowup')) inputForward += 1;
-    if (this.isKeyPressed('s', 'arrowdown')) inputForward -= 1;
-    if (this.isKeyPressed('a', 'arrowleft')) inputRight -= 1;
-    if (this.isKeyPressed('d', 'arrowright')) inputRight += 1;
-
-    const joyX = this.joystickVector?.x || 0;
-    const joyY = this.joystickVector?.y || 0;
-    const joyMag = Math.hypot(joyX, joyY);
-    if (joyMag > 0.12) {
-      inputRight += joyX;
-      inputForward -= joyY;
-    }
-
-    const camFwdX = -Math.sin(this.cameraAngleH);
-    const camFwdZ = -Math.cos(this.cameraAngleH);
-    const camRightX = Math.cos(this.cameraAngleH);
-    const camRightZ = -Math.sin(this.cameraAngleH);
-
-    const moveDirX = camFwdX * inputForward + camRightX * inputRight;
-    const moveDirZ = camFwdZ * inputForward + camRightZ * inputRight;
-    const inputMag = Math.hypot(moveDirX, moveDirZ);
-
-    if (inputMag > 0.08) {
-      // Direct attack to movement direction (depan, belakang, kiri, kanan)
-      this.playerRotationY = Math.atan2(moveDirX, moveDirZ);
-      this.playerMesh.group.rotation.y = this.playerRotationY;
-      return;
-    }
-
-    // If standing still, lock onto closest enemy in full 360 degrees
-    let closestEnemy: (typeof this.enemies)[0] | null = null;
-    let minDistance = maxTargetRange;
-    for (const enemy of this.enemies) {
-      if (enemy.data.isDead) continue;
-      const dist = this.playerPos.distanceTo(enemy.mesh.position);
-      if (dist < minDistance) {
-        minDistance = dist;
-        closestEnemy = enemy;
-      }
-    }
-
-    if (closestEnemy) {
-      const dx = closestEnemy.mesh.position.x - this.playerPos.x;
-      const dz = closestEnemy.mesh.position.z - this.playerPos.z;
-      this.playerRotationY = Math.atan2(dx, dz);
-      this.playerMesh.group.rotation.y = this.playerRotationY;
-    }
-  }
-
-  // 360-degree blade spin VFX (pooled full circular cutting discs, radial energy spikes & sparks)
-  private spawn360BladeSpinVfx(color: number, radius = 3.8, customCenter?: THREE.Vector3) {
-    const origin = customCenter || this.playerPos;
-    const centerPos = this._scratchVec1.copy(origin);
-    centerPos.y += 1.1;
-
-    if (this.bladeSpin360Pool.length > 0) {
-      const item = this.bladeSpin360Pool[this.bladeSpin360NextIndex];
-      this.bladeSpin360NextIndex = (this.bladeSpin360NextIndex + 1) % this.bladeSpin360Pool.length;
-      item.group.position.copy(centerPos);
-      item.baseRadius = radius;
-      item.group.scale.set(0.6 * radius, 0.6 * radius, 0.6 * radius);
-      item.matOuter.color.setHex(color);
-      item.spokeMat.color.setHex(color);
-      item.matOuter.opacity = 0.9;
-      item.matInner.opacity = 0.95;
-      item.spokeMat.opacity = 0.85;
-      item.elapsed = 0;
-      item.duration = 0.32;
-      item.active = true;
-      item.group.visible = true;
-    }
-
-    this.spawnShockwaveRing(origin, color, radius * 1.25, 0.38);
-    this.spawnSparks(centerPos, color, 18, 5.5);
-    this.spawnSparks(centerPos, 0xffffff, 8, 4.0);
-    if (!customCenter) {
-      this.triggerCameraShake(0.24);
-    }
-  }
-
-  // Hunter Arrow Projectile Spawner (Aerodynamic Wind Spiral and sonic muzzle pop)
-  private spawnHunterArrow(
-    aimDirection?: THREE.Vector3,
-    isSkill = false,
-    bonusDmgMult = 1.0,
-    customSpawnPos?: THREE.Vector3,
-    isRemote = false,
-    customSpeed?: number,
-    isPiercing = false,
-    isCripplingSlow = false,
-    forceAmbushCrit = false
-  ) {
-    const fwd = aimDirection
-      ? aimDirection.clone().normalize()
-      : new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
-
-    const spawnPos = customSpawnPos
-      ? customSpawnPos.clone().add(fwd.clone().multiplyScalar(0.6)).add(new THREE.Vector3(0, 1.4, 0))
-      : this.playerPos.clone().add(fwd.clone().multiplyScalar(1.0)).add(new THREE.Vector3(0, 1.4, 0));
-
-    const speed = customSpeed || (isSkill ? 32.0 : 28.0);
-    const pooled = this.acquirePooledArrow(isPiercing);
-    const arrowObj = pooled.root;
-    arrowObj.position.copy(spawnPos);
-    arrowObj.rotation.y = Math.atan2(fwd.x, fwd.z);
-    arrowObj.rotation.x = -Math.atan2(fwd.y, Math.hypot(fwd.x, fwd.z));
-
-    if (isRemote) {
-      this.activeProjectiles.push({
-        object: arrowObj,
-        direction: fwd,
-        speed,
-        lifetime: isPiercing ? 1.5 : 1.1,
-        damage: 0,
-        isCrit: false,
-        vfxType: isSkill ? 'hunter_arrow_rain' : 'hunter_arrow',
-        isPiercing,
-        hitEnemyIds: isPiercing ? new Set<string>() : undefined,
-        distanceTraveled: 0,
-        pooledArrow: pooled,
-        isCripplingSlow,
-      });
-      return;
-    }
-
-    const stats = this.currentStats;
-    // Wind-Piercer Full Charge grants +25% Bonus Critical Chance; Stealth Ambush forces Crit
-    const rogueCritBonus = this.charClass === 'rogue' ? Math.min(0.15, (stats.level - 1) * 0.002) : 0;
-    const critChance = Math.min(0.85, (isPiercing ? 0.47 : 0.22) + stats.agility * 0.015 + rogueCritBonus);
-    const isCrit = forceAmbushCrit || Math.random() < critChance;
-    const tierMult = 1 + (this.playerTier - 1) * 0.25;
-    const rangerDmgMult = this.charClass === 'rogue' && this.getActiveSubclass() === 'astral_ranger' ? 1.20 : 1.0;
-    const baseDmg = (stats.baseAttack + stats.agility * 2.2) * tierMult * bonusDmgMult * this.getSkillPowerMult('basic') * rangerDmgMult;
-    const finalDmg = Math.round(isCrit ? baseDmg * 1.85 : baseDmg);
-
-    this.activeProjectiles.push({
-      object: arrowObj,
-      direction: fwd,
-      speed,
-      lifetime: isPiercing ? 1.5 : 1.1,
-      damage: finalDmg,
-      isCrit,
-      vfxType: isSkill ? 'hunter_arrow_rain' : 'hunter_arrow',
-      isPiercing,
-      hitEnemyIds: isPiercing ? new Set<string>() : undefined,
-      distanceTraveled: 0,
-      pooledArrow: pooled,
-      isCripplingSlow,
-    });
-  }
-
   private getBossBodyRadiusBonus(enemy: (typeof this.enemies)[0]): number {
     if (enemy.data.id === 'boss_titan') return 3.6;
     if (enemy.data.id === 'boss_dragonfang') return 2.8;
@@ -15872,7 +15874,13 @@ export class GameEngine {
     this.jump();
   }
 
-  private damageEnemy(enemy: (typeof this.enemies)[0], rawDamage: number, isCrit: boolean, knockback = 0.4) {
+  private damageEnemy(
+    enemy: (typeof this.enemies)[0],
+    rawDamage: number,
+    isCrit: boolean,
+    knockback = 0.4,
+    allowWeaponPassive = true
+  ) {
     const gapMod = computeLevelGapModifiers(this.currentStats.level, enemy.data.level || 1);
     const activeSub = this.getActiveSubclass();
     const isUndeadOrBoss =
@@ -15882,10 +15890,24 @@ export class GameEngine {
       enemy.data.type === 'skeleton_mage';
     const templarBonus = this.charClass === 'warrior' && activeSub === 'templar' && isUndeadOrBoss ? 1.15 : 1.0;
 
+    const activeWeapon = allowWeaponPassive ? this.getActiveCombatWeapon() : undefined;
+    const weaponPassive = activeWeapon?.passiveEffect;
+    const setBonus = this.charClass === 'rogue' ? this.equippedWeaponsState.setBonus : null;
+
+    let effectiveCrit = isCrit;
+    let critSurgeMult = 1.0;
+    if (allowWeaponPassive && weaponPassive?.type === 'crit_surge' && Math.random() < weaponPassive.chance) {
+      effectiveCrit = true;
+      critSurgeMult = 1 + (weaponPassive.value || 0.35);
+    }
+
+    const setCritBonus = effectiveCrit && setBonus?.critDamageBonus ? 1 + setBonus.critDamageBonus : 1.0;
     const scaledRawDamage = this.devSettings.superDamage
       ? rawDamage * 10
-      : rawDamage * templarBonus;
-    const defense = enemy.data.defense;
+      : rawDamage * templarBonus * critSurgeMult * setCritBonus;
+
+    const pierceRatio = setBonus?.armorPierceBonus ? Math.max(0, 1 - setBonus.armorPierceBonus) : 1.0;
+    const defense = enemy.data.defense * pierceRatio;
     let actualDamage = Math.max(3, scaledRawDamage - defense);
     if (enemy.brittleTimer && enemy.brittleTimer > 0) {
       actualDamage = Math.round(actualDamage * 1.20); // Brittle: +20% Damage Taken
@@ -15898,11 +15920,11 @@ export class GameEngine {
     }
     if (enemy.isIndoorDummy) {
       const dummyHitPos = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.3, 0));
-      this.spawnSparks(dummyHitPos, isCrit ? 0x38bdf8 : 0xfbbf24, isCrit ? 12 : 7, 4.5);
+      this.spawnSparks(dummyHitPos, effectiveCrit ? 0x38bdf8 : 0xfbbf24, effectiveCrit ? 12 : 7, 4.5);
       this.callbacks.onAddFloatingText(
-        isCrit ? `⚡ CRIT -${actualDamage}!` : `-${actualDamage}`,
-        isCrit ? '#38bdf8' : '#fef08a',
-        isCrit ? 'crit' : 'damage'
+        effectiveCrit ? `⚡ CRIT -${actualDamage}!` : `-${actualDamage}`,
+        effectiveCrit ? '#38bdf8' : '#fef08a',
+        effectiveCrit ? 'crit' : 'damage'
       );
       soundManager.playHit();
       enemy.data.hp = enemy.data.maxHp;
@@ -15920,7 +15942,7 @@ export class GameEngine {
       this.callbacks.onLocalMonsterHit?.({
         monsterId: enemy.data.id,
         damage: actualDamage,
-        isCrit,
+        isCrit: effectiveCrit,
         attackerName: this.playerName,
         newHp: Math.max(0, enemy.data.hp),
       });
@@ -15928,7 +15950,7 @@ export class GameEngine {
 
     const hitPos = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0));
 
-    if (isCrit) {
+    if (effectiveCrit) {
       soundManager.playHeavySkill();
       this.spawnHitStarburst(hitPos, 0xffea00, 1.2);
       this.spawnSparks(hitPos, 0xffea00, 16, 5.0);
@@ -15955,10 +15977,15 @@ export class GameEngine {
       this.callbacks.onAddFloatingText(`TERLALU KUAT (-${actualDamage})`, '#9ca3af', 'info');
     } else {
       this.callbacks.onAddFloatingText(
-        `${actualDamage}${isCrit ? ' CRIT!' : ''}`,
-        isCrit ? '#ffea00' : '#ff5252',
-        isCrit ? 'crit' : 'damage'
+        `${actualDamage}${effectiveCrit ? ' CRIT!' : ''}`,
+        effectiveCrit ? '#ffea00' : '#ff5252',
+        effectiveCrit ? 'crit' : 'damage'
       );
+    }
+
+    // Trigger active weapon passive effect (Burn, Frostbite, Lifesteal, Armor Shred, Chain Lightning)
+    if (allowWeaponPassive && weaponPassive && weaponPassive.type !== 'crit_surge') {
+      this.triggerWeaponPassiveEffect(enemy, actualDamage, weaponPassive);
     }
 
     // If dead
@@ -16012,11 +16039,43 @@ export class GameEngine {
       this.clearIgnisPhase2AuraParticles();
     }
 
-    // Drop guaranteed monster crafting material (boss mat_titan_core strictly from Titan Kuno)
-    if (enemy.data.type !== 'boss' || enemy.data.id === 'boss_titan') {
+    // Drop guaranteed boss & monster crafting materials + Batu Tempa
+    if (isBoss) {
+      const bossMat =
+        enemy.data.id === 'boss_jarrus'
+          ? MONSTER_MATERIALS.boss_jarrus
+          : enemy.data.id === 'boss_dragonfang'
+            ? MONSTER_MATERIALS.boss_ignis
+            : MONSTER_MATERIALS.boss_titan;
+      if (bossMat) {
+        this.spawnLootPickup(bossMat, enemy.mesh.position);
+      }
+      // Guaranteed 2x Enhance Stones on every World Boss kill
+      this.spawnLootPickup(MATERIAL_CATALOG.mat_enhance_stone, enemy.mesh.position);
+      this.spawnLootPickup(MATERIAL_CATALOG.mat_enhance_stone, enemy.mesh.position);
+      if (enemy.data.id === 'boss_titan' || enemy.data.id === 'boss_dragonfang') {
+        this.spawnLootPickup(MATERIAL_CATALOG.mat_obsidian_shard, enemy.mesh.position);
+      }
+    } else {
       const material = MONSTER_MATERIALS[enemy.data.type];
       if (material) {
         this.spawnLootPickup(material, enemy.mesh.position);
+      }
+      const mobLevel = enemy.data.level || 1;
+      // Enhance Stones & Core Ore/Mana drops proportional to monster tier
+      const stoneChance = mobLevel >= 15 ? 0.34 : 0.18;
+      if (Math.random() <= stoneChance) {
+        this.spawnLootPickup(MATERIAL_CATALOG.mat_enhance_stone, enemy.mesh.position);
+      }
+      if (Math.random() <= 0.32) {
+        const secondaryMat =
+          enemy.data.type === 'skeleton_mage' || enemy.data.type === 'frost_wolf'
+            ? MATERIAL_CATALOG.mat_mana_crystal
+            : MATERIAL_CATALOG.mat_iron_ore;
+        this.spawnLootPickup(secondaryMat, enemy.mesh.position);
+      }
+      if (mobLevel >= 16 && Math.random() <= 0.18) {
+        this.spawnLootPickup(MATERIAL_CATALOG.mat_obsidian_shard, enemy.mesh.position);
       }
     }
 
@@ -17019,7 +17078,13 @@ export class GameEngine {
     let baseSpeed = 7.0;
     if (this.charClass === 'warrior') baseSpeed = 6.8;
     else if (this.charClass === 'mage') baseSpeed = 7.3;
-    else if (this.charClass === 'rogue') baseSpeed = 8.8;
+    else if (this.charClass === 'rogue') {
+      baseSpeed = 8.8;
+      const setMoveBonus = this.equippedWeaponsState.setBonus?.moveSpeedBonus || 0;
+      if (setMoveBonus > 0) {
+        baseSpeed *= 1 + setMoveBonus;
+      }
+    }
 
     if (this.speedBuffTimer > 0) {
       this.speedBuffTimer -= delta;
@@ -18019,6 +18084,15 @@ export class GameEngine {
 
     // Kunci mutlak agar badan selalu tegak lurus sempurna di setiap frame (di loop update karakter):
     if (this.playerMesh) {
+      const activeWeaponForAura = this.getActiveCombatWeapon();
+      const maxAuraLv = Math.max(
+        activeWeaponForAura?.enhancementLevel || 0,
+        this.equippedWeaponsState.dagger?.enhancementLevel || 0,
+        this.equippedWeaponsState.bow?.enhancementLevel || 0
+      );
+      if (maxAuraLv >= 7) {
+        animateWeaponEnhanceAuras(this.playerMesh.group, this.clock.getElapsedTime());
+      }
       const isMageGliding =
         this.charClass === 'mage' &&
         this.isSprinting &&
@@ -18757,7 +18831,7 @@ export class GameEngine {
         if (enemy.burnTickTimer <= 0) {
           enemy.burnTickTimer = 0.5;
           const tick = Math.max(2, Math.round((enemy.burnDps || 6) * 0.5));
-          this.damageEnemy(enemy, tick, false, 0);
+          this.damageEnemy(enemy, tick, false, 0, false);
           this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xff5722, 4, 2.5);
         }
       }
@@ -18767,7 +18841,7 @@ export class GameEngine {
         if (enemy.bleedTickTimer <= 0) {
           enemy.bleedTickTimer = 0.5;
           const tick = Math.max(2, Math.round((enemy.bleedDps || 6) * 0.5));
-          this.damageEnemy(enemy, tick, false, 0);
+          this.damageEnemy(enemy, tick, false, 0, false);
           this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xdc2626, 4, 2.5);
         }
       }
