@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import {
   CharacterClass,
   EnemyData,
@@ -7583,7 +7583,13 @@ export class GameEngine {
       );
       if (this.skySystem && this.menuMode === 'gameplay') {
         const atmo = this.dayNightSystem.getSkyAtmosphere();
-        this.skySystem.update(0, this.isSpectatorMode ? this.spectatorPos : this.playerPos, atmo);
+        this.skySystem.update(
+          0,
+          this.clock.getElapsedTime(),
+          this.isSpectatorMode ? this.spectatorPos : this.playerPos,
+          this.camera.far,
+          atmo
+        );
       }
       if (this.menuMode === 'gameplay') {
         this.renderer.render(this.scene, this.camera);
@@ -8777,6 +8783,8 @@ export class GameEngine {
 
   public updateAstralEagle(delta: number) {
     if (delta <= 0) return;
+    const sub = this.getActiveSubclass();
+    const eaglePierceRadius = sub === 'astral_ranger' ? 2.35 * 1.30 : 2.35;
 
     // 1. Update 6 Proyektil Panah Rajawali Astral
     for (let i = 0; i < this.astralEaglePool.length; i++) {
@@ -14447,7 +14455,8 @@ export class GameEngine {
     }
 
     const startPos = this.playerPos.clone();
-    this.spawnShadowSmokeCloud(startPos);
+    this.spawnSparks(startPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x6366f1, 14, 4.2);
+    this.spawnShockwaveRing(startPos, 0xa855f7, 2.2, 0.25);
     soundManager.playShadowStep();
     this.isInvulnerable = true;
     this.invulnerableTimer = 0.28;
