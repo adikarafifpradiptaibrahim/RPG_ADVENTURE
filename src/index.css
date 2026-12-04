@@ -198,6 +198,28 @@
     pointer-events: auto !important;
   }
 
+  /* Desktop Skill Bar + Quick-Slots Unified Centered Dock */
+  .hud-desktop-bottom-dock {
+    position: fixed !important;
+    bottom: 15px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.65rem !important;
+    z-index: 40 !important;
+    pointer-events: none !important;
+  }
+
+  .hud-desktop-bottom-dock .hud-action-cluster-desktop {
+    position: relative !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    top: auto !important;
+    transform: none !important;
+  }
+
   /* Desktop Skill Bar: Centered neatly at bottom-center (bottom: 15px; left: 50%; transform: translateX(-50%)) */
   .hud-action-cluster-desktop {
     position: fixed !important;

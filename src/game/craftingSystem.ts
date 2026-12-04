@@ -6,6 +6,12 @@ import {
   WeaponSetBonus,
   WeaponSlot,
 } from '../types/game';
+import {
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
+  resolveConsumableCanonicalId,
+  resolveConsumableItem,
+} from './consumableSystem';
 
 export interface CraftMaterialRequirement {
   itemId: string;
@@ -249,6 +255,7 @@ export const MATERIAL_CATALOG: Record<string, Item> = {
     icon: '🐉',
     value: 460,
   },
+  ...COOKING_INGREDIENTS,
 };
 
 export const WEAPON_CATALOG: Record<string, Item> = {
@@ -1302,6 +1309,9 @@ export function doesWeaponMatchClass(
 
 export function getCanonicalTemplateId(item: Item): string {
   if (item.templateId) return item.templateId;
+  if (item.type === 'consumable') {
+    return resolveConsumableCanonicalId(item);
+  }
   // Handle bought copies such as `${baseId}_${timestamp}_${i}_${rand}`
   const rawId = item.id || '';
   if (WEAPON_CATALOG[rawId] || MATERIAL_CATALOG[rawId] || BLUEPRINT_CATALOG[rawId] || LEGACY_WEAPON_METADATA[rawId]) {
@@ -1635,31 +1645,15 @@ export function buildWeaponInstance(catalogId: string): Item | null {
 export function getStarterItemsForClass(charClass: CharacterClass): Item[] {
   const consumablesAndArmor: Item[] = [
     {
-      id: 'potion_hp_small',
-      templateId: 'potion_hp_small',
-      name: 'Minor Health Potion',
-      nameId: 'Ramuan Darah Kecil',
-      type: 'consumable',
-      rarity: 'common',
-      description: 'Restores 40 HP.',
-      descriptionId: 'Memulihkan 40 HP saat digunakan.',
-      icon: '🧪',
-      value: 25,
-      consumableEffect: { hpRestore: 40 },
+      ...CONSUMABLE_CATALOG.potion_hp_small,
       quantity: 3,
     },
     {
-      id: 'potion_mp_small',
-      templateId: 'potion_mp_small',
-      name: 'Minor Mana Potion',
-      nameId: 'Ramuan Mana Kecil',
-      type: 'consumable',
-      rarity: 'common',
-      description: 'Restores 35 MP.',
-      descriptionId: 'Memulihkan 35 MP saat digunakan.',
-      icon: '💧',
-      value: 25,
-      consumableEffect: { mpRestore: 35 },
+      ...CONSUMABLE_CATALOG.potion_mp_small,
+      quantity: 2,
+    },
+    {
+      ...CONSUMABLE_CATALOG.food_astraea_wheat_bread,
       quantity: 2,
     },
     {
@@ -1730,7 +1724,9 @@ export function migrateLegacyInventory(rawItems: Item[], charClass: CharacterCla
       templateId: it.templateId || tplId,
     };
 
-    if (next.type === 'weapon') {
+    if (next.type === 'consumable') {
+      next = resolveConsumableItem(next);
+    } else if (next.type === 'weapon') {
       const inferred = inferWeaponClassAndSlot(next);
       next = {
         ...next,

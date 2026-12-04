@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Backpack, Check, Lock, Shield, Sparkles, Sword, X } from 'lucide-react';
-import { Item, PlayerStats } from '../types/game';
+import { Item, PlayerStats, QuickSlotsTuple } from '../types/game';
 import {
   canEquipItem,
   doesWeaponMatchClass,
@@ -8,14 +8,23 @@ import {
   getEquippedWeapons,
   inferWeaponClassAndSlot,
 } from '../game/craftingSystem';
+import {
+  CONSUMABLE_CATALOG,
+  LEGACY_CONSUMABLE_METADATA,
+  getConsumableCategory,
+  resolveConsumableCanonicalId,
+  resolveConsumableItem,
+} from '../game/consumableSystem';
 
 interface InventoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   inventory: Item[];
   stats: PlayerStats;
+  quickSlots?: QuickSlotsTuple;
   onEquipItem: (item: Item) => void;
   onUseConsumable: (item: Item) => void;
+  onAssignQuickSlot?: (slotIndex: 0 | 1 | 2, templateId: string | null) => void;
   onLearnBlueprint?: (item: Item) => void;
 }
 
@@ -52,8 +61,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onClose,
   inventory,
   stats,
+  quickSlots = [null, null, null],
   onEquipItem,
   onUseConsumable,
+  onAssignQuickSlot,
   onLearnBlueprint,
 }) => {
   const [bagFilter, setBagFilter] = useState<'all' | 'weapon' | 'gear' | 'consumable' | 'material'>('all');
@@ -219,6 +230,53 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-black text-emerald-300 shrink-0">
                 AKTIF
               </span>
+            </div>
+          )}
+
+          {/* Quick-Slot Preview Strip [1] [2] [3] */}
+          {onAssignQuickSlot && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-stone-950/80 border border-stone-800">
+              <span className="text-[11px] font-bold text-stone-300">
+                Quick-Slot Aksi Cepat (<span className="text-amber-300 font-mono">[1] [2] [3]</span>):
+              </span>
+              <div className="flex items-center gap-2">
+                {([0, 1, 2] as const).map((slotIdx) => {
+                  const tplId = quickSlots[slotIdx];
+                  const bagMatch = tplId
+                    ? inventory.find(
+                        (it) => it.type === 'consumable' && resolveConsumableCanonicalId(it) === tplId
+                      )
+                    : undefined;
+                  const meta =
+                    bagMatch ||
+                    (tplId ? CONSUMABLE_CATALOG[tplId] || (LEGACY_CONSUMABLE_METADATA[tplId] as Item | undefined) : undefined);
+                  return (
+                    <div
+                      key={slotIdx}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-900 border border-stone-700 text-[11px]"
+                    >
+                      <span className="px-1 rounded bg-amber-500/20 text-amber-300 font-mono font-black text-[10px]">
+                        {slotIdx + 1}
+                      </span>
+                      {meta ? (
+                        <>
+                          <span>{meta.icon}</span>
+                          <span className="text-stone-200 font-semibold max-w-[90px] truncate">{meta.nameId}</span>
+                          <button
+                            onClick={() => onAssignQuickSlot(slotIdx, null)}
+                            className="text-stone-500 hover:text-red-400 ml-0.5 cursor-pointer"
+                            title="Kosongkan Slot"
+                          >
+                            ✕
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-stone-500 italic">Kosong</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -402,12 +460,50 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           </span>
                         )
                       ) : isConsumable ? (
-                        <button
-                          onClick={() => onUseConsumable(item)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
-                        >
-                          Gunakan
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {(() => {
+                            const resolved = resolveConsumableItem(item);
+                            const tplId = resolveConsumableCanonicalId(resolved);
+                            const cat = getConsumableCategory(resolved);
+                            const catBadge =
+                              cat === 'food'
+                                ? '🍖 Makanan'
+                                : cat === 'drink'
+                                  ? '🍺 Minuman'
+                                  : `⚗️ Potion (CD ${resolved.consumableEffect?.cooldownSeconds || 8}s)`;
+                            return (
+                              <>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-stone-800 border border-stone-700 text-stone-300 font-semibold">
+                                  {catBadge}
+                                </span>
+                                {onAssignQuickSlot &&
+                                  ([0, 1, 2] as const).map((slotIdx) => {
+                                    const activeInSlot = quickSlots[slotIdx] === tplId;
+                                    return (
+                                      <button
+                                        key={slotIdx}
+                                        onClick={() => onAssignQuickSlot(slotIdx, activeInSlot ? null : tplId)}
+                                        className={`px-2 py-1 rounded text-[10px] font-bold border transition cursor-pointer ${
+                                          activeInSlot
+                                            ? 'bg-amber-500 text-stone-950 border-amber-300 shadow'
+                                            : 'bg-stone-800 hover:bg-stone-700 text-stone-300 border-stone-600'
+                                        }`}
+                                        title={`Pasang ke Quick-Slot ${slotIdx + 1}`}
+                                      >
+                                        Slot {slotIdx + 1}
+                                      </button>
+                                    );
+                                  })}
+                                <button
+                                  onClick={() => onUseConsumable(resolved)}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer"
+                                >
+                                  Gunakan
+                                </button>
+                              </>
+                            );
+                          })()}
+                        </div>
                       ) : isBlueprint && onLearnBlueprint ? (
                         <button
                           disabled={Boolean(isBlueprintUnlocked)}

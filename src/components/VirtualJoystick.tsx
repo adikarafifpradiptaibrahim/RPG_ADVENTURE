@@ -1,6 +1,11 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useMobileViewport } from '../game/utils/mobileViewport';
+import { Item, QuickSlotsTuple } from '../types/game';
+import {
+  getQuickSlotDisplayState,
+  sharedConsumableBuffManager,
+} from '../game/consumableSystem';
 
 export type TouchControlMode = 'joystick' | 'dpad';
 
@@ -28,13 +33,24 @@ interface VirtualJoystickProps {
   onMove: (vector: { x: number; y: number }) => void;
   isVisible?: boolean;
   onHide?: () => void;
+  quickSlots?: QuickSlotsTuple;
+  inventory?: Item[];
+  onTriggerQuickSlot?: (slotIdx: 0 | 1 | 2) => void;
 }
 
 export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
   onMove,
   isVisible = true,
+  quickSlots = [null, null, null],
+  inventory = [],
+  onTriggerQuickSlot,
 }) => {
   const { isMobileUi } = useMobileViewport();
+  const [, setBuffTick] = useState(0);
+
+  useEffect(() => {
+    return sharedConsumableBuffManager.subscribe(() => setBuffTick((t) => t + 1));
+  }, []);
   const joystickBaseRef = useRef<HTMLDivElement>(null);
   const dpadBaseRef = useRef<HTMLDivElement>(null);
 
@@ -356,6 +372,68 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
           </div>
 
           <div className="w-3 h-3 rounded-full bg-stone-700/80 border border-stone-500/50 pointer-events-none" />
+        </div>
+      )}
+
+      {/* Mobile Quick-Slot Circles [1] [2] [3] cleanly beside the left thumbstick */}
+      {isMobileUi && onTriggerQuickSlot && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 'max(18px, env(safe-area-inset-bottom, 0px))',
+            left: 'calc(max(18px, env(safe-area-inset-left, 0px)) + 132px)',
+            zIndex: 9999,
+            touchAction: 'none',
+          }}
+          className="pointer-events-auto flex items-center gap-2 select-none"
+        >
+          {([0, 1, 2] as const).map((slotIdx) => {
+            const slot = getQuickSlotDisplayState(quickSlots[slotIdx], inventory, sharedConsumableBuffManager);
+            const hasStock = Boolean(slot.item && slot.stock > 0);
+            const onCd = slot.cdRemaining > 0.05;
+            const ringColor = !hasStock
+              ? 'border-stone-700/70 bg-stone-950/75 text-stone-500'
+              : slot.category === 'food'
+                ? 'border-amber-400/85 bg-amber-950/85 text-amber-100'
+                : slot.category === 'drink'
+                  ? 'border-cyan-400/85 bg-cyan-950/85 text-cyan-100'
+                  : 'border-rose-400/85 bg-stone-900/90 text-white';
+
+            return (
+              <button
+                key={slotIdx}
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onTriggerQuickSlot(slotIdx);
+                }}
+                style={{ touchAction: 'none', userSelect: 'none' }}
+                className={`relative w-10 h-10 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition cursor-pointer overflow-hidden ${ringColor} ${
+                  !hasStock ? 'opacity-50' : ''
+                }`}
+                title={`${slot.nameId} [${slotIdx + 1}]`}
+              >
+                <span className="text-base leading-none">{slot.icon || slotIdx + 1}</span>
+                {hasStock && (
+                  <span className="absolute -bottom-0.5 right-0 px-1 rounded-full bg-stone-950/95 border border-stone-600 text-[8.5px] font-black text-amber-200 leading-tight">
+                    {slot.stock}
+                  </span>
+                )}
+                {onCd && (
+                  <div className="absolute inset-0 bg-black/75 flex items-center justify-center rounded-full">
+                    <div
+                      className="absolute bottom-0 inset-x-0 bg-cyan-400/25 pointer-events-none"
+                      style={{ height: `${slot.cdPercent}%` }}
+                    />
+                    <span className="relative z-10 text-[9.5px] font-mono font-black text-white">
+                      {Math.ceil(slot.cdRemaining)}s
+                    </span>
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

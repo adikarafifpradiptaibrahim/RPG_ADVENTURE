@@ -30,6 +30,7 @@ import {
   MapMarker,
   PlayerStats,
   Quest,
+  QuickSlotsTuple,
   RegionInfo,
   SkillSlotKey,
   SubclassId,
@@ -60,6 +61,15 @@ import {
   inferWeaponClassAndSlot,
   migrateLegacyInventory,
 } from './game/craftingSystem';
+import {
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
+  CookingRecipe,
+  autoAssignQuickSlots,
+  resolveConsumableCanonicalId,
+  resolveConsumableItem,
+  sharedConsumableBuffManager,
+} from './game/consumableSystem';
 import { QUEST_REGISTRY, toQuestModel } from './game/data/questRegistry';
 import { resolveDialogueNodeForNpc } from './game/data/npcs';
 import { REGIONS } from './game/mapData';
@@ -120,8 +130,15 @@ export default function App() {
   const gameModeRef = useRef(gameMode);
   gameModeRef.current = gameMode;
 
-  // Items & Quests
+  // Items, Quick-Slots & Quests
   const [inventory, setInventory] = useState<Item[]>(INITIAL_ITEMS);
+  const [quickSlots, setQuickSlots] = useState<QuickSlotsTuple>([
+    'potion_hp_small',
+    'food_astraea_wheat_bread',
+    'potion_mp_small',
+  ]);
+  const quickSlotsRef = useRef<QuickSlotsTuple>(quickSlots);
+  quickSlotsRef.current = quickSlots;
   const [quests, setQuests] = useState<Quest[]>(INITIAL_QUESTS);
 
   // Modals & UI States
@@ -516,7 +533,14 @@ export default function App() {
           setInventory(migrated);
           inventoryRef.current = migrated;
           engineRef.current?.syncEquippedWeapons(migrated);
+          const restoredSlots = autoAssignQuickSlots(
+            rData.quickSlots || [null, null, null],
+            migrated
+          );
+          setQuickSlots(restoredSlots);
+          quickSlotsRef.current = restoredSlots;
         }
+        sharedConsumableBuffManager.hydrate(rData.activeBuffs);
         if (rData.quests) setQuests([...rData.quests]);
       }
       addFloatingText('☁️ Save Data Cloud Berhasil Dimuat!', '#38bdf8', 'info');
@@ -548,6 +572,8 @@ export default function App() {
         lastRegion: regionName,
         savedAt: Date.now(),
         playTimeSeconds: playTimeRef.current,
+        quickSlots: [...quickSlotsRef.current] as QuickSlotsTuple,
+        activeBuffs: sharedConsumableBuffManager.serialize(),
       };
 
       const success = saveRoleProgress(role, roleData);
@@ -605,6 +631,7 @@ export default function App() {
 
     const savedRole = getRoleSave(selectedClass);
     if (continueRole && savedRole && savedRole.stats) {
+      sharedConsumableBuffManager.hydrate(savedRole.activeBuffs);
       const migratedInv = migrateLegacyInventory(savedRole.inventory || [], selectedClass);
       const cleanStats = computeGearRecalculatedStats(
         sanitizePlayerStats(savedRole.stats, selectedClass),
@@ -617,12 +644,19 @@ export default function App() {
       engineRef.current?.syncPlayerStats(cleanStats);
       setInventory(migratedInv);
       inventoryRef.current = migratedInv;
+      const syncedSlots = autoAssignQuickSlots(
+        savedRole.quickSlots || [null, null, null],
+        migratedInv
+      );
+      setQuickSlots(syncedSlots);
+      quickSlotsRef.current = syncedSlots;
       if (Array.isArray(savedRole.quests) && savedRole.quests.length > 0) {
         setQuests(savedRole.quests);
         questsRef.current = savedRole.quests;
       }
       playTimeRef.current = savedRole.playTimeSeconds || 0;
     } else {
+      sharedConsumableBuffManager.reset();
       const starterInv = getStarterItemsForClass(selectedClass);
       setCharacterClass(selectedClass);
       const freshBase = createInitialPlayerStats(selectedClass, selectedGender);
@@ -633,6 +667,9 @@ export default function App() {
       engineRef.current?.syncPlayerStats(starterStats);
       setInventory(starterInv);
       inventoryRef.current = starterInv;
+      const starterSlots = autoAssignQuickSlots([null, null, null], starterInv);
+      setQuickSlots(starterSlots);
+      quickSlotsRef.current = starterSlots;
       setQuests(INITIAL_QUESTS);
       questsRef.current = INITIAL_QUESTS;
       playTimeRef.current = 0;
@@ -708,6 +745,7 @@ export default function App() {
     setIsPauseMenuOpen(false);
     setGameMode('multiplayer');
     setMultiplayerConfig(options);
+    sharedConsumableBuffManager.reset();
     const starterInv = getStarterItemsForClass(options.charClass);
     setCharacterClass(options.charClass);
     const freshBase = createInitialPlayerStats(options.charClass, options.gender || 'male');
@@ -716,6 +754,9 @@ export default function App() {
     statsRef.current = starterStats;
     setInventory(starterInv);
     inventoryRef.current = starterInv;
+    const starterSlots = autoAssignQuickSlots([null, null, null], starterInv);
+    setQuickSlots(starterSlots);
+    quickSlotsRef.current = starterSlots;
     setHasStarted(true);
 
     // Time-Sliced Async World Loading Pipeline (Anti-Freeze 15% -> 100%)
@@ -896,7 +937,18 @@ export default function App() {
       next = addItemToInventory(next, MATERIAL_CATALOG.mat_titan_core, 3);
       next = addItemToInventory(next, MATERIAL_CATALOG.mat_jarrus_fang, 3);
       next = addItemToInventory(next, MATERIAL_CATALOG.mat_ignis_scale, 3);
+      next = addItemToInventory(next, COOKING_INGREDIENTS.mat_wheat_flour, 8);
+      next = addItemToInventory(next, COOKING_INGREDIENTS.mat_raw_meat, 8);
+      next = addItemToInventory(next, COOKING_INGREDIENTS.mat_solaria_spice, 6);
+      next = addItemToInventory(next, COOKING_INGREDIENTS.mat_herbal_leaf, 8);
+      next = addItemToInventory(next, COOKING_INGREDIENTS.mat_oasis_date, 6);
+      next = addItemToInventory(next, CONSUMABLE_CATALOG.elixir_sacred_eldoria, 2);
+      next = addItemToInventory(next, CONSUMABLE_CATALOG.food_roasted_steak, 2);
+      next = addItemToInventory(next, CONSUMABLE_CATALOG.drink_tower_herbal_tea, 2);
       inventoryRef.current = next;
+      const autoSlots = autoAssignQuickSlots(quickSlotsRef.current, next);
+      setQuickSlots(autoSlots);
+      quickSlotsRef.current = autoSlots;
       return next;
     });
     soundManager.playLevelUp();
@@ -970,6 +1022,11 @@ export default function App() {
         setInventory((prev) => {
           const next = addItemToInventory(prev, item, 1);
           inventoryRef.current = next;
+          if (item.type === 'consumable') {
+            const autoSlots = autoAssignQuickSlots(quickSlotsRef.current, next);
+            setQuickSlots(autoSlots);
+            quickSlotsRef.current = autoSlots;
+          }
           setTimeout(() => handleSaveRoleProgress(false, 'item_added'), 50);
           return next;
         });
@@ -1283,8 +1340,8 @@ export default function App() {
     }
   }, [stats.level]);
 
-  // Recalculate stats when gear is equipped/unequipped
-  const recalculateGearStats = (items: Item[], explicitRogueMode?: 'dagger' | 'bow') => {
+  // Recalculate stats when gear is equipped/unequipped or consumable maxHp/def buff changes
+  const recalculateGearStats = useCallback((items: Item[], explicitRogueMode?: 'dagger' | 'bow') => {
     const mode = explicitRogueMode || engineRef.current?.getHunterWeaponMode?.() || 'dagger';
     setStats((prev) => {
       const updated = computeGearRecalculatedStats(prev, items, mode);
@@ -1292,7 +1349,25 @@ export default function App() {
       engineRef.current?.syncPlayerStats(updated);
       return updated;
     });
-  };
+  }, []);
+
+  const prevBuffVitalsRef = useRef<{ maxHpMult: number; defMult: number }>({
+    maxHpMult: 1,
+    defMult: 1,
+  });
+
+  useEffect(() => {
+    return sharedConsumableBuffManager.subscribe(() => {
+      const mults = sharedConsumableBuffManager.getActiveBuffMultipliers();
+      if (
+        mults.maxHpMult !== prevBuffVitalsRef.current.maxHpMult ||
+        mults.defMult !== prevBuffVitalsRef.current.defMult
+      ) {
+        prevBuffVitalsRef.current = { maxHpMult: mults.maxHpMult, defMult: mults.defMult };
+        recalculateGearStats(inventoryRef.current);
+      }
+    });
+  }, [recalculateGearStats]);
 
   const handleEquipItem = (item: Item) => {
     const check = canEquipItem(item, statsRef.current.characterClass, statsRef.current.level);
@@ -1349,25 +1424,98 @@ export default function App() {
     addFloatingText(`📜 Resep Terbuka: ${item.nameId}!`, '#fbbf24', 'crit');
   };
 
-  const handleUseConsumable = (item: Item) => {
+  const handleAssignQuickSlot = useCallback((slotIndex: 0 | 1 | 2, templateId: string | null) => {
+    setQuickSlots((prev) => {
+      const next: QuickSlotsTuple = [...prev] as QuickSlotsTuple;
+      if (templateId) {
+        for (let i = 0; i < 3; i++) {
+          if (i !== slotIndex && next[i] === templateId) {
+            next[i] = null;
+          }
+        }
+      }
+      next[slotIndex] = templateId;
+      quickSlotsRef.current = next;
+      return next;
+    });
+    soundManager.playMenuClick();
+    setTimeout(() => handleSaveRoleProgress(false, 'quickslot_updated'), 50);
+  }, [handleSaveRoleProgress]);
+
+  const handleUseConsumable = useCallback((rawItem: Item) => {
+    const item = resolveConsumableItem(rawItem);
     if (!item.consumableEffect) return;
 
+    const consumeRes = sharedConsumableBuffManager.consume(item);
+    if (!consumeRes.ok) {
+      soundManager.playEnhanceFail();
+      addFloatingText(consumeRes.reasonId || 'Masih Cooldown!', '#f59e0b', 'info');
+      return;
+    }
+
+    const eff = consumeRes.resolved.consumableEffect!;
+    if (consumeRes.category === 'food') {
+      soundManager.playEatFood();
+    } else {
+      soundManager.playDrinkPotion(eff.cooldownGroup === 'elixir');
+    }
+
+    const mode = engineRef.current?.getHunterWeaponMode?.() || 'dagger';
+    const mults = sharedConsumableBuffManager.getActiveBuffMultipliers();
+    prevBuffVitalsRef.current = { maxHpMult: mults.maxHpMult, defMult: mults.defMult };
+
+    let gainedHp = 0;
+    let gainedMp = 0;
+    let gainedStm = eff.staminaRestore || 0;
+
     setStats((prev) => {
-      const newHp = Math.min(prev.maxHp, prev.hp + (item.consumableEffect?.hpRestore || 0));
-      const newMp = Math.min(prev.maxMp, prev.mp + (item.consumableEffect?.mpRestore || 0));
-      return { ...prev, hp: newHp, mp: newMp };
+      const recomputed = computeGearRecalculatedStats(
+        prev,
+        inventoryRef.current,
+        mode,
+        mults.maxHpMult,
+        mults.defMult
+      );
+      gainedHp =
+        (eff.hpRestore || 0) +
+        (eff.hpRestorePercent ? Math.round(recomputed.maxHp * eff.hpRestorePercent) : 0);
+      gainedMp =
+        (eff.mpRestore || 0) +
+        (eff.mpRestorePercent ? Math.round(recomputed.maxMp * eff.mpRestorePercent) : 0);
+      const next: PlayerStats = {
+        ...recomputed,
+        hp: Math.min(recomputed.maxHp, recomputed.hp + gainedHp),
+        mp: Math.min(recomputed.maxMp, recomputed.mp + gainedMp),
+        stamina: Math.min(recomputed.maxStamina, recomputed.stamina + gainedStm),
+      };
+      statsRef.current = next;
+      engineRef.current?.syncPlayerStats(next);
+      return next;
     });
 
-    if (item.consumableEffect.hpRestore) {
-      addFloatingText(`+${item.consumableEffect.hpRestore} HP`, '#66bb6a', 'heal');
+    if (gainedHp > 0) {
+      addFloatingText(`+${gainedHp} HP`, '#66bb6a', 'heal');
     }
-    if (item.consumableEffect.mpRestore) {
-      addFloatingText(`+${item.consumableEffect.mpRestore} MP`, '#4fc3f7', 'heal');
+    if (gainedMp > 0) {
+      addFloatingText(`+${gainedMp} MP`, '#4fc3f7', 'heal');
+    }
+    if (gainedStm > 0) {
+      addFloatingText(`+${gainedStm} Stamina`, '#fbbf24', 'info');
+    }
+    if (consumeRes.category === 'food' || consumeRes.category === 'drink') {
+      addFloatingText(
+        `${item.icon} Buff Aktif: ${eff.buffSummaryId || item.nameId}`,
+        consumeRes.category === 'food' ? '#fbbf24' : '#22d3ee',
+        'crit'
+      );
     }
 
     // Consume 1 unit cleanly (supports stacked quantities)
+    const targetTpl = resolveConsumableCanonicalId(item);
     setInventory((prev) => {
-      const idx = prev.findIndex((i) => i.id === item.id);
+      const idx = prev.findIndex(
+        (i) => i.id === item.id || (i.type === 'consumable' && resolveConsumableCanonicalId(i) === targetTpl)
+      );
       if (idx === -1) return prev;
       const copy = [...prev];
       const currentQty = copy[idx].quantity || 1;
@@ -1379,7 +1527,26 @@ export default function App() {
       inventoryRef.current = copy;
       return copy;
     });
-  };
+
+    setTimeout(() => handleSaveRoleProgress(false, 'consumable_used'), 50);
+  }, [addFloatingText, handleSaveRoleProgress]);
+
+  const handleTriggerQuickSlot = useCallback((slotIndex: 0 | 1 | 2) => {
+    const tplId = quickSlotsRef.current[slotIndex];
+    if (!tplId) {
+      addFloatingText(`Quick-Slot [${slotIndex + 1}] kosong — pasang dari Tas [I]`, '#9ca3af', 'info');
+      return;
+    }
+    const found = inventoryRef.current.find(
+      (it) => it.type === 'consumable' && resolveConsumableCanonicalId(it) === tplId
+    );
+    if (!found) {
+      soundManager.playEnhanceFail();
+      addFloatingText(`Stok Quick-Slot [${slotIndex + 1}] habis!`, '#ef4444', 'info');
+      return;
+    }
+    handleUseConsumable(found);
+  }, [addFloatingText, handleUseConsumable]);
 
   const handleAllocateStatPoint = (stat: 'strength' | 'agility' | 'intelligence') => {
     setStats((prev) => {
@@ -1523,6 +1690,11 @@ export default function App() {
     setInventory((prev) => {
       const next = addItemToInventory(prev, item, quantity);
       inventoryRef.current = next;
+      if (item.type === 'consumable') {
+        const autoSlots = autoAssignQuickSlots(quickSlotsRef.current, next);
+        setQuickSlots(autoSlots);
+        quickSlotsRef.current = autoSlots;
+      }
       return next;
     });
     soundManager.playChestOpen();
@@ -1669,6 +1841,41 @@ export default function App() {
     }
   };
 
+  const handleCookRecipe = (recipe: CookingRecipe): { ok: boolean; message: string } => {
+    const resultDef = CONSUMABLE_CATALOG[recipe.resultItemId];
+    if (!resultDef) {
+      return { ok: false, message: 'Resep masakan tidak ditemukan.' };
+    }
+    if (statsRef.current.gold < recipe.goldCost) {
+      return { ok: false, message: 'Gold tidak mencukupi untuk memasak resep ini.' };
+    }
+    const consumeRes = consumeMaterialsFromInventory(inventoryRef.current, recipe.ingredients);
+    if (!consumeRes.ok) {
+      return { ok: false, message: 'Bahan masakan belum mencukupi.' };
+    }
+
+    const nextInv = addItemToInventory(consumeRes.updated, resultDef, recipe.outputCount);
+    setInventory(nextInv);
+    inventoryRef.current = nextInv;
+    const autoSlots = autoAssignQuickSlots(quickSlotsRef.current, nextInv);
+    setQuickSlots(autoSlots);
+    quickSlotsRef.current = autoSlots;
+
+    setStats((prev) => {
+      const next = { ...prev, gold: Math.max(0, prev.gold - recipe.goldCost) };
+      statsRef.current = next;
+      return next;
+    });
+
+    soundManager.playEatFood();
+    addFloatingText(`🍳 Berhasil Membuat ${recipe.outputCount}x ${resultDef.nameId}!`, '#fbbf24', 'crit');
+    setTimeout(() => handleSaveRoleProgress(false, 'cooked_item'), 50);
+    return {
+      ok: true,
+      message: `Berhasil membuat ${recipe.outputCount}x ${resultDef.nameId}! Tersimpan ke Tas & Quick-Slot.`,
+    };
+  };
+
   const handleDialogueOption = (option: DialogueNode['options'][0]) => {
     if (option.action === 'close') {
       engineRef.current?.endNpcConversation();
@@ -1799,6 +2006,21 @@ export default function App() {
       }
 
       const key = e.key.toLowerCase();
+      if (!isInventoryOpen && !isStatsOpen && !isQuestsOpen && !isHelpOpen && !isMapOpen && !shopState.isOpen && !isChatOpen) {
+        if (e.code === 'Digit1' || key === '1') {
+          e.preventDefault();
+          handleTriggerQuickSlot(0);
+          return;
+        } else if (e.code === 'Digit2' || key === '2') {
+          e.preventDefault();
+          handleTriggerQuickSlot(1);
+          return;
+        } else if (e.code === 'Digit3' || key === '3') {
+          e.preventDefault();
+          handleTriggerQuickSlot(2);
+          return;
+        }
+      }
       if (key === 'i') {
         setIsInventoryOpen((prev) => !prev);
       } else if (key === 'b') {
@@ -1842,7 +2064,9 @@ export default function App() {
     showTouchControls,
     isSpectatorMode,
     isUIVisible,
+    isChatOpen,
     handleToggleSpectator,
+    handleTriggerQuickSlot,
   ]);
 
   const isLoadingScreenActive = isInitialLoading || isLoadingGameplay || isLoadingFadeOut;
@@ -2064,6 +2288,9 @@ export default function App() {
             onToggleTouchControls={handleToggleTouchControls}
             isFullscreen={isFullscreen}
             onToggleFullscreen={handleToggleFullscreen}
+            quickSlots={quickSlots}
+            inventory={inventory}
+            onTriggerQuickSlot={handleTriggerQuickSlot}
           />
 
           {/* Spectator Freecam HUD & Speed Controls Overlay */}
@@ -2119,6 +2346,9 @@ export default function App() {
                   }
                 }}
                 onHide={handleToggleTouchControls}
+                quickSlots={quickSlots}
+                inventory={inventory}
+                onTriggerQuickSlot={handleTriggerQuickSlot}
               />
             </div>
           )}
@@ -2131,8 +2361,10 @@ export default function App() {
         onClose={() => setIsInventoryOpen(false)}
         inventory={inventory}
         stats={stats}
+        quickSlots={quickSlots}
         onEquipItem={handleEquipItem}
         onUseConsumable={handleUseConsumable}
+        onAssignQuickSlot={handleAssignQuickSlot}
         onLearnBlueprint={handleLearnBlueprint}
       />
 
@@ -2189,6 +2421,7 @@ export default function App() {
         onBuyItem={handleBuyItem}
         onSellItem={handleSellItem}
         onCraftWeapon={handleCraftWeapon}
+        onCookRecipe={handleCookRecipe}
         onEnhanceItem={handleEnhanceItem}
       />
 

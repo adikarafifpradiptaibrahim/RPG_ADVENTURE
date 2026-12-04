@@ -3138,6 +3138,61 @@ export class SoundManager {
     zap.start(now);
     zap.stop(now + 0.15);
   }
+
+  /** Bubbly sparkling liquid sip SFX for Pilar 1 Potions & Pilar 3 Drinks */
+  public playDrinkPotion(isElixir = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const notes = isElixir ? [523.25, 659.25, 783.99, 1046.5] : [440, 587.33, 740];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + idx * 0.055;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + 0.12);
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    });
+  }
+
+  /** Warm crunchy bite + cozy stat-buff chord for Pilar 2 Foods */
+  public playEatFood() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    // Soft crisp crunch burst
+    this.playNoiseBurst({
+      duration: 0.09,
+      gain: 0.14,
+      filterType: 'bandpass',
+      freqStart: 1200,
+      freqEnd: 750,
+    });
+    // Warm rising chord (C5 - E5 - G5)
+    [523.25, 659.25, 783.99].forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + 0.06 + idx * 0.04;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.13, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    });
+  }
 }
 
 export const soundManager = new SoundManager();

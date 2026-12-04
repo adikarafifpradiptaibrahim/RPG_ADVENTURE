@@ -68,6 +68,70 @@ export interface WeaponSetBonus {
   attackPercentBonus: number;
 }
 
+export type ConsumableCategory = 'potion' | 'food' | 'drink';
+export type PotionCooldownGroup = 'hp_potion' | 'mp_potion' | 'elixir';
+
+export interface ConsumableBuffStats {
+  atkPercent?: number;
+  defPercent?: number;
+  maxHpPercent?: number;
+  critChanceBonus?: number;
+  critDamageBonus?: number;
+  outOfCombatHpRegen?: number;
+  mpRegenPercent?: number;
+  mpCostReduction?: number;
+  staminaRegenPercent?: number;
+  staminaCostReduction?: number;
+  moveSpeedPercent?: number;
+  swimSpeedPercent?: number;
+  coldResist?: boolean;
+}
+
+export interface ConsumableEffect {
+  hpRestore?: number;
+  mpRestore?: number;
+  hpRestorePercent?: number;
+  mpRestorePercent?: number;
+  staminaRestore?: number;
+  category?: ConsumableCategory;
+  cooldownGroup?: PotionCooldownGroup;
+  cooldownSeconds?: number;
+  buffDurationSeconds?: number;
+  buffSummaryId?: string;
+  buffStats?: ConsumableBuffStats;
+}
+
+export interface ActiveConsumableBuff {
+  itemId: string;
+  templateId: string;
+  nameId: string;
+  icon: string;
+  category: 'food' | 'drink';
+  durationSec: number;
+  remainingSec: number;
+  summaryId: string;
+  buffStats: ConsumableBuffStats;
+}
+
+export interface PotionCooldownState {
+  hpPotionRemaining: number;
+  hpPotionTotal: number;
+  mpPotionRemaining: number;
+  mpPotionTotal: number;
+  elixirRemaining: number;
+  elixirTotal: number;
+}
+
+export type QuickSlotsTuple = [string | null, string | null, string | null];
+
+export interface PersistedActiveBuffs {
+  activeFoodBuff: ActiveConsumableBuff | null;
+  activeDrinkBuff: ActiveConsumableBuff | null;
+  hpPotionCdRemaining?: number;
+  mpPotionCdRemaining?: number;
+  elixirCdRemaining?: number;
+}
+
 export type ItemType = 'weapon' | 'armor' | 'accessory' | 'consumable' | 'quest' | 'material' | 'blueprint';
 export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
@@ -88,10 +152,8 @@ export interface Item {
     mp?: number;
     speed?: number;
   };
-  consumableEffect?: {
-    hpRestore?: number;
-    mpRestore?: number;
-  };
+  consumableEffect?: ConsumableEffect;
+  consumableCategory?: ConsumableCategory;
   equipped?: boolean;
   enhancementLevel?: number;
   templateId?: string;

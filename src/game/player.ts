@@ -6,6 +6,7 @@ import {
   getActiveAssassinSetBonus,
   inferWeaponClassAndSlot,
 } from './craftingSystem';
+import { sharedConsumableBuffManager } from './consumableSystem';
 
 export const MAX_LEVEL = 100;
 export const MAX_SKILL_LEVEL = 10;
@@ -516,7 +517,9 @@ export function recalculateStatsForLevel(
   prev: PlayerStats,
   targetLevelRaw: number,
   equippedItems: Item[] = [],
-  rogueActiveMode: 'dagger' | 'bow' = 'dagger'
+  rogueActiveMode: 'dagger' | 'bow' = 'dagger',
+  maxHpBuffMult = sharedConsumableBuffManager.getActiveBuffMultipliers().maxHpMult,
+  defBuffMult = sharedConsumableBuffManager.getActiveBuffMultipliers().defMult
 ): PlayerStats {
   const cls = prev.characterClass || 'warrior';
   const targetLevel = Math.max(1, Math.min(MAX_LEVEL, Math.round(targetLevelRaw)));
@@ -534,7 +537,9 @@ export function recalculateStatsForLevel(
   const gear = computeEquippedGearBonuses(equippedItems, cls, rogueActiveMode);
 
   const vanguardMult = prev.subclass === 'vanguard' && targetLevel >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
-  const nextMaxHp = Math.round(Math.max(80, nextBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult);
+  const nextMaxHp = Math.round(
+    Math.max(80, nextBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult * Math.max(1, maxHpBuffMult)
+  );
   const nextMaxMp = Math.max(40, nextBase.maxMp + spentInt * 8 + gear.mp);
 
   return {
@@ -550,7 +555,7 @@ export function recalculateStatsForLevel(
     agility: nextBase.agility + spentAgi,
     intelligence: nextBase.intelligence + spentInt,
     baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * 10) / 10,
-    baseDefense: Math.round((nextBase.baseDefense + gear.defense) * vanguardMult * 10) / 10,
+    baseDefense: Math.round((nextBase.baseDefense + gear.defense) * vanguardMult * Math.max(1, defBuffMult) * 10) / 10,
     maxHp: nextMaxHp,
     hp: nextMaxHp,
     maxMp: nextMaxMp,
@@ -564,7 +569,9 @@ export function recalculateStatsForLevel(
 export function computeGearRecalculatedStats(
   prev: PlayerStats,
   items: Item[],
-  rogueActiveMode: 'dagger' | 'bow' = 'dagger'
+  rogueActiveMode: 'dagger' | 'bow' = 'dagger',
+  maxHpBuffMult = sharedConsumableBuffManager.getActiveBuffMultipliers().maxHpMult,
+  defBuffMult = sharedConsumableBuffManager.getActiveBuffMultipliers().defMult
 ): PlayerStats {
   const cls = prev.characterClass || 'warrior';
   const roleBase = getRoleBaseStatsAtLevel(cls, prev.level || 1);
@@ -574,13 +581,15 @@ export function computeGearRecalculatedStats(
   const gear = computeEquippedGearBonuses(items, cls, rogueActiveMode);
 
   const vanguardMult = prev.subclass === 'vanguard' && (prev.level || 1) >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
-  const nextMaxHp = Math.round(Math.max(80, roleBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult);
+  const nextMaxHp = Math.round(
+    Math.max(80, roleBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult * Math.max(1, maxHpBuffMult)
+  );
   const nextMaxMp = Math.max(40, roleBase.maxMp + spentInt * 8 + gear.mp);
 
   return {
     ...prev,
     baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * 10) / 10,
-    baseDefense: Math.round((roleBase.baseDefense + gear.defense) * vanguardMult * 10) / 10,
+    baseDefense: Math.round((roleBase.baseDefense + gear.defense) * vanguardMult * Math.max(1, defBuffMult) * 10) / 10,
     maxHp: nextMaxHp,
     hp: Math.min(prev.hp, nextMaxHp),
     maxMp: nextMaxMp,

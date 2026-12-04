@@ -5,7 +5,14 @@ import {
   FloatingText,
   MapMarker,
   RegionInfo,
+  Item,
+  QuickSlotsTuple,
 } from '../types/game';
+import {
+  formatBuffDurationShort,
+  getQuickSlotDisplayState,
+  sharedConsumableBuffManager,
+} from '../game/consumableSystem';
 import {
   Shield,
   Zap,
@@ -126,6 +133,9 @@ interface HUDProps {
   getSkillCooldowns?: () => HudSkillCooldownMap | null;
   subscribeSkillCooldowns?: (listener: () => void) => () => void;
   getStealthState?: () => { active: boolean; remaining: number } | null;
+  quickSlots?: QuickSlotsTuple;
+  inventory?: Item[];
+  onTriggerQuickSlot?: (slotIndex: 0 | 1 | 2) => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -197,10 +207,20 @@ export const HUD: React.FC<HUDProps> = ({
   getSkillCooldowns,
   subscribeSkillCooldowns,
   getStealthState,
+  quickSlots = [null, null, null],
+  inventory = [],
+  onTriggerQuickSlot,
 }) => {
   const { isMobileUi } = useMobileViewport();
   const [dayNight, setDayNight] = useState(() => getSharedDayNightSystem().getState());
   const [saveNotice, setSaveNotice] = useState(false);
+  const [buffSnapshot, setBuffSnapshot] = useState(() => sharedConsumableBuffManager.getActiveBuffs());
+  const [inspectedBuffKey, setInspectedBuffKey] = useState<'food' | 'drink' | null>(null);
+
+  useEffect(() => {
+    const sync = () => setBuffSnapshot(sharedConsumableBuffManager.getActiveBuffs());
+    return sharedConsumableBuffManager.subscribe(sync);
+  }, []);
 
   // Location Transition Toast (Mobile Landscape): shows for 3.2s ONLY when entering a different region
   const prevRegionIdRef = useRef<string>(currentRegion.id);
@@ -394,6 +414,40 @@ export const HUD: React.FC<HUDProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Mobile Active Food/Drink Buff Indicators directly under Vitals */}
+            {(buffSnapshot.food || buffSnapshot.drink) && (
+              <div className="pointer-events-auto relative flex items-center gap-1 flex-wrap mt-0.5">
+                {buffSnapshot.food && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectedBuffKey((k) => (k === 'food' ? null : 'food'))}
+                    className="flex items-center gap-1 px-1.5 py-[2px] rounded-full bg-amber-950/90 border border-amber-400/75 text-[9px] font-bold text-amber-200 shadow-md cursor-pointer"
+                    title={`${buffSnapshot.food.nameId}: ${buffSnapshot.food.summaryId}`}
+                  >
+                    <span>{buffSnapshot.food.icon}</span>
+                    <span className="font-mono">{formatBuffDurationShort(buffSnapshot.food.remainingSec)}</span>
+                  </button>
+                )}
+                {buffSnapshot.drink && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectedBuffKey((k) => (k === 'drink' ? null : 'drink'))}
+                    className="flex items-center gap-1 px-1.5 py-[2px] rounded-full bg-cyan-950/90 border border-cyan-400/75 text-[9px] font-bold text-cyan-200 shadow-md cursor-pointer"
+                    title={`${buffSnapshot.drink.nameId}: ${buffSnapshot.drink.summaryId}`}
+                  >
+                    <span>{buffSnapshot.drink.icon}</span>
+                    <span className="font-mono">{formatBuffDurationShort(buffSnapshot.drink.remainingSec)}</span>
+                  </button>
+                )}
+                {inspectedBuffKey && buffSnapshot[inspectedBuffKey] && (
+                  <div className="absolute top-full left-0 mt-1 px-2 py-1 rounded-lg bg-stone-950/95 border border-amber-400/50 text-[9.5px] text-amber-100 shadow-xl whitespace-nowrap z-50">
+                    <strong>{buffSnapshot[inspectedBuffKey]!.nameId}:</strong>{' '}
+                    {buffSnapshot[inspectedBuffKey]!.summaryId}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="hud-player-status pointer-events-none absolute top-4 left-4 flex flex-col gap-2 max-w-xs md:max-w-sm z-30">
@@ -460,6 +514,58 @@ export const HUD: React.FC<HUDProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Desktop Active Food/Drink Buff Bar directly below HP/MP/Stamina */}
+            {(buffSnapshot.food || buffSnapshot.drink) && (
+              <div className="pointer-events-auto flex items-center gap-2 flex-wrap">
+                {buffSnapshot.food && (
+                  <div className="group relative">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedBuffKey((k) => (k === 'food' ? null : 'food'))}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-950/90 to-orange-950/85 border border-amber-400/70 shadow-[0_0_12px_rgba(245,158,11,0.3)] text-xs text-amber-100 cursor-pointer"
+                    >
+                      <span className="text-sm leading-none">{buffSnapshot.food.icon}</span>
+                      <span className="font-bold text-[11px] max-w-[110px] truncate">{buffSnapshot.food.nameId}</span>
+                      <span className="px-1 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px] font-black">
+                        {formatBuffDurationShort(buffSnapshot.food.remainingSec)}
+                      </span>
+                    </button>
+                    <div
+                      className={`absolute top-full left-0 mt-1 px-2.5 py-1.5 rounded-lg bg-stone-950/95 border border-amber-500/50 text-[11px] text-amber-100 shadow-2xl whitespace-nowrap z-50 transition-opacity ${
+                        inspectedBuffKey === 'food' ? 'opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100'
+                      }`}
+                    >
+                      <div className="font-bold text-amber-300">{buffSnapshot.food.nameId}</div>
+                      <div className="text-stone-300">{buffSnapshot.food.summaryId}</div>
+                    </div>
+                  </div>
+                )}
+                {buffSnapshot.drink && (
+                  <div className="group relative">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedBuffKey((k) => (k === 'drink' ? null : 'drink'))}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gradient-to-r from-cyan-950/90 to-emerald-950/85 border border-cyan-400/70 shadow-[0_0_12px_rgba(34,211,238,0.28)] text-xs text-cyan-100 cursor-pointer"
+                    >
+                      <span className="text-sm leading-none">{buffSnapshot.drink.icon}</span>
+                      <span className="font-bold text-[11px] max-w-[110px] truncate">{buffSnapshot.drink.nameId}</span>
+                      <span className="px-1 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px] font-black">
+                        {formatBuffDurationShort(buffSnapshot.drink.remainingSec)}
+                      </span>
+                    </button>
+                    <div
+                      className={`absolute top-full left-0 mt-1 px-2.5 py-1.5 rounded-lg bg-stone-950/95 border border-cyan-500/50 text-[11px] text-cyan-100 shadow-2xl whitespace-nowrap z-50 transition-opacity ${
+                        inspectedBuffKey === 'drink' ? 'opacity-100' : 'opacity-0 pointer-events-none group-hover:opacity-100'
+                      }`}
+                    >
+                      <div className="font-bold text-cyan-300">{buffSnapshot.drink.nameId}</div>
+                      <div className="text-stone-300">{buffSnapshot.drink.summaryId}</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )
       )}
@@ -1021,33 +1127,116 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Primary Skill Bar: strictly hidden when modal is open or touch controls hidden on mobile */}
+      {/* Primary Skill Bar + Desktop Consumable Quick-Slots [1] [2] [3] */}
       {!isSpectatorMode && !isModalOpen && (!isMobileUi || isTouchControlsVisible) && (
-        <SkillBar
-          stats={stats}
-          hunterWeaponMode={hunterWeaponMode}
-          isWeaponDrawn={isWeaponDrawn}
-          stealthActive={stealthActive}
-          isVisible={!isSpectatorMode && !isModalOpen && (!isMobileUi || isTouchControlsVisible)}
-          isMobileUi={isMobileUi}
-          onPerformAttack={onPerformAttack}
-          onAttackStart={onAttackStart}
-          onAttackEnd={onAttackEnd}
-          onCastSkill={onCastSkill}
-          onAimSkillStart={onAimSkillStart}
-          onAimSkillMove={onAimSkillMove}
-          onAimSkillEnd={onAimSkillEnd}
-          onMobileAimStart={onMobileAimStart}
-          onMobileAimMove={onMobileAimMove}
-          onMobileAimEnd={onMobileAimEnd}
-          onJump={onJump}
-          onDash={onDash}
-          onSwitchHunterWeapon={onSwitchHunterWeapon}
-          onToggleWeaponDrawn={onToggleWeaponDrawn}
-          getSkillCooldowns={getSkillCooldowns}
-          subscribeSkillCooldowns={subscribeSkillCooldowns}
-          getStealthState={getStealthState}
-        />
+        isMobileUi ? (
+          <SkillBar
+            stats={stats}
+            hunterWeaponMode={hunterWeaponMode}
+            isWeaponDrawn={isWeaponDrawn}
+            stealthActive={stealthActive}
+            isVisible={!isSpectatorMode && !isModalOpen && (!isMobileUi || isTouchControlsVisible)}
+            isMobileUi={isMobileUi}
+            onPerformAttack={onPerformAttack}
+            onAttackStart={onAttackStart}
+            onAttackEnd={onAttackEnd}
+            onCastSkill={onCastSkill}
+            onAimSkillStart={onAimSkillStart}
+            onAimSkillMove={onAimSkillMove}
+            onAimSkillEnd={onAimSkillEnd}
+            onMobileAimStart={onMobileAimStart}
+            onMobileAimMove={onMobileAimMove}
+            onMobileAimEnd={onMobileAimEnd}
+            onJump={onJump}
+            onDash={onDash}
+            onSwitchHunterWeapon={onSwitchHunterWeapon}
+            onToggleWeaponDrawn={onToggleWeaponDrawn}
+            getSkillCooldowns={getSkillCooldowns}
+            subscribeSkillCooldowns={subscribeSkillCooldowns}
+            getStealthState={getStealthState}
+          />
+        ) : (
+          <div className="hud-desktop-bottom-dock">
+            {onTriggerQuickSlot && (
+              <div className="pointer-events-auto flex items-center gap-1.5 bg-stone-950/90 backdrop-blur-md px-2.5 py-2 rounded-2xl border border-stone-700/80 shadow-2xl">
+                {([0, 1, 2] as const).map((slotIdx) => {
+                  const slot = getQuickSlotDisplayState(
+                    quickSlots[slotIdx],
+                    inventory,
+                    sharedConsumableBuffManager
+                  );
+                  const hasStock = Boolean(slot.item && slot.stock > 0);
+                  const onCd = slot.cdRemaining > 0.05;
+                  const borderAccent = !hasStock
+                    ? 'border-stone-700/80 bg-stone-900/70 text-stone-600'
+                    : slot.category === 'food'
+                      ? 'border-amber-500/75 bg-gradient-to-b from-amber-950/80 to-stone-950 text-amber-100'
+                      : slot.category === 'drink'
+                        ? 'border-cyan-500/75 bg-gradient-to-b from-cyan-950/80 to-stone-950 text-cyan-100'
+                        : 'border-rose-500/75 bg-gradient-to-b from-rose-950/75 to-stone-950 text-white';
+
+                  return (
+                    <button
+                      key={slotIdx}
+                      type="button"
+                      onClick={() => onTriggerQuickSlot(slotIdx)}
+                      title={`${slot.nameId} [${slotIdx + 1}] — ${slot.summaryId}`}
+                      className={`relative w-12 h-12 rounded-xl border flex flex-col items-center justify-center shadow-lg cursor-pointer hover:brightness-110 active:scale-95 transition overflow-hidden ${borderAccent} ${
+                        !hasStock ? 'opacity-55' : ''
+                      }`}
+                    >
+                      <span className="absolute -top-0.5 left-0.5 z-20 bg-stone-800/95 text-amber-300 text-[9px] font-mono font-black px-1 rounded border border-stone-600">
+                        {slotIdx + 1}
+                      </span>
+                      <span className="text-lg leading-none">{slot.icon || '◻️'}</span>
+                      {hasStock && (
+                        <span className="text-[9px] font-mono font-black text-amber-200 leading-none mt-0.5">
+                          x{slot.stock}
+                        </span>
+                      )}
+                      {onCd && (
+                        <div className="absolute inset-0 bg-black/75 flex items-center justify-center rounded-xl z-10">
+                          <div
+                            className="absolute bottom-0 inset-x-0 bg-cyan-400/25 pointer-events-none"
+                            style={{ height: `${slot.cdPercent}%` }}
+                          />
+                          <span className="relative z-10 text-[11px] font-mono font-black text-white">
+                            {slot.cdRemaining.toFixed(1)}s
+                          </span>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <SkillBar
+              stats={stats}
+              hunterWeaponMode={hunterWeaponMode}
+              isWeaponDrawn={isWeaponDrawn}
+              stealthActive={stealthActive}
+              isVisible={!isSpectatorMode && !isModalOpen && (!isMobileUi || isTouchControlsVisible)}
+              isMobileUi={isMobileUi}
+              onPerformAttack={onPerformAttack}
+              onAttackStart={onAttackStart}
+              onAttackEnd={onAttackEnd}
+              onCastSkill={onCastSkill}
+              onAimSkillStart={onAimSkillStart}
+              onAimSkillMove={onAimSkillMove}
+              onAimSkillEnd={onAimSkillEnd}
+              onMobileAimStart={onMobileAimStart}
+              onMobileAimMove={onMobileAimMove}
+              onMobileAimEnd={onMobileAimEnd}
+              onJump={onJump}
+              onDash={onDash}
+              onSwitchHunterWeapon={onSwitchHunterWeapon}
+              onToggleWeaponDrawn={onToggleWeaponDrawn}
+              getSkillCooldowns={getSkillCooldowns}
+              subscribeSkillCooldowns={subscribeSkillCooldowns}
+              getStealthState={getStealthState}
+            />
+          </div>
+        )
       )}
 
       {/* Glacial Barrage Hold-to-Aim Arcane Frost Reticle */}

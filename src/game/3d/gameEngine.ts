@@ -25,10 +25,13 @@ import {
   BLUEPRINT_CATALOG,
   BOSS_UNIQUE_LOOT,
   CHEST_LOOT_POOL,
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
   MATERIAL_CATALOG,
   MONSTER_MATERIALS,
 } from '../data';
 import { getActiveAssassinSetBonus, getEquippedWeapons } from '../craftingSystem';
+import { sharedConsumableBuffManager } from '../consumableSystem';
 import { getCurrentRegion } from '../mapData';
 import { isPointOnRoad, getProceduralContinentHeight, isDesertBiome } from '../mapSampler';
 export { isDesertBiome };
@@ -694,8 +697,18 @@ export class GameEngine {
     return getSkillPowerMultiplier(this.getSkillLevel(slot));
   }
 
+  private combatInactivityTimer = 0;
+  private oocHpRegenAccum = 0;
+
   private getScaledCost(baseCost: number, slot: SkillSlotKey): number {
-    return getScaledSkillResourceCost(baseCost, this.getSkillLevel(slot));
+    const base = getScaledSkillResourceCost(baseCost, this.getSkillLevel(slot));
+    const mpCostMult = sharedConsumableBuffManager.getActiveBuffMultipliers().mpCostMult;
+    return Math.max(1, Math.round(base * mpCostMult));
+  }
+
+  private getScaledStaminaCost(baseCost: number): number {
+    const stamMult = sharedConsumableBuffManager.getActiveBuffMultipliers().staminaCostMult;
+    return Math.max(1, Math.round(baseCost * stamMult));
   }
 
   private getAwakeningScale(): number {
@@ -13552,6 +13565,207 @@ export class GameEngine {
       item.vz = Math.sin(angle) * (2.6 + Math.random() * 2.2);
       item.riseSpeed = 0.32 + Math.random() * 0.25;
       item.growRate = 0.52;
+      item.elapsed = 0;
+      item.duration = 3.5;
+      item.active = true;
+      item.mesh.visible = true;
+    }
+
+    this.spawnShockwaveRing(origin, 0x9ca3af, 6.5, 0.7);
+    this._scratchVec1.set(origin.x, origin.y + 0.7, origin.z);
+    this.spawnSparks(this._scratchVec1, 0xd1d5db, 14, 3.8);
+    this.triggerCameraShake(0.16);
+  }
+
+  private spawnShadowDecoyDispelPuffs(pos: THREE.Vector3) {
+    const count = Math.min(10, this.smokePuffPool.length);
+    for (let i = 0; i < count; i++) {
+      const item = this.smokePuffPool[this.smokePuffNextIndex];
+      this.smokePuffNextIndex = (this.smokePuffNextIndex + 1) % this.smokePuffPool.length;
+      const angle = (i / count) * Math.PI * 2;
+      item.mesh.position.set(
+        pos.x + Math.cos(angle) * 0.35,
+        pos.y + 0.55 + Math.random() * 0.9,
+        pos.z + Math.sin(angle) * 0.35
+      );
+      item.mesh.scale.setScalar(0.5 + Math.random() * 0.35);
+      item.mat.color.setHex(i % 3 === 0 ? 0x67e8f9 : i % 2 === 0 ? 0x9ca3af : 0x6b7280);
+      item.baseOpacity = 0.56;
+      item.mat.opacity = 0.56;
+      item.vx = Math.cos(angle) * (1.5 + Math.random() * 1.1);
+      item.vz = Math.sin(angle) * (1.5 + Math.random() * 1.1);
+      item.riseSpeed = 0.65;
+      item.growRate = 0.75;
+      item.elapsed = 0;
+      item.duration = 0.9;
+      item.active = true;
+      item.mesh.visible = true;
+    }
+  }
+
+  // Helper to dynamically align player facing direction to active movement or closest 360° enemy
+  private alignPlayerOrientationToInputOrTarget(maxTargetRange = 18): void {
+    if (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active && this.mobileAimWorldDir.lengthSq() > 0.01) {
+      this.playerRotationY = Math.atan2(this.mobileAimWorldDir.x, this.mobileAimWorldDir.z);
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+      }
+      return;
+    }
+
+    let inputForward = 0;
+    let inputRight = 0;
+    if (this.isKeyPressed('w', 'arrowup')) inputForward += 1;
+    if (this.isKeyPressed('s', 'arrowdown')) inputForward -= 1;
+    if (this.isKeyPressed('a', 'arrowleft')) inputRight -= 1;
+    if (this.isKeyPressed('d', 'arrowright')) inputRight += 1;
+
+    const joyX = this.joystickVector?.x || 0;
+    const joyY = this.joystickVector?.y || 0;
+    const joyMag = Math.hypot(joyX, joyY);
+    if (joyMag > 0.12) {
+      inputRight += joyX;
+      inputForward -= joyY;
+    }
+
+    const camFwdX = -Math.sin(this.cameraAngleH);
+    const camFwdZ = -Math.cos(this.cameraAngleH);
+    const camRightX = Math.cos(this.cameraAngleH);
+    const camRightZ = -Math.sin(this.cameraAngleH);
+
+    const moveDirX = camFwdX * inputForward + camRightX * inputRight;
+    const moveDirZ = camFwdZ * inputForward + camRightZ * inputRight;
+    const inputMag = Math.hypot(moveDirX, moveDirZ);
+
+    if (inputMag > 0.08) {
+      // Direct attack to movement direction (depan, belakang, kiri, kanan)
+      this.playerRotationY = Math.atan2(moveDirX, moveDirZ);
+      this.playerMesh.group.rotation.y = this.playerRotationY;
+      return;
+    }
+
+    // If standing still, lock onto closest enemy in full 360 degrees
+    let closestEnemy: (typeof this.enemies)[0] | null = null;
+    let minDistance = maxTargetRange;
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const dist = this.playerPos.distanceTo(enemy.mesh.position);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestEnemy = enemy;
+      }
+    }
+
+    if (closestEnemy) {
+      const dx = closestEnemy.mesh.position.x - this.playerPos.x;
+      const dz = closestEnemy.mesh.position.z - this.playerPos.z;
+      this.playerRotationY = Math.atan2(dx, dz);
+      this.playerMesh.group.rotation.y = this.playerRotationY;
+    }
+  }
+
+  // 360-degree blade spin VFX (pooled full circular cutting discs, radial energy spikes & sparks)
+  private spawn360BladeSpinVfx(color: number, radius = 3.8, customCenter?: THREE.Vector3) {
+    const origin = customCenter || this.playerPos;
+    const centerPos = this._scratchVec1.copy(origin);
+    centerPos.y += 1.1;
+
+    if (this.bladeSpin360Pool.length > 0) {
+      const item = this.bladeSpin360Pool[this.bladeSpin360NextIndex];
+      this.bladeSpin360NextIndex = (this.bladeSpin360NextIndex + 1) % this.bladeSpin360Pool.length;
+      item.group.position.copy(centerPos);
+      item.baseRadius = radius;
+      item.group.scale.set(0.6 * radius, 0.6 * radius, 0.6 * radius);
+      item.matOuter.color.setHex(color);
+      item.spokeMat.color.setHex(color);
+      item.matOuter.opacity = 0.9;
+      item.matInner.opacity = 0.95;
+      item.spokeMat.opacity = 0.85;
+      item.elapsed = 0;
+      item.duration = 0.32;
+      item.active = true;
+      item.group.visible = true;
+    }
+
+    this.spawnShockwaveRing(origin, color, radius * 1.25, 0.38);
+    this.spawnSparks(centerPos, color, 18, 5.5);
+    this.spawnSparks(centerPos, 0xffffff, 8, 4.0);
+    if (!customCenter) {
+      this.triggerCameraShake(0.24);
+    }
+  }
+
+  // Hunter Arrow Projectile Spawner (Aerodynamic Wind Spiral and sonic muzzle pop)
+  private spawnHunterArrow(
+    aimDirection?: THREE.Vector3,
+    isSkill = false,
+    bonusDmgMult = 1.0,
+    customSpawnPos?: THREE.Vector3,
+    isRemote = false,
+    customSpeed?: number,
+    isPiercing = false,
+    isCripplingSlow = false,
+    forceAmbushCrit = false
+  ) {
+    const fwd = aimDirection
+      ? aimDirection.clone().normalize()
+      : new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+
+    const spawnPos = customSpawnPos
+      ? customSpawnPos.clone().add(fwd.clone().multiplyScalar(0.6)).add(new THREE.Vector3(0, 1.4, 0))
+      : this.playerPos.clone().add(fwd.clone().multiplyScalar(1.0)).add(new THREE.Vector3(0, 1.4, 0));
+
+    const speed = customSpeed || (isSkill ? 32.0 : 28.0);
+    const pooled = this.acquirePooledArrow(isPiercing);
+    const arrowObj = pooled.root;
+    arrowObj.position.copy(spawnPos);
+    arrowObj.rotation.y = Math.atan2(fwd.x, fwd.z);
+    arrowObj.rotation.x = -Math.atan2(fwd.y, Math.hypot(fwd.x, fwd.z));
+
+    if (isRemote) {
+      this.activeProjectiles.push({
+        object: arrowObj,
+        direction: fwd,
+        speed,
+        lifetime: isPiercing ? 1.5 : 1.1,
+        damage: 0,
+        isCrit: false,
+        vfxType: isSkill ? 'hunter_arrow_rain' : 'hunter_arrow',
+        isPiercing,
+        hitEnemyIds: isPiercing ? new Set<string>() : undefined,
+        distanceTraveled: 0,
+        pooledArrow: pooled,
+        isCripplingSlow,
+      });
+      return;
+    }
+
+    const stats = this.currentStats;
+    // Wind-Piercer Full Charge grants +25% Bonus Critical Chance; Stealth Ambush forces Crit
+    const rogueCritBonus = this.charClass === 'rogue' ? Math.min(0.15, (stats.level - 1) * 0.002) : 0;
+    const critChance = Math.min(0.85, (isPiercing ? 0.47 : 0.22) + stats.agility * 0.015 + rogueCritBonus);
+    const isCrit = forceAmbushCrit || Math.random() < critChance;
+    const tierMult = 1 + (this.playerTier - 1) * 0.25;
+    const rangerDmgMult = this.charClass === 'rogue' && this.getActiveSubclass() === 'astral_ranger' ? 1.20 : 1.0;
+    const baseDmg = (stats.baseAttack + stats.agility * 2.2) * tierMult * bonusDmgMult * this.getSkillPowerMult('basic') * rangerDmgMult;
+    const finalDmg = Math.round(isCrit ? baseDmg * 1.85 : baseDmg);
+
+    this.activeProjectiles.push({
+      object: arrowObj,
+      direction: fwd,
+      speed,
+      lifetime: isPiercing ? 1.5 : 1.1,
+      damage: finalDmg,
+      isCrit,
+      vfxType: isSkill ? 'hunter_arrow_rain' : 'hunter_arrow',
+      isPiercing,
+      hitEnemyIds: isPiercing ? new Set<string>() : undefined,
+      distanceTraveled: 0,
+      pooledArrow: pooled,
+      isCripplingSlow,
+    });
+  }
+
   private getBossBodyRadiusBonus(enemy: (typeof this.enemies)[0]): number {
     if (enemy.data.id === 'boss_titan') return 3.6;
     if (enemy.data.id === 'boss_dragonfang') return 2.8;
@@ -13920,9 +14134,9 @@ export class GameEngine {
       );
       return;
     }
-    const shieldDashCost = this.getScaledCost(15, 'e');
+    const shieldDashCost = this.getScaledStaminaCost(15);
     this.callbacks.onUpdateStats((stats) => {
-      if (!this.devSettings.infiniteEnergy && stats.stamina < 15) {
+      if (!this.devSettings.infiniteEnergy && stats.stamina < shieldDashCost) {
         this.callbacks.onAddFloatingText('Stamina Tidak Cukup!', '#ffb74d', 'info');
         return stats;
       }
@@ -13965,7 +14179,7 @@ export class GameEngine {
 
       this.callbacks.onAddFloatingText('Shield Dash! 🛡️', '#fbbf24', 'info');
       if (this.devSettings.infiniteEnergy) return stats;
-      return { ...stats, stamina: Math.max(0, stats.stamina - 15) };
+      return { ...stats, stamina: Math.max(0, stats.stamina - shieldDashCost) };
     });
   }
 
@@ -15444,6 +15658,9 @@ export class GameEngine {
   }
 
   private handlePlayerTookDamage(actualDamage: number) {
+    if (actualDamage > 0) {
+      this.combatInactivityTimer = 6.0;
+    }
     if (actualDamage > 0 && this.isPlayerStealthed) {
       this.endPlayerStealth('damaged');
     }
@@ -15515,16 +15732,17 @@ export class GameEngine {
       return;
     }
 
-    if (!this.devSettings.infiniteEnergy && this.currentStats.stamina < 12) {
-      this.callbacks.onAddFloatingText('Stamina Habis (Butuh 12 Stm)!', '#ffb74d', 'info');
+    const rogueDashCost = this.getScaledStaminaCost(12);
+    if (!this.devSettings.infiniteEnergy && this.currentStats.stamina < rogueDashCost) {
+      this.callbacks.onAddFloatingText(`Stamina Habis (Butuh ${rogueDashCost} Stm)!`, '#ffb74d', 'info');
       return;
     }
 
     if (!this.devSettings.infiniteEnergy) {
-      this.currentStats.stamina = Math.max(0, this.currentStats.stamina - 12);
+      this.currentStats.stamina = Math.max(0, this.currentStats.stamina - rogueDashCost);
       this.callbacks.onUpdateStats((stats) => ({
         ...stats,
-        stamina: Math.max(0, stats.stamina - 12),
+        stamina: Math.max(0, stats.stamina - rogueDashCost),
       }));
     }
 
@@ -15643,15 +15861,16 @@ export class GameEngine {
       return;
     }
 
-    if (!this.devSettings.infiniteEnergy && this.playerStamina < 15) {
-      this.callbacks.onAddFloatingText('Stamina Habis (Butuh 15)!', '#ffb74d', 'info');
+    const mageBlinkCost = this.getScaledStaminaCost(15);
+    if (!this.devSettings.infiniteEnergy && this.playerStamina < mageBlinkCost) {
+      this.callbacks.onAddFloatingText(`Stamina Habis (Butuh ${mageBlinkCost})!`, '#ffb74d', 'info');
       return;
     }
 
     if (!this.devSettings.infiniteEnergy) {
       this.callbacks.onUpdateStats((stats) => {
-        if (stats.stamina < 15) return stats;
-        return { ...stats, stamina: Math.max(0, stats.stamina - 15) };
+        if (stats.stamina < mageBlinkCost) return stats;
+        return { ...stats, stamina: Math.max(0, stats.stamina - mageBlinkCost) };
       });
     }
     this.skillCooldownsManager.consume('mage_e', this.isZeroCd());
@@ -15881,6 +16100,9 @@ export class GameEngine {
     knockback = 0.4,
     allowWeaponPassive = true
   ) {
+    if (!enemy.isIndoorDummy) {
+      this.combatInactivityTimer = 6.0;
+    }
     const gapMod = computeLevelGapModifiers(this.currentStats.level, enemy.data.level || 1);
     const activeSub = this.getActiveSubclass();
     const isUndeadOrBoss =
@@ -15893,18 +16115,28 @@ export class GameEngine {
     const activeWeapon = allowWeaponPassive ? this.getActiveCombatWeapon() : undefined;
     const weaponPassive = activeWeapon?.passiveEffect;
     const setBonus = this.charClass === 'rogue' ? this.equippedWeaponsState.setBonus : null;
+    const buffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
 
     let effectiveCrit = isCrit;
     let critSurgeMult = 1.0;
     if (allowWeaponPassive && weaponPassive?.type === 'crit_surge' && Math.random() < weaponPassive.chance) {
       effectiveCrit = true;
       critSurgeMult = 1 + (weaponPassive.value || 0.35);
+    } else if (
+      allowWeaponPassive &&
+      !effectiveCrit &&
+      buffs.critChanceBonus > 0 &&
+      Math.random() < buffs.critChanceBonus
+    ) {
+      effectiveCrit = true;
     }
 
-    const setCritBonus = effectiveCrit && setBonus?.critDamageBonus ? 1 + setBonus.critDamageBonus : 1.0;
+    const totalCritBonus = effectiveCrit
+      ? 1 + (setBonus?.critDamageBonus || 0) + (buffs.critDamageBonus || 0)
+      : 1.0;
     const scaledRawDamage = this.devSettings.superDamage
       ? rawDamage * 10
-      : rawDamage * templarBonus * critSurgeMult * setCritBonus;
+      : rawDamage * templarBonus * critSurgeMult * totalCritBonus * buffs.atkMult;
 
     const pierceRatio = setBonus?.armorPierceBonus ? Math.max(0, 1 - setBonus.armorPierceBonus) : 1.0;
     const defense = enemy.data.defense * pierceRatio;
@@ -16076,6 +16308,25 @@ export class GameEngine {
       }
       if (mobLevel >= 16 && Math.random() <= 0.18) {
         this.spawnLootPickup(MATERIAL_CATALOG.mat_obsidian_shard, enemy.mesh.position);
+      }
+      // Cooking & Herbal Ingredients ready for Tavern Kitchen / Phase 3 Hunting
+      if ((enemy.data.type === 'frost_wolf' || enemy.data.type === 'swamp_crawler') && Math.random() <= 0.45) {
+        this.spawnLootPickup(COOKING_INGREDIENTS.mat_raw_meat, enemy.mesh.position);
+      } else if (enemy.data.type === 'goblin' && Math.random() <= 0.35) {
+        const dropCook = Math.random() < 0.5 ? COOKING_INGREDIENTS.mat_wheat_flour : COOKING_INGREDIENTS.mat_solaria_spice;
+        this.spawnLootPickup(dropCook, enemy.mesh.position);
+      } else if ((enemy.data.type === 'spider' || enemy.data.type === 'slime') && Math.random() <= 0.28) {
+        this.spawnLootPickup(COOKING_INGREDIENTS.mat_herbal_leaf, enemy.mesh.position);
+      }
+      // Occasional Potion drop from field monsters
+      if (Math.random() <= 0.12) {
+        const potDrop =
+          mobLevel >= 20
+            ? CONSUMABLE_CATALOG.potion_hp_medium
+            : Math.random() < 0.65
+              ? CONSUMABLE_CATALOG.potion_hp_small
+              : CONSUMABLE_CATALOG.potion_mp_small;
+        this.spawnLootPickup(potDrop, enemy.mesh.position);
       }
     }
 
@@ -17075,6 +17326,8 @@ export class GameEngine {
       }
     }
 
+    const activeBuffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+
     let baseSpeed = 7.0;
     if (this.charClass === 'warrior') baseSpeed = 6.8;
     else if (this.charClass === 'mage') baseSpeed = 7.3;
@@ -17085,6 +17338,7 @@ export class GameEngine {
         baseSpeed *= 1 + setMoveBonus;
       }
     }
+    baseSpeed *= activeBuffs.moveSpeedMult;
 
     if (this.speedBuffTimer > 0) {
       this.speedBuffTimer -= delta;
@@ -17100,7 +17354,7 @@ export class GameEngine {
     if (this.isSwimming) {
       if (isMoving && (isShiftPressed || isJoySprint) && hasStamina) {
         this.isSprinting = true;
-        this.sprintDrainAccum += delta * 14;
+        this.sprintDrainAccum += delta * 14 * activeBuffs.staminaCostMult;
         if (this.sprintDrainAccum >= 1.0) {
           const drain = Math.floor(this.sprintDrainAccum);
           this.sprintDrainAccum -= drain;
@@ -17126,7 +17380,7 @@ export class GameEngine {
       !this.isChargingAttack
     ) {
       this.isSprinting = true;
-      this.sprintDrainAccum += delta * 12;
+      this.sprintDrainAccum += delta * 12 * activeBuffs.staminaCostMult;
       if (this.sprintDrainAccum >= 1.0) {
         const drain = Math.floor(this.sprintDrainAccum);
         this.sprintDrainAccum -= drain;
@@ -17164,9 +17418,9 @@ export class GameEngine {
 
     let targetSpeed = baseSpeed;
     if (this.isSwimming) {
-      targetSpeed = this.isSprinting ? 9.0 : 5.8;
+      targetSpeed = (this.isSprinting ? 9.0 : 5.8) * activeBuffs.swimSpeedMult;
       if (this.bossManager?.playerDebuffs?.isSlowed) {
-        targetSpeed *= 0.6;
+        targetSpeed *= activeBuffs.coldResist ? 0.8 : 0.6;
       }
     } else if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
       targetSpeed = baseSpeed * 0.55; // 55% normal movement speed while aiming Glacial Barrage
@@ -17179,7 +17433,8 @@ export class GameEngine {
         targetSpeed *= 1.20; // Stealth Bom Asap: +20% Movement Speed
       }
       if (this.bossManager?.playerDebuffs?.isSlowed) {
-        targetSpeed *= 0.5; // Efek Slow -50% pergerakan dari Boss / Sand Spikes
+        // Sup Hangat Pegunungan (coldResist) menipiskan efek perlambatan dingin/slow dari -50% ke -22%
+        targetSpeed *= activeBuffs.coldResist ? 0.78 : 0.5;
       }
       if (isWadingInLava) {
         targetSpeed *= 0.70; // Hambatan gerak lahar kental -30% (tetap bisa lompat/dash keluar)
@@ -18446,10 +18701,14 @@ export class GameEngine {
       });
     }
 
-    // Resource regeneration
+    // Resource regeneration & 3-pillar consumable timers
+    const regenBuffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+    if (this.combatInactivityTimer > 0) {
+      this.combatInactivityTimer = Math.max(0, this.combatInactivityTimer - delta);
+    }
     if (this.isSwimming) {
       // Idle water treading recovers stamina +8/s; Aura regenerates naturally for Warrior
-      const swimStamGainRate = !isMoving ? 8 : 0;
+      const swimStamGainRate = !isMoving ? 8 * regenBuffs.staminaRegenMult : 0;
       if (swimStamGainRate > 0) {
         this.staminaRegenAccum += delta * swimStamGainRate;
       } else {
@@ -18463,7 +18722,7 @@ export class GameEngine {
 
       let auraGain = 0;
       if (this.charClass === 'warrior') {
-        this.auraRegenAccum += delta * 5;
+        this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult;
         if (this.auraRegenAccum >= 1.0) {
           auraGain = Math.floor(this.auraRegenAccum);
           this.auraRegenAccum -= auraGain;
@@ -18483,10 +18742,10 @@ export class GameEngine {
         });
       }
     } else if (this.charClass === 'warrior') {
-      // HP has NO natural passive regeneration for Warrior (only items/potions/fountain)
+      // HP has NO natural passive regeneration for Warrior (only items/potions/food OOC/fountain)
 
-      // Aura passive regen (+5 pts/s up to maxMp)
-      this.auraRegenAccum += delta * 5;
+      // Aura passive regen (+5 pts/s scaled by drink buff)
+      this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult;
       let auraGain = 0;
       if (this.auraRegenAccum >= 1.0) {
         auraGain = Math.floor(this.auraRegenAccum);
@@ -18496,7 +18755,7 @@ export class GameEngine {
       // Stamina fast passive regen (+25 pts/s when not dashing, sprinting, or charging)
       let staminaGain = 0;
       if (!this.isDashing && !this.isSprinting && !this.isChargingAttack) {
-        this.staminaRegenAccum += delta * 25;
+        this.staminaRegenAccum += delta * 25 * regenBuffs.staminaRegenMult;
         if (this.staminaRegenAccum >= 1.0) {
           staminaGain = Math.floor(this.staminaRegenAccum);
           this.staminaRegenAccum -= staminaGain;
@@ -18518,10 +18777,13 @@ export class GameEngine {
         });
       }
     } else {
-      // Stamina regeneration for other classes
+      // Stamina regeneration for Mage & Assassin (scaled by Drink Buff)
       this.callbacks.onUpdateStats((stats) => {
         if (stats.stamina < stats.maxStamina) {
-          return { ...stats, stamina: Math.min(stats.maxStamina, stats.stamina + delta * 8) };
+          return {
+            ...stats,
+            stamina: Math.min(stats.maxStamina, stats.stamina + delta * 8 * regenBuffs.staminaRegenMult),
+          };
         }
         return stats;
       });
@@ -20237,13 +20499,42 @@ export class GameEngine {
 
     // Passive MP and Stamina slow regeneration
     this.regenTimer += delta;
+    // Advance Consumable Cooldowns & Food/Drink Buff Durations cleanly per frame
+    const buffTickRes = sharedConsumableBuffManager.update(delta);
+    if (buffTickRes.expiredFood) {
+      this.callbacks.onAddFloatingText(`⏳ Efek ${buffTickRes.expiredFood} berakhir`, '#f59e0b', 'info');
+    }
+    if (buffTickRes.expiredDrink) {
+      this.callbacks.onAddFloatingText(`⏳ Efek ${buffTickRes.expiredDrink} berakhir`, '#38bdf8', 'info');
+    }
+
+    const tickBuffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+    if (tickBuffs.outOfCombatHpRegen > 0 && this.combatInactivityTimer <= 0) {
+      this.oocHpRegenAccum += delta * tickBuffs.outOfCombatHpRegen;
+    } else {
+      this.oocHpRegenAccum = 0;
+    }
+
     if (this.regenTimer >= 0.8) {
       this.regenTimer = 0;
+      let oocHpGain = 0;
+      if (this.oocHpRegenAccum >= 1.0) {
+        oocHpGain = Math.floor(this.oocHpRegenAccum);
+        this.oocHpRegenAccum -= oocHpGain;
+      }
+
       this.callbacks.onUpdateStats((stats) => {
         if (stats.hp <= 0) return stats;
         let changed = false;
 
-        // MP Regeneration: Mage regens fastest, scaling with Intelligence
+        // Out-of-Combat Food HP Regeneration
+        let nextHp = stats.hp;
+        if (oocHpGain > 0 && stats.hp < stats.maxHp) {
+          nextHp = Math.min(stats.maxHp, stats.hp + oocHpGain);
+          if (nextHp !== stats.hp) changed = true;
+        }
+
+        // MP Regeneration: Mage regens fastest, scaled by Intelligence & Drink Buff
         let nextMp = stats.mp;
         if (stats.mp < stats.maxMp) {
           let mpRegen = 2;
@@ -20254,14 +20545,18 @@ export class GameEngine {
           } else {
             mpRegen = 2 + Math.floor(stats.intelligence * 0.1);
           }
+          mpRegen = Math.max(1, Math.round(mpRegen * tickBuffs.mpRegenMult));
           nextMp = Math.min(stats.maxMp, stats.mp + mpRegen);
           if (nextMp !== stats.mp) changed = true;
         }
 
-        // Stamina Regeneration
+        // Stamina Regeneration (scaled by Drink Buff)
         let nextStamina = stats.stamina;
         if (stats.stamina < stats.maxStamina) {
-          const stamRegen = 5 + Math.floor(stats.agility * 0.25);
+          const stamRegen = Math.max(
+            1,
+            Math.round((5 + Math.floor(stats.agility * 0.25)) * tickBuffs.staminaRegenMult)
+          );
           nextStamina = Math.min(stats.maxStamina, stats.stamina + stamRegen);
           if (nextStamina !== stats.stamina) changed = true;
         }
@@ -20269,6 +20564,7 @@ export class GameEngine {
         if (!changed) return stats;
         return {
           ...stats,
+          hp: nextHp,
           mp: nextMp,
           stamina: nextStamina,
         };

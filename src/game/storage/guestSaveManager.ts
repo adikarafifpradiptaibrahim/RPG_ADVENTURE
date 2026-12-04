@@ -1,4 +1,11 @@
-import { CharacterClass, Item, PlayerStats, Quest } from '../../types/game';
+import {
+  CharacterClass,
+  Item,
+  PersistedActiveBuffs,
+  PlayerStats,
+  Quest,
+  QuickSlotsTuple,
+} from '../../types/game';
 import { sanitizePlayerStats } from '../player';
 import { migrateLegacyInventory } from '../craftingSystem';
 import {
@@ -55,6 +62,8 @@ export interface RoleSaveData {
   lastRegion: string;
   savedAt: number;
   playTimeSeconds: number;
+  quickSlots?: QuickSlotsTuple;
+  activeBuffs?: PersistedActiveBuffs;
 }
 
 export interface EldoriaGuestSaveData {
@@ -218,6 +227,15 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
             lastRegion: rData.lastRegion || 'Desa Utama Eldoria',
             savedAt: rData.savedAt || Date.now(),
             playTimeSeconds: rData.playTimeSeconds || 0,
+            quickSlots:
+              Array.isArray(rData.quickSlots) && rData.quickSlots.length === 3
+                ? ([
+                    typeof rData.quickSlots[0] === 'string' ? rData.quickSlots[0] : null,
+                    typeof rData.quickSlots[1] === 'string' ? rData.quickSlots[1] : null,
+                    typeof rData.quickSlots[2] === 'string' ? rData.quickSlots[2] : null,
+                  ] as QuickSlotsTuple)
+                : undefined,
+            activeBuffs: rData.activeBuffs && typeof rData.activeBuffs === 'object' ? rData.activeBuffs : undefined,
           };
         }
       }

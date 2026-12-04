@@ -6,6 +6,11 @@ import {
   WEAPON_CATALOG,
   inferWeaponClassAndSlot,
 } from './craftingSystem';
+import {
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
+  resolveConsumableItem,
+} from './consumableSystem';
 
 export type ShopId = 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
 
@@ -28,6 +33,7 @@ export interface ShopConfig {
   greeting: string;
   location: string;
   canEnhance?: boolean;
+  canCook?: boolean;
   items: ShopItem[];
 }
 
@@ -285,127 +291,22 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
 
   potions: {
     id: 'potions',
-    title: 'Apotik & Toko Ramuan Alkemis Anya',
-    subtitle: 'Ramuan Penyembuh Alami, Eliksir Mana, & Tonik Stamina',
-    npcName: 'Anya the Herbalist',
-    npcRole: 'Alkemis & Herbalis Eldoria',
+    title: 'Apotik & Toko Ramuan Alkemis (Anya & Claire)',
+    subtitle: 'Semua Tier Potion Pemulih Instan & Eliksir Suci Eldoria',
+    npcName: 'Alkemis Anya & Claire',
+    npcRole: 'Alkemis & Herbalis Eldoria / Astraea',
     avatarIcon: '🌿',
-    greeting: 'Salam, pengelana! Ramuan herbal segar baru saja saya saring dari akar hutan mistis. Selalu siapkan ramuan pemulih sebelum bertualang ke sarang monster!',
-    location: 'Sisi Timur Alun-Alun Desa Eldoria',
+    greeting: 'Salam, pengelana! Semua tier Potion pemulih instan (HP, Mana, & Eliksir Suci) tersedia di sini untuk menghadapi Boss!',
+    location: 'Desa Eldoria & Apotek Kekaisaran Astraea',
     canEnhance: false,
+    canCook: true,
     items: [
-      {
-        item: {
-          id: 'potion_hp_small',
-          name: 'Minor Health Potion',
-          nameId: 'Ramuan Darah Kecil',
-          type: 'consumable',
-          rarity: 'common',
-          description: 'Restores 45 HP instantly.',
-          descriptionId: 'Memulihkan 45 HP seketika.',
-          icon: '🧪',
-          value: 15,
-          consumableEffect: { hpRestore: 45 },
-        },
-        price: 15,
-        tag: 'HP',
-      },
-      {
-        item: {
-          id: 'potion_hp_medium',
-          name: 'Vitality Draught',
-          nameId: 'Ramuan Darah Sedang',
-          type: 'consumable',
-          rarity: 'common',
-          description: 'Restores 90 HP instantly.',
-          descriptionId: 'Memulihkan 90 HP seketika.',
-          icon: '🧪',
-          value: 35,
-          consumableEffect: { hpRestore: 90 },
-        },
-        price: 35,
-        tag: 'HP',
-      },
-      {
-        item: {
-          id: 'potion_hp_large',
-          name: 'Greater Elixir of Life',
-          nameId: 'Eliksir Kehidupan Murni',
-          type: 'consumable',
-          rarity: 'rare',
-          description: 'Restores 160 HP completely.',
-          descriptionId: 'Memulihkan 160 HP secara penuh.',
-          icon: '💖',
-          value: 65,
-          consumableEffect: { hpRestore: 160 },
-        },
-        price: 65,
-        tag: 'HP Super',
-      },
-      {
-        item: {
-          id: 'potion_mp_small',
-          name: 'Minor Mana Potion',
-          nameId: 'Ramuan Mana Kecil',
-          type: 'consumable',
-          rarity: 'common',
-          description: 'Restores 40 MP instantly.',
-          descriptionId: 'Memulihkan 40 MP seketika.',
-          icon: '💧',
-          value: 15,
-          consumableEffect: { mpRestore: 40 },
-        },
-        price: 15,
-        tag: 'MP',
-      },
-      {
-        item: {
-          id: 'potion_mp_medium',
-          name: 'Arcane Draught',
-          nameId: 'Ramuan Mana Murni',
-          type: 'consumable',
-          rarity: 'common',
-          description: 'Restores 85 MP instantly.',
-          descriptionId: 'Memulihkan 85 MP seketika.',
-          icon: '💧',
-          value: 35,
-          consumableEffect: { mpRestore: 85 },
-        },
-        price: 35,
-        tag: 'MP',
-      },
-      {
-        item: {
-          id: 'potion_mp_large',
-          name: 'Celestial Mana Elixir',
-          nameId: 'Eliksir Bintang Arcanist',
-          type: 'consumable',
-          rarity: 'rare',
-          description: 'Restores 150 MP completely.',
-          descriptionId: 'Memulihkan 150 MP secara penuh.',
-          icon: '✨',
-          value: 65,
-          consumableEffect: { mpRestore: 150 },
-        },
-        price: 65,
-        tag: 'MP Super',
-      },
-      {
-        item: {
-          id: 'potion_rejuvenation_grand',
-          name: 'Grand Rejuvenation Draught',
-          nameId: 'Eliksir Rejuvenasi Agung',
-          type: 'consumable',
-          rarity: 'epic',
-          description: 'Restores 140 HP and 120 MP simultaneously.',
-          descriptionId: 'Memulihkan 140 HP dan 120 MP sekaligus secara instan!',
-          icon: '🌟',
-          value: 110,
-          consumableEffect: { hpRestore: 140, mpRestore: 120 },
-        },
-        price: 110,
-        tag: 'HP + MP',
-      },
+      { item: CONSUMABLE_CATALOG.potion_hp_small, price: 22, tag: 'Potion HP (CD 8s)' },
+      { item: CONSUMABLE_CATALOG.potion_hp_medium, price: 55, tag: 'Potion HP (CD 8s)' },
+      { item: CONSUMABLE_CATALOG.potion_hp_large, price: 120, tag: 'Potion HP (CD 8s)' },
+      { item: CONSUMABLE_CATALOG.potion_mp_small, price: 20, tag: 'Potion MP (CD 8s)' },
+      { item: CONSUMABLE_CATALOG.potion_mp_large, price: 75, tag: 'Potion MP (CD 8s)' },
+      { item: CONSUMABLE_CATALOG.elixir_sacred_eldoria, price: 220, tag: 'Eliksir (CD 15s)' },
       {
         item: {
           id: 'potion_antidote_forest',
@@ -413,15 +314,17 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
           nameId: 'Tonik Pembersih Racun Herbal',
           type: 'consumable',
           rarity: 'common',
-          description: 'Neutralizes toxic venom and restores 50 HP.',
-          descriptionId: 'Menetralisir racun laba-laba dan memulihkan 50 HP.',
+          description: 'Neutralizes toxic venom and restores 95 HP.',
+          descriptionId: 'Menetralisir racun dan memulihkan 95 HP instan (Cooldown: 8 dtk).',
           icon: '🍃',
-          value: 25,
-          consumableEffect: { hpRestore: 50 },
+          value: 30,
+          consumableEffect: { hpRestore: 95 },
         },
-        price: 25,
-        tag: 'Herbal',
+        price: 30,
+        tag: 'Herbal (CD 8s)',
       },
+      { item: COOKING_INGREDIENTS.mat_herbal_leaf, price: 14, tag: 'Bahan Racik' },
+      { item: COOKING_INGREDIENTS.mat_oasis_date, price: 16, tag: 'Bahan Racik' },
     ],
   },
 
@@ -571,15 +474,23 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
 
   general: {
     id: 'general',
-    title: 'Kios Pesisir & Hasil Laut Pak Joko',
-    subtitle: 'Makanan Laut Bernutrisi, Perbekalan Petualang, & Harta Karun Pantai',
-    npcName: 'Pak Joko Nelayan',
-    npcRole: 'Nelayan Pesisir Pantai Selatan',
-    avatarIcon: '🎣',
-    greeting: 'Halo kawan muda! Angin laut selatan segar sekali hari ini! Mau perbekalan ikan bakar rempah segar penambah tenaga, atau mutiara laut berkilau?',
-    location: 'Dermaga Kayu Pantai Azure (Selatan)',
+    title: 'Tavern Astraea, Bazar Makanan, & Kios Pesisir',
+    subtitle: 'Hidangan Buff Jangka Panjang (10–15 Mnt), Minuman Regen, & Bahan Masakan',
+    npcName: 'Saudagar Lyra & Pak Joko',
+    npcRole: 'Penjaga Tavern, Koki, & Pedagang Perbekalan',
+    avatarIcon: '🍲',
+    greeting: 'Selamat datang! Nikmati hidangan hangat peningkat stat tempur selama 10–15 menit dan minuman penyegar, atau masak sendiri di dapur kami!',
+    location: 'Grand Tavern Astraea, Bazar Solaria, & Dermaga Selatan',
     canEnhance: false,
+    canCook: true,
     items: [
+      { item: CONSUMABLE_CATALOG.food_astraea_wheat_bread, price: 45, tag: 'Makanan (+15% DEF)' },
+      { item: CONSUMABLE_CATALOG.food_roasted_steak, price: 85, tag: 'Makanan (+15% ATK)' },
+      { item: CONSUMABLE_CATALOG.food_mountain_warm_soup, price: 110, tag: 'Makanan (+20% HP)' },
+      { item: CONSUMABLE_CATALOG.food_solaria_spice_satay, price: 105, tag: 'Makanan (+12% Crit)' },
+      { item: CONSUMABLE_CATALOG.drink_oasis_date_juice, price: 65, tag: 'Minuman (Stm/Renang)' },
+      { item: CONSUMABLE_CATALOG.drink_tower_herbal_tea, price: 75, tag: 'Minuman (Regen MP)' },
+      { item: CONSUMABLE_CATALOG.drink_tavern_knight_mead, price: 70, tag: 'Minuman (Lari/Stm)' },
       {
         item: {
           id: 'food_grilled_fish',
@@ -587,13 +498,13 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
           nameId: 'Ikan Bakar Rempah Pesisir',
           type: 'consumable',
           rarity: 'common',
-          description: 'Delicious fresh fish grilled over coconut coals. Restores 60 HP and 35 MP.',
-          descriptionId: 'Ikan bakar segar lezat dengan bumbu rempah kelapa. Memulihkan 60 HP dan 35 MP.',
+          description: 'Delicious fresh fish grilled over coconut coals.',
+          descriptionId: 'Ikan bakar rempah pesisir (+10% DEF & +4 HP/dtk luar tempur, 10 Mnt).',
           icon: '🐟',
-          value: 25,
-          consumableEffect: { hpRestore: 60, mpRestore: 35 },
+          value: 35,
+          consumableEffect: { hpRestore: 70, mpRestore: 35 },
         },
-        price: 25,
+        price: 35,
         tag: 'Makanan',
       },
       {
@@ -603,15 +514,21 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
           nameId: 'Sup Gurih Laut Selatan',
           type: 'consumable',
           rarity: 'rare',
-          description: 'Rich seafood broth packed with stamina and health revitalizers. Restores 100 HP and 60 MP.',
-          descriptionId: 'Sup sari laut kaya nutrisi pemulih stamina. Memulihkan 100 HP dan 60 MP.',
+          description: 'Rich seafood broth packed with revitalizers.',
+          descriptionId: 'Sup sari laut selatan (+15% Max HP & +5 HP/dtk luar tempur, 12 Mnt).',
           icon: '🍲',
-          value: 50,
-          consumableEffect: { hpRestore: 100, mpRestore: 60 },
+          value: 65,
+          consumableEffect: { hpRestore: 110, mpRestore: 60 },
         },
-        price: 50,
+        price: 65,
         tag: 'Makanan',
       },
+      // Bahan Masak Dasar (siap dipadukan dengan daging buruan Fase 3!)
+      { item: COOKING_INGREDIENTS.mat_wheat_flour, price: 10, tag: 'Bahan Masak' },
+      { item: COOKING_INGREDIENTS.mat_raw_meat, price: 18, tag: 'Bahan Masak' },
+      { item: COOKING_INGREDIENTS.mat_solaria_spice, price: 22, tag: 'Bahan Masak' },
+      { item: COOKING_INGREDIENTS.mat_herbal_leaf, price: 14, tag: 'Bahan Masak' },
+      { item: COOKING_INGREDIENTS.mat_oasis_date, price: 16, tag: 'Bahan Masak' },
       {
         item: {
           id: 'pearl_ocean_blessing',
@@ -649,15 +566,20 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
 
   mystic: {
     id: 'mystic',
-    title: 'Pasar Gelap & Artefak Kuno Kael',
-    subtitle: 'Barang Antik Misterius, Rune Gelap, & Pusaka Langka',
+    title: 'Pasar Gelap, Bazar Solaria & Artefak Kael',
+    subtitle: 'Artefak Kuno, Hidangan Rempah Gurun, & Eliksir Langka',
     npcName: 'Kael the Scout',
-    npcRole: 'Pedagang Pasar Gelap & Penjelajah Reruntuhan',
+    npcRole: 'Pedagang Bazar Solaria & Penjelajah Reruntuhan',
     avatarIcon: '🧑',
-    greeting: 'Ssst... mendekatlah kawan. Aku menemukan beberapa artefak kuno di kedalaman reruntuhan barat. Harganya tidak murah, tapi kekuatannya tak tertandingi!',
-    location: 'Sudut Tersembunyi Desa Eldoria',
+    greeting: 'Ssst... mendekatlah kawan. Aku membawa sate rempah gurun, jus kurma oasis segar, hingga artefak terlarang untukmu!',
+    location: 'Sudut Tersembunyi Desa & Bazar Solaria',
     canEnhance: false,
+    canCook: true,
     items: [
+      { item: CONSUMABLE_CATALOG.food_solaria_spice_satay, price: 105, tag: 'Bazar Solaria' },
+      { item: CONSUMABLE_CATALOG.drink_oasis_date_juice, price: 65, tag: 'Bazar Solaria' },
+      { item: CONSUMABLE_CATALOG.drink_tower_herbal_tea, price: 75, tag: 'Teh Menara' },
+      { item: CONSUMABLE_CATALOG.elixir_sacred_eldoria, price: 220, tag: 'Eliksir (CD 15s)' },
       {
         item: {
           id: 'rune_obsidian_core',
@@ -729,10 +651,12 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
   },
 };
 
-// Enrich legacy shop weapons with weaponClass, weaponSlot, visualStyle, passiveEffect, and baseStats
+// Enrich legacy shop weapons & consumables with complete metadata
 for (const shop of Object.values(SHOPS)) {
   for (const entry of shop.items) {
-    if (entry.item.type === 'weapon') {
+    if (entry.item.type === 'consumable') {
+      entry.item = resolveConsumableItem(entry.item);
+    } else if (entry.item.type === 'weapon') {
       const legacy = LEGACY_WEAPON_METADATA[entry.item.id];
       const inferred = inferWeaponClassAndSlot(entry.item);
       entry.item = {

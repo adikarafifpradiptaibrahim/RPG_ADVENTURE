@@ -9,9 +9,17 @@ import {
   WEAPON_SET_BONUSES,
   getStarterItemsForClass,
 } from './craftingSystem';
+import {
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
+  COOKING_RECIPES,
+} from './consumableSystem';
 
 export {
   BLUEPRINT_CATALOG,
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
+  COOKING_RECIPES,
   MATERIAL_CATALOG,
   WEAPON_CATALOG,
   WEAPON_RECIPES,
@@ -20,42 +28,9 @@ export {
 };
 
 export const INITIAL_ITEMS: Item[] = [
-  {
-    id: 'potion_hp_small',
-    name: 'Minor Health Potion',
-    nameId: 'Ramuan Darah Kecil',
-    type: 'consumable',
-    rarity: 'common',
-    description: 'Restores 40 HP instantly.',
-    descriptionId: 'Memulihkan 40 HP seketika.',
-    icon: '🧪',
-    value: 15,
-    consumableEffect: { hpRestore: 40 },
-  },
-  {
-    id: 'potion_hp_small_2',
-    name: 'Minor Health Potion',
-    nameId: 'Ramuan Darah Kecil',
-    type: 'consumable',
-    rarity: 'common',
-    description: 'Restores 40 HP instantly.',
-    descriptionId: 'Memulihkan 40 HP seketika.',
-    icon: '🧪',
-    value: 15,
-    consumableEffect: { hpRestore: 40 },
-  },
-  {
-    id: 'potion_mp_small',
-    name: 'Minor Mana Potion',
-    nameId: 'Ramuan Mana Kecil',
-    type: 'consumable',
-    rarity: 'common',
-    description: 'Restores 35 MP instantly.',
-    descriptionId: 'Memulihkan 35 MP seketika.',
-    icon: '💧',
-    value: 15,
-    consumableEffect: { mpRestore: 35 },
-  },
+  { ...CONSUMABLE_CATALOG.potion_hp_small, quantity: 3 },
+  { ...CONSUMABLE_CATALOG.potion_mp_small, quantity: 2 },
+  { ...CONSUMABLE_CATALOG.food_astraea_wheat_bread, quantity: 2 },
   {
     id: 'sword_starter',
     name: 'Apprentice Steel Blade',
@@ -110,18 +85,7 @@ export const CHEST_LOOT_POOL: Item[] = [
     value: 120,
     stats: { speed: 4, attack: 6 },
   },
-  {
-    id: 'potion_hp_large',
-    name: 'Greater Elixir of Life',
-    nameId: 'Eliksir Kehidupan Murni',
-    type: 'consumable',
-    rarity: 'rare',
-    description: 'Restores 120 HP completely.',
-    descriptionId: 'Memulihkan 120 HP secara penuh.',
-    icon: '✨',
-    value: 50,
-    consumableEffect: { hpRestore: 120 },
-  },
+  CONSUMABLE_CATALOG.potion_hp_large,
 ];
 
 export const BOSS_UNIQUE_LOOT = {

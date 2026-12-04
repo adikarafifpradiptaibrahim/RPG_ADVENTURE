@@ -3,6 +3,7 @@ import {
   Anvil,
   Check,
   Coins,
+  Flame,
   Hammer,
   Lock,
   Shield,
@@ -15,6 +16,12 @@ import {
 import { CharacterClass, Item } from '../types/game';
 import { SHOPS, ShopConfig, ShopId, ShopItem } from '../game/shopData';
 import { soundManager } from '../game/audio';
+import {
+  CONSUMABLE_CATALOG,
+  COOKING_INGREDIENTS,
+  COOKING_RECIPES,
+  CookingRecipe,
+} from '../game/consumableSystem';
 import {
   MATERIAL_CATALOG,
   MAX_ENHANCE_LEVEL,
@@ -41,6 +48,7 @@ interface ShopModalProps {
   onBuyItem: (item: Item, totalCost: number, quantity: number) => void;
   onSellItem: (item: Item, sellPrice: number) => void;
   onCraftWeapon?: (recipe: WeaponRecipe) => { ok: boolean; message: string };
+  onCookRecipe?: (recipe: CookingRecipe) => { ok: boolean; message: string };
   onEnhanceItem: (item: Item) => { ok: boolean; success: boolean; message: string; newLevel: number };
 }
 
@@ -67,10 +75,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onBuyItem,
   onSellItem,
   onCraftWeapon,
+  onCookRecipe,
   onEnhanceItem,
 }) => {
   const [activeShopId, setActiveShopId] = useState<ShopId>(initialShopId);
-  const [activeTab, setActiveTab] = useState<'buy' | 'sell' | 'craft' | 'enhance'>('buy');
+  const [activeTab, setActiveTab] = useState<'buy' | 'sell' | 'craft' | 'enhance' | 'cook'>('buy');
   const [categoryFilter, setCategoryFilter] = useState<
     'all' | 'weapon' | 'armor' | 'accessory' | 'consumable' | 'material'
   >('all');
@@ -169,6 +178,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     showToast(res.ok, res.message);
   };
 
+  const handleCook = (recipe: CookingRecipe) => {
+    if (!onCookRecipe) return;
+    const res = onCookRecipe(recipe);
+    if (res.ok) {
+      soundManager.playEatFood();
+    } else {
+      soundManager.playEnhanceFail();
+    }
+    showToast(res.ok, res.message);
+  };
+
   const handleEnhance = () => {
     if (!selectedEnhanceItem) return;
     const res = onEnhanceItem(selectedEnhanceItem);
@@ -242,13 +262,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   setActiveShopId(sId);
                   if ((activeTab === 'enhance' || activeTab === 'craft') && !shop.canEnhance) {
                     setActiveTab('buy');
+                  } else if (activeTab === 'cook' && !shop.canCook) {
+                    setActiveTab('buy');
                   }
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl font-medium border transition cursor-pointer shrink-0 ${
-                  isSelected
-                    ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold shadow'
-                    : 'bg-stone-900/80 hover:bg-stone-800 text-stone-300 border-stone-700/80'
-                }`}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-xl font-medium border transition cursor-pointer shrink-0 ${isSelected
+                  ? 'bg-amber-500 text-stone-950 border-amber-400 font-bold shadow'
+                  : 'bg-stone-900/80 hover:bg-stone-800 text-stone-300 border-stone-700/80'
+                  }`}
               >
                 <span>{shop.avatarIcon}</span>
                 <span>{shop.npcName.split(' ')[0]}</span>
@@ -262,11 +283,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               onClick={() => setActiveTab('buy')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
-                activeTab === 'buy'
-                  ? 'bg-gradient-to-r from-amber-600 to-yellow-600 text-stone-950 border-amber-300 shadow'
-                  : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
-              }`}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${activeTab === 'buy'
+                ? 'bg-gradient-to-r from-amber-600 to-yellow-600 text-stone-950 border-amber-300 shadow'
+                : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                }`}
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>Beli Barang</span>
@@ -274,11 +294,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
             <button
               onClick={() => setActiveTab('sell')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
-                activeTab === 'sell'
-                  ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-emerald-400 shadow'
-                  : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
-              }`}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${activeTab === 'sell'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-emerald-400 shadow'
+                : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                }`}
             >
               <Store className="w-3.5 h-3.5" />
               <span>Jual ({inventory.length})</span>
@@ -288,11 +307,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               <>
                 <button
                   onClick={() => setActiveTab('craft')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
-                    activeTab === 'craft'
-                      ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white border-orange-300 shadow'
-                      : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
-                  }`}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${activeTab === 'craft'
+                    ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white border-orange-300 shadow'
+                    : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                    }`}
                 >
                   <Hammer className="w-3.5 h-3.5" />
                   <span>Tempa Senjata</span>
@@ -300,16 +318,28 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
                 <button
                   onClick={() => setActiveTab('enhance')}
-                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${
-                    activeTab === 'enhance'
-                      ? 'bg-gradient-to-r from-cyan-600 to-indigo-600 text-white border-cyan-300 shadow'
-                      : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
-                  }`}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${activeTab === 'enhance'
+                    ? 'bg-gradient-to-r from-cyan-600 to-indigo-600 text-white border-cyan-300 shadow'
+                    : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                    }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Enhance (+1..+15)</span>
                 </button>
               </>
+            )}
+
+            {currentShop.canCook && (
+              <button
+                onClick={() => setActiveTab('cook')}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs border transition cursor-pointer ${activeTab === 'cook'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-stone-950 border-amber-200 shadow'
+                  : 'bg-stone-900 text-stone-400 hover:text-stone-200 border-stone-800'
+                  }`}
+              >
+                <Flame className="w-3.5 h-3.5" />
+                <span>🍳 Masak / Racik</span>
+              </button>
             )}
           </div>
 
@@ -327,11 +357,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 <button
                   key={cat.id}
                   onClick={() => setCategoryFilter(cat.id)}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer shrink-0 ${
-                    categoryFilter === cat.id
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/60'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer shrink-0 ${categoryFilter === cat.id
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/60'
+                    }`}
                 >
                   {cat.label}
                 </button>
@@ -352,11 +381,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 <button
                   key={rf.id}
                   onClick={() => setCraftRoleFilter(rf.id)}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
-                    craftRoleFilter === rf.id
-                      ? 'bg-orange-500/25 text-orange-200 border border-orange-400/50'
-                      : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/60'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${craftRoleFilter === rf.id
+                    ? 'bg-orange-500/25 text-orange-200 border border-orange-400/50'
+                    : 'text-stone-400 hover:text-stone-200 hover:bg-stone-800/60'
+                    }`}
                 >
                   {rf.label}
                 </button>
@@ -368,11 +396,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         {/* Feedback Toast */}
         {feedbackBanner && (
           <div
-            className={`mx-5 mt-3 px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${
-              feedbackBanner.ok
-                ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'
-                : 'bg-amber-950/70 border-amber-500/50 text-amber-200'
-            }`}
+            className={`mx-5 mt-3 px-4 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 ${feedbackBanner.ok
+              ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200'
+              : 'bg-amber-950/70 border-amber-500/50 text-amber-200'
+              }`}
           >
             <span>{feedbackBanner.ok ? '✅' : '⚠️'}</span>
             <span>{feedbackBanner.text}</span>
@@ -421,11 +448,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                                 </span>
                                 {reqLvl > 1 && (
                                   <span
-                                    className={`text-[10px] px-1.5 rounded ${
-                                      playerLevel >= reqLvl
-                                        ? 'bg-stone-800 text-amber-300'
-                                        : 'bg-red-950/60 text-red-400'
-                                    }`}
+                                    className={`text-[10px] px-1.5 rounded ${playerLevel >= reqLvl
+                                      ? 'bg-stone-800 text-amber-300'
+                                      : 'bg-red-950/60 text-red-400'
+                                      }`}
                                   >
                                     Lv.{reqLvl}+
                                   </span>
@@ -496,11 +522,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                           <button
                             disabled={!canAfford}
                             onClick={() => handleBuy(entry)}
-                            className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
-                              canAfford
-                                ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow'
-                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                            }`}
+                            className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${canAfford
+                              ? 'bg-amber-500 hover:bg-amber-400 text-stone-950 shadow'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
                           >
                             {canAfford ? (isBlueprint ? 'Buka Resep' : 'Beli') : 'Gold Kurang'}
                           </button>
@@ -672,11 +697,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               return (
                                 <div
                                   key={req.itemId}
-                                  className={`px-2 py-1 rounded-lg border text-[11px] flex items-center justify-between gap-1 ${
-                                    ok
-                                      ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
-                                      : 'bg-stone-950/70 border-red-500/30 text-stone-300'
-                                  }`}
+                                  className={`px-2 py-1 rounded-lg border text-[11px] flex items-center justify-between gap-1 ${ok
+                                    ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+                                    : 'bg-stone-950/70 border-red-500/30 text-stone-300'
+                                    }`}
                                 >
                                   <span className="truncate">
                                     {matDef?.icon || '📦'} {matDef?.nameId || req.itemId}
@@ -699,9 +723,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
                       <div className="pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
                         <span
-                          className={`text-xs font-bold flex items-center gap-1 ${
-                            canAffordGold ? 'text-amber-300' : 'text-red-400'
-                          }`}
+                          className={`text-xs font-bold flex items-center gap-1 ${canAffordGold ? 'text-amber-300' : 'text-red-400'
+                            }`}
                         >
                           <Coins className="w-3.5 h-3.5" /> {recipe.goldCost.toLocaleString()} Gold
                         </span>
@@ -709,11 +732,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         <button
                           disabled={!canCraft}
                           onClick={() => handleForge(recipe)}
-                          className={`px-4 py-1.5 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer ${
-                            canCraft
-                              ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-stone-950 shadow'
-                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                          }`}
+                          className={`px-4 py-1.5 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer ${canCraft
+                            ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-stone-950 shadow'
+                            : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            }`}
                         >
                           <Hammer className="w-3.5 h-3.5" />
                           <span>{blueprintUnlocked ? 'Tempa Senjata' : 'Butuh Resep'}</span>
@@ -757,11 +779,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         <button
                           key={it.id}
                           onClick={() => setSelectedEnhanceItemId(it.id)}
-                          className={`w-full text-left p-3 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
-                            isSelected
-                              ? 'bg-cyan-950/50 border-cyan-400 shadow'
-                              : 'bg-stone-900/80 border-stone-800 hover:bg-stone-800'
-                          }`}
+                          className={`w-full text-left p-3 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${isSelected
+                            ? 'bg-cyan-950/50 border-cyan-400 shadow'
+                            : 'bg-stone-900/80 border-stone-800 hover:bg-stone-800'
+                            }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="text-xl shrink-0">{it.icon}</span>
@@ -806,15 +827,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       <div className="text-right">
                         <div className="text-[10px] text-stone-400 uppercase font-bold">Peluang Sukses</div>
                         <div
-                          className={`text-lg font-black ${
-                            enhancePlan.successRate >= 1
-                              ? 'text-emerald-400'
-                              : enhancePlan.successRate >= 0.8
-                                ? 'text-sky-400'
-                                : enhancePlan.successRate >= 0.6
-                                  ? 'text-amber-400'
-                                  : 'text-orange-400'
-                          }`}
+                          className={`text-lg font-black ${enhancePlan.successRate >= 1
+                            ? 'text-emerald-400'
+                            : enhancePlan.successRate >= 0.8
+                              ? 'text-sky-400'
+                              : enhancePlan.successRate >= 0.6
+                                ? 'text-amber-400'
+                                : 'text-orange-400'
+                            }`}
                         >
                           {Math.round(enhancePlan.successRate * 100)}%
                         </div>
@@ -864,20 +884,18 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         {/* Aura Progression Info */}
                         <div className="flex flex-wrap items-center gap-2 text-[11px]">
                           <span
-                            className={`px-2.5 py-1 rounded-lg border ${
-                              enhancePlan.nextLevel >= 7
-                                ? 'bg-cyan-950/50 border-cyan-400/50 text-cyan-200 font-bold'
-                                : 'bg-stone-900 border-stone-800 text-stone-400'
-                            }`}
+                            className={`px-2.5 py-1 rounded-lg border ${enhancePlan.nextLevel >= 7
+                              ? 'bg-cyan-950/50 border-cyan-400/50 text-cyan-200 font-bold'
+                              : 'bg-stone-900 border-stone-800 text-stone-400'
+                              }`}
                           >
                             +7 s.d. +11: Aura Kilau Senjata 3D
                           </span>
                           <span
-                            className={`px-2.5 py-1 rounded-lg border ${
-                              enhancePlan.nextLevel >= 12
-                                ? 'bg-amber-950/60 border-amber-400/60 text-amber-200 font-bold'
-                                : 'bg-stone-900 border-stone-800 text-stone-400'
-                            }`}
+                            className={`px-2.5 py-1 rounded-lg border ${enhancePlan.nextLevel >= 12
+                              ? 'bg-amber-950/60 border-amber-400/60 text-amber-200 font-bold'
+                              : 'bg-stone-900 border-stone-800 text-stone-400'
+                              }`}
                           >
                             +12 s.d. +15: Cincin Energi Mitik Bercahaya!
                           </span>
@@ -896,16 +914,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         <div className="pt-2 border-t border-stone-800 flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-center gap-3 text-xs font-bold">
                             <span
-                              className={`flex items-center gap-1 ${
-                                enhanceStoneCount >= enhancePlan.stones ? 'text-cyan-300' : 'text-red-400'
-                              }`}
+                              className={`flex items-center gap-1 ${enhanceStoneCount >= enhancePlan.stones ? 'text-cyan-300' : 'text-red-400'
+                                }`}
                             >
                               💎 {enhancePlan.stones} Batu Tempa
                             </span>
                             <span
-                              className={`flex items-center gap-1 ${
-                                playerGold >= enhancePlan.gold ? 'text-amber-300' : 'text-red-400'
-                              }`}
+                              className={`flex items-center gap-1 ${playerGold >= enhancePlan.gold ? 'text-amber-300' : 'text-red-400'
+                                }`}
                             >
                               🪙 {enhancePlan.gold.toLocaleString()} Gold
                             </span>
@@ -916,11 +932,10 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                               enhanceStoneCount < enhancePlan.stones || playerGold < enhancePlan.gold
                             }
                             onClick={handleEnhance}
-                            className={`px-5 py-2 rounded-xl font-black text-xs transition flex items-center gap-1.5 cursor-pointer ${
-                              enhanceStoneCount >= enhancePlan.stones && playerGold >= enhancePlan.gold
-                                ? 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg'
-                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                            }`}
+                            className={`px-5 py-2 rounded-xl font-black text-xs transition flex items-center gap-1.5 cursor-pointer ${enhanceStoneCount >= enhancePlan.stones && playerGold >= enhancePlan.gold
+                              ? 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
                           >
                             <Sword className="w-3.5 h-3.5" />
                             <span>✨ Enhance (+{enhancePlan.nextLevel})</span>
@@ -934,6 +949,115 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     Pilih senjata di panel sebelah kiri untuk mulai menempa kekuatan!
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* COOK / BREW TAB */}
+          {activeTab === 'cook' && currentShop.canCook && (
+            <div className="space-y-3">
+              <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-950/60 to-orange-950/40 border border-amber-500/40 text-xs text-amber-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+                  <span>
+                    Olahan Dapur Tavern & Racikan Herbal: buat makanan buff (10–15 mnt), minuman regen, & eliksir dari bahan dasar!
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                {COOKING_RECIPES.map((recipe) => {
+                  const resultItem = CONSUMABLE_CATALOG[recipe.resultItemId];
+                  if (!resultItem) return null;
+                  const rStyle = RARITY_STYLES[resultItem.rarity] || RARITY_STYLES.common;
+                  const hasAllIngs = recipe.ingredients.every(
+                    (req) => countMaterialInInventory(inventory, req.itemId) >= req.count
+                  );
+                  const canAfford = playerGold >= recipe.goldCost;
+                  const canCook = hasAllIngs && canAfford;
+                  const pillarBadge =
+                    recipe.category === 'food'
+                      ? '🍖 Makanan Buff'
+                      : recipe.category === 'drink'
+                        ? '🍺 Minuman Regen'
+                        : '⚗️ Eliksir / Potion';
+
+                  return (
+                    <div
+                      key={recipe.recipeId}
+                      className={`p-4 rounded-2xl bg-stone-900/90 border ${rStyle.border} flex flex-col justify-between gap-3`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-3">
+                            <div className="w-11 h-11 rounded-xl bg-stone-800 border border-stone-700 flex items-center justify-center text-2xl shrink-0">
+                              {resultItem.icon}
+                            </div>
+                            <div>
+                              <h4 className="font-bold text-sm text-amber-100">
+                                {resultItem.nameId}{' '}
+                                {recipe.outputCount > 1 && (
+                                  <span className="text-emerald-400 font-black">x{recipe.outputCount}</span>
+                                )}
+                              </h4>
+                              <div className="flex items-center gap-1.5 mt-0.5 text-[10px]">
+                                <span className={`font-bold uppercase ${rStyle.badge}`}>{rStyle.label}</span>
+                                <span className="px-1.5 rounded bg-stone-800 text-amber-300 font-semibold">
+                                  {pillarBadge}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-stone-300">{resultItem.descriptionId}</p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                          {recipe.ingredients.map((req) => {
+                            const ing = COOKING_INGREDIENTS[req.itemId] || MATERIAL_CATALOG[req.itemId];
+                            const owned = countMaterialInInventory(inventory, req.itemId);
+                            const ok = owned >= req.count;
+                            return (
+                              <div
+                                key={req.itemId}
+                                className={`px-2 py-1 rounded-lg border text-[11px] flex items-center justify-between gap-1 ${
+                                  ok
+                                    ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+                                    : 'bg-stone-950/70 border-red-500/30 text-stone-300'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {ing?.icon || '🧺'} {ing?.nameId || req.itemId}
+                                </span>
+                                <span className={`font-black shrink-0 ${ok ? 'text-emerald-400' : 'text-red-400'}`}>
+                                  {owned}/{req.count}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
+                        <span className={`text-xs font-bold flex items-center gap-1 ${canAfford ? 'text-amber-300' : 'text-red-400'}`}>
+                          <Coins className="w-3.5 h-3.5" /> {recipe.goldCost} Gold
+                        </span>
+                        <button
+                          disabled={!canCook}
+                          onClick={() => handleCook(recipe)}
+                          className={`px-4 py-1.5 rounded-xl font-bold text-xs transition flex items-center gap-1.5 cursor-pointer ${
+                            canCook
+                              ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-stone-950 shadow'
+                              : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Flame className="w-3.5 h-3.5" />
+                          <span>Masak / Racik</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
