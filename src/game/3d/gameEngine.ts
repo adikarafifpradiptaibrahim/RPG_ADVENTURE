@@ -13550,11 +13550,9 @@ export class GameEngine {
     });
   }
 
-  // Helper to execute melee hit detection with full 360-degree coverage
   private getBossBodyRadiusBonus(enemy: (typeof this.enemies)[0]): number {
     if (enemy.data.id === 'boss_titan') return 3.6;
     if (enemy.data.id === 'boss_dragonfang') return 2.8;
-    if (enemy.data.id === 'boss_jarrus') return 2.0;
     return 0;
   }
 
