@@ -1050,11 +1050,41 @@ export class GameEngine {
   private cachedHudMarkers: MapMarker[] = [];
   private lastHudMarkersBuildMs = 0;
   private mistForestFogFactor = 0;
-  private readonly _mistForestFogColor = new THREE.Color(0x6e8579);
+  private readonly _mistForestFogColor = new THREE.Color(0x5c807c);
   public currentPromptAction: (() => void) | null = null;
   public npcSystem: NpcRuntimeController | null = null;
   private cachedNpcQuests: Quest[] = [];
   private cachedPlayerLevel = 1;
+
+  private updateOutdoorZoneCulling(): void {
+    if (!this.world || !this.camera || this.world.interiorManager?.activeRoom) return;
+    const camX = this.camera.position.x;
+    const camZ = this.camera.position.z;
+    const baseFar = this.camera.far + 28;
+
+    const worldZones = this.world.zoneGroups;
+    if (worldZones) {
+      for (let i = 0; i < worldZones.length; i++) {
+        const zg = worldZones[i];
+        const cullDist = baseFar + (zg.radius ?? 65);
+        const dx = zg.centerX - camX;
+        const dz = zg.centerZ - camZ;
+        const vis = dx * dx + dz * dz <= cullDist * cullDist;
+        if (zg.group.visible !== vis) zg.group.visible = vis;
+      }
+    }
+    const envZones = this.worldEnvironment?.zoneGroups;
+    if (envZones) {
+      for (let i = 0; i < envZones.length; i++) {
+        const zg = envZones[i];
+        const cullDist = baseFar + ((zg as { radius?: number }).radius ?? 75);
+        const dx = zg.centerX - camX;
+        const dz = zg.centerZ - camZ;
+        const vis = dx * dx + dz * dz <= cullDist * cullDist;
+        if (zg.group.visible !== vis) zg.group.visible = vis;
+      }
+    }
+  }
 
   public syncNpcQuestIndicators(quests: Quest[], playerLevel: number): void {
     this.cachedNpcQuests = quests;
@@ -2295,11 +2325,12 @@ export class GameEngine {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
           if (mesh.name === 'SkyGradientDome' || mesh.userData?.isWaterMesh) return;
+          const isInstanced = (child as THREE.InstancedMesh).isInstancedMesh === true;
           const skipCast =
             mesh.userData?.noCastShadow === true ||
             mesh.userData?.isSmallProp === true ||
             mesh.userData?.isFence === true ||
-            (isLowOrMedium && mesh.userData?.isFarFoliage === true);
+            (isLowOrMedium && (isInstanced || mesh.userData?.isFarFoliage === true));
           mesh.castShadow = shadowsEnabled && !skipCast;
           mesh.receiveShadow = shadowsEnabled;
           if (isMobile && !mesh.userData?.pooledVfx && !mesh.name?.includes('Aim') && !mesh.name?.includes('Eagle')) {
@@ -2368,7 +2399,7 @@ export class GameEngine {
     }
 
     // 5. Camera Far & Atmospheric Fog
-    // PC: Low=180, Medium=270 (fog.far=260), High=480, Ultra=850 | Mobile: 160 / 250 / 380
+    // PC: Low=180, Medium=260 (fog.far=250), High=480, Ultra=850 | Mobile: 160 / 250 / 380
     let targetFar = isMobile
       ? settings.preset === 'low'
         ? 160
@@ -2380,40 +2411,46 @@ export class GameEngine {
       : settings.preset === 'low'
         ? 180
         : settings.preset === 'medium'
-          ? 270
+          ? 260
           : settings.preset === 'high'
             ? 480
             : settings.preset === 'ultra'
               ? 850
               : Math.max(180, Math.min(850, settings.renderDistance));
 
-    const fogFar = !isMobile && settings.preset === 'medium' ? 260 : Math.max(120, Math.round(targetFar - 10));
-    const fogNear = Math.round(fogFar * 0.35);
+    const fogFar = !isMobile && settings.preset === 'medium' ? 250 : Math.max(120, Math.round(targetFar - 10));
+    const fogNear = Math.round(fogFar * 0.34);
     this.baseFogNear = fogNear;
     this.baseFogFar = fogFar;
 
-    if (this.menuMode === 'gameplay' && !this.isSpectatorMode && !this.world?.interiorManager?.activeRoom) {
-      this.camera.far = targetFar;
+    if (this.menuMode === 'gameplay' && !this.world?.interiorManager?.activeRoom) {
+      const spectatorAllowsWide = this.isSpectatorMode && !isLowOrMedium;
+      const appliedFar = spectatorAllowsWide ? Math.max(targetFar, 2600) : targetFar;
+      const appliedFogFar = spectatorAllowsWide ? Math.max(fogFar, 2500) : fogFar;
+      const appliedFogNear = spectatorAllowsWide ? Math.max(fogNear, 900) : fogNear;
+
+      this.camera.far = appliedFar;
       this.camera.updateProjectionMatrix();
 
       if (this.scene.fog) {
         if (settings.enableFog === false) {
           if (this.scene.fog instanceof THREE.Fog) {
-            this.scene.fog.near = targetFar * 2;
-            this.scene.fog.far = targetFar * 3;
+            this.scene.fog.near = appliedFar * 2;
+            this.scene.fog.far = appliedFar * 3;
           } else if ('density' in this.scene.fog) {
             (this.scene.fog as THREE.FogExp2).density = 0.00005;
           }
         } else {
           const curColor = this.scene.fog.color.clone();
           if (!(this.scene.fog instanceof THREE.Fog)) {
-            this.scene.fog = new THREE.Fog(curColor, fogNear, fogFar);
+            this.scene.fog = new THREE.Fog(curColor, appliedFogNear, appliedFogFar);
           } else {
-            this.scene.fog.near = fogNear;
-            this.scene.fog.far = fogFar;
+            this.scene.fog.near = appliedFogNear;
+            this.scene.fog.far = appliedFogFar;
           }
         }
       }
+      this.updateOutdoorZoneCulling();
     }
   }
 
@@ -4328,16 +4365,30 @@ export class GameEngine {
         this.playerMesh.group.visible = false;
       }
 
-      // Dynamic High-Altitude Visibility: Extend camera.far and fog distance so whole continent is visible
+      // Enforce Medium/Low render cap even during Spectator so Intel UHD 620 maintains 50-60 FPS
+      const isLowOrMedSpec = this.graphicsSettings.preset === 'low' || this.graphicsSettings.preset === 'medium';
+      const cappedFar = this.graphicsSettings.preset === 'low'
+        ? (isMobileRenderDevice() ? 160 : 180)
+        : 260;
+      const cappedFogFar = this.graphicsSettings.preset === 'low'
+        ? (isMobileRenderDevice() ? 150 : 170)
+        : 250;
+
       this.savedCameraFar = this.camera.far;
       if (this.scene.fog instanceof THREE.Fog) {
         this.savedFogFar = this.scene.fog.far;
         this.savedFogNear = this.scene.fog.near;
-        this.scene.fog.far = Math.max(this.scene.fog.far, 2500);
-        this.scene.fog.near = Math.max(this.scene.fog.near, 900);
+        if (isLowOrMedSpec) {
+          this.scene.fog.far = cappedFogFar;
+          this.scene.fog.near = Math.round(cappedFogFar * 0.34);
+        } else {
+          this.scene.fog.far = Math.max(this.scene.fog.far, 2500);
+          this.scene.fog.near = Math.max(this.scene.fog.near, 900);
+        }
       }
-      this.camera.far = Math.max(this.camera.far, 2600);
+      this.camera.far = isLowOrMedSpec ? cappedFar : Math.max(this.camera.far, 2600);
       this.camera.updateProjectionMatrix();
+      this.updateOutdoorZoneCulling();
 
       this.callbacks.onAddFloatingText(
         'Mode Spektator Aktif (WASD / Space / Shift / Scroll Speed)',
@@ -4356,6 +4407,8 @@ export class GameEngine {
           this.scene.fog.near = this.savedFogNear;
         }
       }
+      this.savedCameraFar = undefined;
+      this.updateOutdoorZoneCulling();
 
       if (landAtCamera) {
         this.playerPos.x = this.spectatorPos.x;
@@ -13643,10 +13696,6 @@ export class GameEngine {
     }
 
     if (skillSlot === 1 || skillSlot === 4) {
-      this.alignPlayerOrientationToInputOrTarget(this.charClass === 'rogue' && this.hunterWeaponMode === 'bow' ? 22 : 16);
-    }
-
-    if (this.gameMode === 'multiplayer') {
       this.callbacks.onLocalPlayerAttack?.({
         attackType: `skill_${skillSlot}`,
         skillSlot,
@@ -18549,21 +18598,22 @@ export class GameEngine {
         this.moonAmbientLight
       );
 
-      // Smooth Mist Forest local fog atmospheric green-grey transition (0% conflict with boss storm or spectator zoom)
+      // Smooth Mist Forest local fog atmospheric green-blue transition (near: 18, far: 110 inside Mistwood)
       const focusPos = this.isSpectatorMode ? this.spectatorPos : this.playerPos;
       const distMistForest = this.menuMode === 'gameplay' ? Math.hypot(focusPos.x - 668, focusPos.z - -265) : 9999;
-      const targetMistFog = distMistForest < 96 ? THREE.MathUtils.clamp((96 - distMistForest) / 38, 0, 1) : 0;
+      const targetMistFog = distMistForest < 105 ? THREE.MathUtils.clamp((105 - distMistForest) / 42, 0, 1) : 0;
       this.mistForestFogFactor += (targetMistFog - this.mistForestFogFactor) * Math.min(1, delta * 2.6);
 
       const stormActive = (this.bossManager?.extremeWeatherFactor || 0) > 0.01;
-      if (this.scene.fog instanceof THREE.Fog && !this.savedCameraFar && !stormActive) {
+      const allowMistFog = !stormActive && (!this.isSpectatorMode || this.graphicsSettings.preset === 'low' || this.graphicsSettings.preset === 'medium');
+      if (this.scene.fog instanceof THREE.Fog && allowMistFog) {
         if (this.mistForestFogFactor > 0.002) {
-          this.scene.fog.color.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.72);
+          this.scene.fog.color.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.82);
           if (this.scene.background instanceof THREE.Color) {
-            this.scene.background.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.65);
+            this.scene.background.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.72);
           }
-          this.scene.fog.near = THREE.MathUtils.lerp(this.baseFogNear, Math.min(this.baseFogNear, 22), this.mistForestFogFactor);
-          this.scene.fog.far = THREE.MathUtils.lerp(this.baseFogFar, Math.min(this.baseFogFar, 128), this.mistForestFogFactor);
+          this.scene.fog.near = THREE.MathUtils.lerp(this.baseFogNear, Math.min(this.baseFogNear, 18), this.mistForestFogFactor);
+          this.scene.fog.far = THREE.MathUtils.lerp(this.baseFogFar, Math.min(this.baseFogFar, 110), this.mistForestFogFactor);
         } else {
           this.scene.fog.near = this.baseFogNear;
           this.scene.fog.far = this.baseFogFar;
@@ -19142,47 +19192,24 @@ export class GameEngine {
       }
     }
 
-    // Optimization 2: Distance LOD for distant props & City Zone Culling (hide zone > camera.far + 80)
-    if (this.posUpdateThrottle % 8 === 0) {
+    // Optimization 2: Distance LOD for distant props & City/Biome Zone Culling against camera.position
+    if (this.posUpdateThrottle % 4 === 0) {
       const isMobLow = isMobileRenderDevice() && (this.graphicsSettings.preset === 'low' || this.graphicsSettings.renderDistance <= 160);
       const isMobMed = isMobileRenderDevice() && this.graphicsSettings.preset === 'medium';
       const propMaxDist = isMobLow ? 85 : isMobMed ? 130 : 160;
-      const pX = this.playerPos.x;
-      const pZ = this.playerPos.z;
+      const camRefX = this.camera.position.x;
+      const camRefZ = this.camera.position.z;
 
       if (this.world.decorativeProps && this.world.decorativeProps.length > 0) {
         const maxDistSq = propMaxDist * propMaxDist;
         for (const prop of this.world.decorativeProps) {
-          const distSq = (prop.position.x - pX) ** 2 + (prop.position.z - pZ) ** 2;
+          const distSq = (prop.position.x - camRefX) ** 2 + (prop.position.z - camRefZ) ** 2;
           prop.visible = distSq <= maxDistSq;
         }
       }
 
       if (isOutdoors) {
-        const camX = this.camera.position.x;
-        const camZ = this.camera.position.z;
-        const zoneCullDist = this.camera.far + 80;
-        const zoneCullDistSq = zoneCullDist * zoneCullDist;
-        const worldZones = this.world.zoneGroups;
-        if (worldZones) {
-          for (let i = 0; i < worldZones.length; i++) {
-            const zg = worldZones[i];
-            const dx = zg.centerX - camX;
-            const dz = zg.centerZ - camZ;
-            const vis = dx * dx + dz * dz <= zoneCullDistSq;
-            if (zg.group.visible !== vis) zg.group.visible = vis;
-          }
-        }
-        const envZones = this.worldEnvironment?.zoneGroups;
-        if (envZones) {
-          for (let i = 0; i < envZones.length; i++) {
-            const zg = envZones[i];
-            const dx = zg.centerX - camX;
-            const dz = zg.centerZ - camZ;
-            const vis = dx * dx + dz * dz <= zoneCullDistSq;
-            if (zg.group.visible !== vis) zg.group.visible = vis;
-          }
-        }
+        this.updateOutdoorZoneCulling();
       }
     }
 

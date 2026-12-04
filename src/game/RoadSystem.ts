@@ -282,6 +282,70 @@ export function isPointOnRoad(x: number, z: number): boolean {
 }
 
 /**
+ * Smooth terrain vertex-color path blending factor (0..1) along ROAD_NETWORK.
+ * Returns warm earthy brown inside plains/forest, light sand in desert, and warm stone near towns.
+ */
+export function getRoadVertexColorBlend(
+  x: number,
+  z: number
+): { blend: number; isDesert: boolean; isNearCity: boolean } {
+  const roads = getSampledRoads();
+  let maxBlend = 0;
+  let isDesert = getDesertFactor(x, z) >= 0.45;
+
+  for (let r = 0; r < roads.length; r++) {
+    const road = roads[r];
+    const outerMargin = 2.0;
+    if (
+      x < road.bbox.minX - outerMargin ||
+      x > road.bbox.maxX + outerMargin ||
+      z < road.bbox.minZ - outerMargin ||
+      z > road.bbox.maxZ + outerMargin
+    ) {
+      continue;
+    }
+
+    const halfW = road.def.width * 0.5;
+    const innerR = halfW * 0.62;
+    const outerR = halfW + 1.65;
+    const outerRSq = outerR * outerR;
+    const pts = road.coarsePoints2D;
+    let bestDistSq = Infinity;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dSq = distToSegmentSq(x, z, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+      if (dSq < bestDistSq) bestDistSq = dSq;
+    }
+
+    if (bestDistSq < outerRSq) {
+      const dist = Math.sqrt(bestDistSq);
+      let b = 1.0;
+      if (dist > innerR) {
+        const t = Math.max(0, Math.min(1, (dist - innerR) / (outerR - innerR)));
+        b = 1.0 - t * t * (3 - 2 * t);
+      }
+      if (b > maxBlend) {
+        maxBlend = b;
+        if (road.def.biome === 'desert') isDesert = true;
+      }
+    }
+  }
+
+  if (maxBlend <= 0.001) {
+    return { blend: 0, isDesert, isNearCity: false };
+  }
+
+  const isNearCity =
+    Math.hypot(x - 20, z - -60) <= 52 ||
+    Math.hypot(x - 575, z - -495) <= 122 ||
+    Math.hypot(x - 580, z - 130) <= 86 ||
+    Math.hypot(x - -540, z - -470) <= 95 ||
+    Math.hypot(x - 270, z - -260) <= 42;
+
+  return { blend: maxBlend, isDesert, isNearCity };
+}
+
+/**
  * Mendeteksi apakah titik berada terlalu dekat dengan jalan (buffer margin).
  * Digunakan agar penempatan vegetasi instanced mesh tidak menabrak jalur pejalan kaki.
  */
@@ -536,6 +600,10 @@ function createCobblestoneDetailMesh(
     instancedMesh.setMatrixAt(m, matrices[m]);
   }
   instancedMesh.instanceMatrix.needsUpdate = true;
+  instancedMesh.geometry.computeBoundingSphere();
+  instancedMesh.frustumCulled = false;
+  instancedMesh.castShadow = false;
+  instancedMesh.userData.noCastShadow = true;
   instancedMesh.receiveShadow = true;
   return instancedMesh;
 }
@@ -619,6 +687,10 @@ function createSandstonePaversMesh(
     instancedMesh.setMatrixAt(m, matrices[m]);
   }
   instancedMesh.instanceMatrix.needsUpdate = true;
+  instancedMesh.geometry.computeBoundingSphere();
+  instancedMesh.frustumCulled = false;
+  instancedMesh.castShadow = false;
+  instancedMesh.userData.noCastShadow = true;
   instancedMesh.receiveShadow = true;
   return instancedMesh;
 }
@@ -724,17 +796,9 @@ export function buildWorldRoadNetwork(
   const roads = getSampledRoads();
   const streetLampsData: { x: number; y: number; z: number }[] = [];
 
-  // 1. Bangun Mesh Pita Jalan Bersambung (Continuous Ribbon Mesh)
+  // 1. Jalur jalan menyatu mulus ke warna vertex terrain (tanpa pita jalan abu-abu kaku mengambang)
+  // & Lentera Tepi Jalan setiap ~45 unit di jalur Padang Rumput utama
   roads.forEach((road) => {
-    const ribbonMesh = createContinuousRibbonMesh(
-      road.points,
-      road.def.width,
-      getTerrainHeight,
-      road.def.biome
-    );
-    roadSystemGroup.add(ribbonMesh);
-
-    // 2. Lentera Tepi Jalan setiap ~45 unit (hanya di jalur Padang Rumput utama)
     if (road.def.biome === 'plains') {
       for (let i = 0; i < road.points.length - 1; i++) {
         if (i > 0 && i % 32 === 0) {
@@ -794,9 +858,15 @@ export function buildWorldRoadNetwork(
     }
   }
 
-  // Lentera tepi jalan instanced
+  // Lentera tepi jalan instanced (anti-flicker frustum)
   if (streetLampsData.length > 0) {
     const instancedLamps = createInstancedStreetLamps(streetLampsData);
+    instancedLamps.traverse((obj) => {
+      obj.frustumCulled = false;
+      if ((obj as THREE.Mesh).isMesh) {
+        (obj as THREE.Mesh).geometry?.computeBoundingSphere();
+      }
+    });
     roadSystemGroup.add(instancedLamps);
   }
 
@@ -808,6 +878,12 @@ export function buildWorldRoadNetwork(
 
     const signMesh = createRoadSignpostMesh(jct);
     signMesh.position.set(signX, signY, signZ);
+    signMesh.traverse((obj) => {
+      obj.frustumCulled = false;
+      if ((obj as THREE.Mesh).isMesh) {
+        (obj as THREE.Mesh).geometry?.computeBoundingSphere();
+      }
+    });
     roadSystemGroup.add(signMesh);
 
     colliders.push({

@@ -601,7 +601,9 @@ export class WaterSystem {
 
   private oceanHighGridMesh: THREE.Mesh | null = null;
   private oceanSkirtMesh: THREE.Mesh | null = null;
-  private oceanGridStep = 360 / 112;
+  private oceanHighSegs = 48;
+  private oceanSkirtSegs = 16;
+  private oceanGridStep = 360 / 48;
   private lastSnapX = Number.NaN;
   private lastSnapZ = Number.NaN;
 
@@ -686,9 +688,41 @@ export class WaterSystem {
     return 3.0;
   }
 
+  private getOceanSegsForTier(tier: WaterQualityTier): { highSegs: number; skirtSegs: number } {
+    if (tier === 'low') return { highSegs: 28, skirtSegs: 12 };
+    if (tier === 'medium') return { highSegs: 48, skirtSegs: 16 };
+    if (tier === 'high') return { highSegs: 84, skirtSegs: 24 };
+    return { highSegs: 112, skirtSegs: 32 };
+  }
+
   public setQualityTier(tier: WaterQualityTier): void {
     this.qualityTier = tier;
     this.sharedUniforms.uQualityTier.value = this.tierToNumber(tier);
+
+    const { highSegs, skirtSegs } = this.getOceanSegsForTier(tier);
+    if (this.oceanHighGridMesh && highSegs !== this.oceanHighSegs) {
+      this.oceanHighSegs = highSegs;
+      this.oceanGridStep = 360 / highSegs;
+      const newGeo = new THREE.PlaneGeometry(360, 360, highSegs, highSegs);
+      newGeo.rotateX(-Math.PI / 2);
+      const count = newGeo.attributes.position.count;
+      newGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+      const oldGeo = this.oceanHighGridMesh.geometry;
+      this.oceanHighGridMesh.geometry = newGeo;
+      oldGeo.dispose();
+      this.lastSnapX = Number.NaN;
+      this.lastSnapZ = Number.NaN;
+    }
+    if (this.oceanSkirtMesh && skirtSegs !== this.oceanSkirtSegs) {
+      this.oceanSkirtSegs = skirtSegs;
+      const newSkirtGeo = new THREE.PlaneGeometry(3600, 3200, skirtSegs, skirtSegs);
+      newSkirtGeo.rotateX(-Math.PI / 2);
+      const skirtCount = newSkirtGeo.attributes.position.count;
+      newSkirtGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(new Float32Array(skirtCount * 3), 3));
+      const oldSkirtGeo = this.oceanSkirtMesh.geometry;
+      this.oceanSkirtMesh.geometry = newSkirtGeo;
+      oldSkirtGeo.dispose();
+    }
   }
 
   public getQualityTier(): WaterQualityTier {
@@ -898,16 +932,18 @@ export class WaterSystem {
   }
 
   /**
-   * Builds Adaptive Camera-Following Ocean High-Detail Grid (360x360 @ 112x112 segs)
-   * + Wide Distant Ocean Skirt (3600x3200 @ 32x32 segs).
+   * Builds Tier-Adaptive Camera-Following Ocean Grid (Low 28x28, Medium 48x48, High 84x84, Ultra 112x112)
+   * + Lightweight Distant Ocean Skirt.
    */
   private buildOceanMeshes(): void {
     // A. High-detail Ocean Grid following camera in gridStep increments
     const size = 360;
-    const segs = 112;
-    this.oceanGridStep = size / segs;
+    const { highSegs, skirtSegs } = this.getOceanSegsForTier(this.qualityTier);
+    this.oceanHighSegs = highSegs;
+    this.oceanSkirtSegs = skirtSegs;
+    this.oceanGridStep = size / highSegs;
 
-    const highGeo = new THREE.PlaneGeometry(size, size, segs, segs);
+    const highGeo = new THREE.PlaneGeometry(size, size, highSegs, highSegs);
     highGeo.rotateX(-Math.PI / 2);
     const count = highGeo.attributes.position.count;
     highGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
@@ -933,7 +969,7 @@ export class WaterSystem {
     this.group.add(this.oceanHighGridMesh);
 
     // B. Distant Ocean Skirt (low poly horizon coverage, cut out around high-detail grid)
-    const skirtGeo = new THREE.PlaneGeometry(3600, 3200, 32, 32);
+    const skirtGeo = new THREE.PlaneGeometry(3600, 3200, skirtSegs, skirtSegs);
     skirtGeo.rotateX(-Math.PI / 2);
     const skirtCount = skirtGeo.attributes.position.count;
     skirtGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(new Float32Array(skirtCount * 3), 3));

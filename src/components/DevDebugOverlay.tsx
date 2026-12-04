@@ -68,7 +68,7 @@ export const DevDebugOverlay: React.FC<DevDebugOverlayProps> = ({ isVisible, get
   if (devFlags.spectatorMode) activeBadges.push('SPEC');
 
   return (
-    <div className="fixed right-3 top-[96px] sm:right-4 sm:top-[262px] z-30 pointer-events-none select-none w-56 sm:w-64 rounded-lg border border-amber-500/45 bg-stone-950/82 backdrop-blur-sm px-3 py-2 font-mono text-[11px] text-stone-200 shadow-lg">
+    <div className="fixed right-3 top-[142px] sm:right-4 sm:top-[308px] z-30 pointer-events-none select-none w-56 sm:w-64 rounded-lg border border-amber-500/45 bg-stone-950/82 backdrop-blur-sm px-3 py-2 font-mono text-[11px] text-stone-200 shadow-lg">
       <div className="flex items-center justify-between border-b border-stone-700/80 pb-1 mb-1.5">
         <span className="font-bold text-amber-300 tracking-wide">🛠️ DEV TELEMETRY</span>
         <span className={`font-bold ${fpsColor}`}>{telemetry.fps} FPS</span>

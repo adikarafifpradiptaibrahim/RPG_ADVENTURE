@@ -201,9 +201,9 @@ export function getContinentCoastRadius(angle: number, x: number, z: number): nu
  * Pemeriksaan apakah titik (x, z) berada di dalam daratan Benua Utama Eldoria.
  */
 export function isMainContinentLand(x: number, z: number): boolean {
-  // Teluk Pelabuhan Sanctuary terbuka & dalam ke selatan (bebas tebing sempit kiri/kanan di belakang dermaga)
-  if (x > -68 && x < 72 && z > 24 && z < 165) {
-    const bayCurveZ = 21 + Math.pow((x - 16) / 62, 2) * 16;
+  // Teluk Pelabuhan Sanctuary terbuka & landai ke selatan (bebas tebing curam di belakang dermaga)
+  if (x > -72 && x < 80 && z > 18 && z < 170) {
+    const bayCurveZ = 18 + Math.pow((x - 20) / 58, 2) * 18;
     if (z > bayCurveZ) {
       return false;
     }
@@ -470,7 +470,7 @@ export interface RoadSplineDef {
 }
 
 export const ROAD_SPLINES: RoadSplineDef[] = [
-  // 1. POROS SELATAN: Desa Utama [20, -60] -> Pelabuhan Sanctuary [20, 20]
+  // 1. POROS SELATAN: Desa Utama [20, -60] -> Pelabuhan Sanctuary [20, 18]
   {
     id: 'road_village_harbor',
     name: 'Jalan Poros Selatan: Desa - Pelabuhan',
@@ -480,7 +480,7 @@ export const ROAD_SPLINES: RoadSplineDef[] = [
       [20, -40],
       [20, -20],
       [20, 0],
-      [20, 20],    // Menuju Dermaga Pelabuhan Pantai Selatan
+      [20, 18],    // Tersambung 100% ke boardwalk pangkal Dermaga Pelabuhan
     ],
   },
 
@@ -1308,11 +1308,12 @@ export function getProceduralContinentHeight(x: number, z: number): number {
     const edgeFromRuinsOut = Math.hypot(x - 600, z - -50) - 150;
     const edgeFromAstraeaOut = Math.hypot(x - 575, z - -495) - 165;
     const edgeFromSultanOut = Math.hypot(x - -540, z - -505) - 145;
-    const dBayCarve = x > -68 && x < 72 && z > 24 && z < 165 ? z - (21 + Math.pow((x - 16) / 62, 2) * 16) : -999;
+    const dBayCarve = x > -72 && x < 80 && z > 18 && z < 170 ? z - (18 + Math.pow((x - 20) / 58, 2) * 18) : -999;
     const dCoast = dBayCarve > 0
       ? Math.max(dBayCarve, distCenter - coastR)
       : Math.min(distCenter - coastR, edgeFromValOut, edgeFromRuinsOut, edgeFromAstraeaOut, edgeFromSultanOut);
-    let oceanH = dCoast <= 18 ? lerpVal(0.05, -4.50, Math.max(0, dCoast) / 18) : -4.50;
+    const shelfSpan = dBayCarve > 0 ? 32 : 18;
+    let oceanH = dCoast <= shelfSpan ? lerpVal(0.05, -4.50, smoothstepBlend(0, shelfSpan, Math.max(0, dCoast))) : -4.50;
     // Pastikan palung muara seluruh sungai tetap tergali mulus menembus garis pantai ke laut dalam!
     const dRivOcean = getDistanceToRiver(x, z);
     if (dRivOcean < 12.5) {
@@ -1486,9 +1487,9 @@ export function getProceduralContinentHeight(x: number, z: number): number {
     const roadOuterSpan = flatHalfSpan + 4.8;
     if (roadInfo.dist < roadOuterSpan) {
       let roadGrade = slowFieldH * 0.65 + (biome === 'desert' ? 2.6 : 2.95) * 0.35;
-      if (z > -20 && Math.abs(x - 20) < 18) {
-        const harborT = smoothstepBlend(-18, 16, z);
-        roadGrade = lerpVal(2.10, 0.30, harborT);
+      if (z > -22 && Math.abs(x - 20) < 22) {
+        const harborT = smoothstepBlend(-20, 17, z);
+        roadGrade = lerpVal(2.10, 0.72, harborT);
       }
       for (const b of BRIDGE_CONFIGS) {
         const dBr = Math.hypot(x - b.x, z - b.z);
@@ -1513,15 +1514,15 @@ export function getProceduralContinentHeight(x: number, z: number): number {
   if (snowMask > 0.001) {
     const distLake = Math.hypot(x - (lm.danau_titan?.x ?? 60), z - (lm.danau_titan?.z ?? -820));
     const peakSum =
-      52 * Math.exp(-((x - -230) * (x - -230) + (z - -830) * (z - -830)) / (2 * 70 * 70)) +
-      56 * Math.exp(-((x - -155) * (x - -155) + (z - -880) * (z - -880)) / (2 * 68 * 68)) +
-      64 * Math.exp(-((x - -90) * (x - -90) + (z - -960) * (z - -960)) / (2 * 72 * 72)) +
-      68 * Math.exp(-((x - 45) * (x - 45) + (z - -995) * (z - -995)) / (2 * 78 * 78)) +
-      62 * Math.exp(-((x - 165) * (x - 165) + (z - -945) * (z - -945)) / (2 * 72 * 72)) +
-      55 * Math.exp(-((x - 245) * (x - 245) + (z - -870) * (z - -870)) / (2 * 68 * 68)) +
-      46 * Math.exp(-((x - 310) * (x - 310) + (z - -810) * (z - -810)) / (2 * 62 * 62)) +
-      36 * Math.exp(-((x - -155) * (x - -155) + (z - -760) * (z - -760)) / (2 * 56 * 56)) +
-      34 * Math.exp(-((x - 235) * (x - 235) + (z - -745) * (z - -745)) / (2 * 54 * 54));
+      52 * Math.exp(-((x - -230) * (x - -230) + (z - -830) * (z - -830)) / (2 * 102 * 102)) +
+      56 * Math.exp(-((x - -155) * (x - -155) + (z - -880) * (z - -880)) / (2 * 98 * 98)) +
+      62 * Math.exp(-((x - -90) * (x - -90) + (z - -960) * (z - -960)) / (2 * 105 * 105)) +
+      66 * Math.exp(-((x - 45) * (x - 45) + (z - -995) * (z - -995)) / (2 * 114 * 114)) +
+      60 * Math.exp(-((x - 165) * (x - 165) + (z - -945) * (z - -945)) / (2 * 105 * 105)) +
+      55 * Math.exp(-((x - 245) * (x - 245) + (z - -870) * (z - -870)) / (2 * 98 * 98)) +
+      46 * Math.exp(-((x - 310) * (x - 310) + (z - -810) * (z - -810)) / (2 * 92 * 92)) +
+      36 * Math.exp(-((x - -155) * (x - -155) + (z - -760) * (z - -760)) / (2 * 82 * 82)) +
+      34 * Math.exp(-((x - 235) * (x - 235) + (z - -745) * (z - -745)) / (2 * 80 * 80));
 
     const ridged1 = (1.0 - Math.abs(Math.sin(x * 0.020 + z * 0.015))) * 10.5;
     const ridged2 = (1.0 - Math.abs(Math.cos(x * 0.036 - z * 0.030))) * 6.5;
@@ -1546,10 +1547,18 @@ export function getProceduralContinentHeight(x: number, z: number): number {
   const edgeInRuins = 150 - Math.hypot(x - 600, z - -50);
   const edgeInAst = 165 - Math.hypot(x - 575, z - -495);
   const edgeInSlt = 145 - Math.hypot(x - -540, z - -505);
-  const inCoast = Math.max(coastR - distCenter, edgeInVal, edgeInRuins, edgeInAst, edgeInSlt);
-  if (inCoast < 16) {
-    const tBeach = smoothstepBlend(0, 16, Math.max(0, inCoast));
-    landH = lerpVal(0.05, landH, tBeach);
+  const inBayMargin =
+    x > -72 && x < 80 && z > -16 && z <= 38
+      ? Math.max(0, 18 + Math.pow((x - 20) / 58, 2) * 18 - z)
+      : 999;
+  const inCoast = Math.min(
+    Math.max(coastR - distCenter, edgeInVal, edgeInRuins, edgeInAst, edgeInSlt),
+    inBayMargin
+  );
+  const beachWidth = inBayMargin < 34 ? 34 : 16;
+  if (inCoast < beachWidth) {
+    const tBeach = smoothstepBlend(0, beachWidth, Math.max(0, inCoast));
+    landH = lerpVal(0.18, landH, tBeach);
   }
 
   // Celah saluran keluar Danau Titan Kuno di bibir selatan [60, -766] agar air sungai menyambung tanpa gundukan salju

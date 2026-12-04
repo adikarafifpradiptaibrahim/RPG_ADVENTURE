@@ -17,7 +17,7 @@ export interface BiomeSample {
   slope: number; // 0..1
 }
 
-import { isPointOnRoad, isPointNearRoad } from './RoadSystem';
+import { isPointOnRoad, isPointNearRoad, getRoadVertexColorBlend } from './RoadSystem';
 export { isPointOnRoad, isPointNearRoad };
 
 export type BiomeZoneId = 'ocean' | 'volcano' | 'desert' | 'plains';
@@ -226,13 +226,7 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
     ];
   }
 
-  // 2. Jalan Raya & Jalur Berbatu
-  if (isPointOnRoad(worldX, worldZ)) {
-    if (b === 'desert') return [217, 190, 139]; // Solaria paved sand road #d9be8b
-    return [140, 122, 101]; // Eldoria dirt paved trail #8c7a65
-  }
-
-  // 3. Warna Dasar Padang Rumput, Gurun, & Gradasi Bioma Salju Organik
+  // 2. Warna Dasar Padang Rumput, Gurun, & Gradasi Bioma Salju Organik
   const duneNoise = 0.5 + 0.5 * Math.sin(worldX * 0.035 + worldZ * 0.028);
   const desertColor: [number, number, number] = [
     Math.round(212 + (226 - 212) * duneNoise),
@@ -251,7 +245,7 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
   // Transisi lembut bioma salju utara domain-warped (Rumput -> Tundra Lumut -> Salju Putih)
   const snowWeight = getSnowWeight(worldX, worldZ);
 
-  // 4. Bioma Vulkanik Kaldera Naga di Selatan Jauh
+  // 3. Bioma Vulkanik Kaldera Naga di Selatan Jauh
   if (b === 'volcano') {
     if (height < 0.35) {
       return [234, 88, 12]; // Dasar danau lahar membara (#ea580c)
@@ -264,13 +258,21 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
     ]; // Batuan basalt-obsidian gelap berlapis (bebas warna merah-muda polos)
   }
 
-  // 5. Pita Pasir Pantai Tipis (#e6d296 / [230, 210, 150])
-  // STRICT: Hanya jika height > SEA_LEVEL && height <= SEA_LEVEL + 0.45 tepat di pinggir air (di luar salju utara)!
-  if (height > SEA_LEVEL && height <= SEA_LEVEL + 0.45 && snowWeight < 0.25) {
-    return [230, 210, 150]; // #e6d296 Pasir Pantai Tipis
+  // 4. Pita Pasir Pantai Tipis (#e6d296 / [230, 210, 150]) & Pantai Landai Pelabuhan Sanctuary
+  const nearHarborBeach = Math.abs(worldX - 20) <= 56 && worldZ >= 4 && worldZ <= 36;
+  const maxBeachHeight = nearHarborBeach ? 1.15 : 0.45;
+  if (height > SEA_LEVEL && height <= SEA_LEVEL + maxBeachHeight && snowWeight < 0.25) {
+    const sandT = nearHarborBeach ? clamp(1 - Math.max(0, height - 0.55) / 0.65, 0.35, 1) : 1;
+    const beachSand: [number, number, number] = [230, 210, 150];
+    if (sandT >= 0.99) return beachSand;
+    return [
+      Math.round(grassColor[0] * (1 - sandT) + beachSand[0] * sandT),
+      Math.round(grassColor[1] * (1 - sandT) + beachSand[1] * sandT),
+      Math.round(grassColor[2] * (1 - sandT) + beachSand[2] * sandT),
+    ];
   }
 
-  // 6. Transisi Perbatasan Halus Antara Gurun Solaria & Padang Rumput Eldoria (Lebar 30 Unit)
+  // 5. Transisi Perbatasan Halus Antara Gurun Solaria & Padang Rumput Eldoria (Lebar 30 Unit)
   const wave = Math.sin(worldZ * 0.006) * 110 + Math.cos(worldZ * 0.015) * 35;
   const warp = Math.sin(worldX * 0.01 + worldZ * 0.012) * 45;
   const boundaryDist = (worldX + wave + warp) - (-240);
@@ -297,7 +299,6 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
       Math.round(239 + (247 - 239) * snowNoise),
       Math.round(246 + (251 - 246) * snowNoise),
     ];
-    // Lerp mulus: rumput/pasir -> tundra sejuk -> salju terang tanpa tepi kotak!
     const tundraFactor = clamp(snowWeight * 1.4, 0, 1);
     const tundraRGB: [number, number, number] = [
       Math.round(baseRGB[0] * 0.65 + 115 * 0.35),
@@ -306,19 +307,53 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
     ];
     if (snowWeight < 0.45) {
       const midT = snowWeight / 0.45;
-      return [
+      baseRGB = [
         Math.round(baseRGB[0] * (1 - midT) + tundraRGB[0] * midT),
         Math.round(baseRGB[1] * (1 - midT) + tundraRGB[1] * midT),
         Math.round(baseRGB[2] * (1 - midT) + tundraRGB[2] * midT),
       ];
+    } else {
+      const pureSnowT = (snowWeight - 0.45) / 0.55;
+      const smoothSnow = pureSnowT * pureSnowT * (3 - 2 * pureSnowT);
+      const finalMix = tundraFactor * 0.25 + smoothSnow * 0.75;
+      baseRGB = [
+        Math.round(tundraRGB[0] * (1 - finalMix) + snowRGB[0] * finalMix),
+        Math.round(tundraRGB[1] * (1 - finalMix) + snowRGB[1] * finalMix),
+        Math.round(tundraRGB[2] * (1 - finalMix) + snowRGB[2] * finalMix),
+      ];
     }
-    const pureSnowT = (snowWeight - 0.45) / 0.55;
-    const smoothSnow = pureSnowT * pureSnowT * (3 - 2 * pureSnowT);
-    const finalMix = tundraFactor * 0.25 + smoothSnow * 0.75;
+  }
+
+  // 6. Terrain Vertex-Color Path Blending Alami di Sepanjang ROAD_NETWORK
+  // (Tanah kecokelatan hangat di padang rumput/hutan, pasir terang di gurun, batu hangat di kota)
+  const pathBlend = getRoadVertexColorBlend(worldX, worldZ);
+  if (pathBlend.blend > 0.005) {
+    const pathNoise = Math.sin(worldX * 0.14 + worldZ * 0.11) * 7;
+    let roadR: number;
+    let roadG: number;
+    let roadB: number;
+    let blendStrength = 0.88;
+    if (pathBlend.isDesert || b === 'desert') {
+      roadR = 232 + pathNoise; // Pasir terang hangat
+      roadG = 206 + pathNoise * 0.8;
+      roadB = 152 + pathNoise * 0.6;
+      blendStrength = 0.82;
+    } else if (pathBlend.isNearCity) {
+      roadR = 156 + pathNoise * 0.8; // Batu paving hangat di sekitar gerbang kota
+      roadG = 146 + pathNoise * 0.7;
+      roadB = 132 + pathNoise * 0.6;
+      blendStrength = 0.9;
+    } else {
+      roadR = 154 + pathNoise; // Jalur tanah hangat padang rumput & hutan
+      roadG = 122 + pathNoise * 0.8;
+      roadB = 86 + pathNoise * 0.6;
+      blendStrength = 0.88;
+    }
+    const w = clamp(pathBlend.blend * blendStrength, 0, 1);
     return [
-      Math.round(tundraRGB[0] * (1 - finalMix) + snowRGB[0] * finalMix),
-      Math.round(tundraRGB[1] * (1 - finalMix) + snowRGB[1] * finalMix),
-      Math.round(tundraRGB[2] * (1 - finalMix) + snowRGB[2] * finalMix),
+      Math.round(clamp(baseRGB[0] * (1 - w) + roadR * w, 0, 255)),
+      Math.round(clamp(baseRGB[1] * (1 - w) + roadG * w, 0, 255)),
+      Math.round(clamp(baseRGB[2] * (1 - w) + roadB * w, 0, 255)),
     ];
   }
 

@@ -63,7 +63,7 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableBloomGlow: false, // EffectComposer disabled on Medium for 50-60 FPS on Intel UHD 620
     skyQuality: 'medium',
     particleDensity: 'medium',
-    renderDistance: 270,
+    renderDistance: 260,
     targetFps: 60,
     fxaa: false,
   },

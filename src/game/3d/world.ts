@@ -126,6 +126,7 @@ export interface WorldZoneGroup {
   group: THREE.Group;
   centerX: number;
   centerZ: number;
+  radius?: number;
 }
 
 export interface WorldCollider {
@@ -634,37 +635,57 @@ export async function buildHarbor(
   }
 
   // ==========================================
-  // 1b. EXTENDED CONTINUOUS COASTAL HARBOR (Sea Shoreline at Z = 20, X = 20)
-  // Dermaga Kayu Pelabuhan Sanctuary memanjang lurus ke arah Samudra Selatan
+  // 1b. EXTENDED CONTINUOUS COASTAL HARBOR (Sea Shoreline at Z = 18..21, X = 20)
+  // Tersambung 100% tanpa celah dari jalan pantai, bentuk T/F kokoh ke laut terbuka
   // ==========================================
   const dockY = -0.375; // Aligns top of 2.1m deck + 0.125m plank exactly at y = 1.85
   const harborX = 20;
   const harborZ = 20;
 
-  // 1. Wooden Beach Ramp & Shoreline Boardwalk tepat di garis pantai (Z = 16..21)
-  // Menghubungkan ujung jalan batu dari Desa Utama ke dermaga kayu tanpa celah
-  const shorelineBoardwalk = createDockShorelineBoardwalkMesh(5.4, 6.0);
-  shorelineBoardwalk.position.set(harborX, 0.15, harborZ - 2.0);
+  // 1. Shoreline Boardwalk & Gentle Sand-to-Dock Ramp + Harbor Wooden Welcome Gate
+  const shorelineBoardwalk = createDockShorelineBoardwalkMesh(6.2, 7.2);
+  shorelineBoardwalk.position.set(harborX, 0.52, harborZ - 3.6);
   scene.add(shorelineBoardwalk);
   registerWalkableSurface(shorelineBoardwalk, { label: 'Boardwalk Pantai Pelabuhan' });
 
-  const beachRamp = createDockStairRampMesh(4.8, 4.0, 1.8);
-  beachRamp.position.set(harborX, 0.05, harborZ);
+  const beachRamp = createDockStairRampMesh(5.2, 5.2, 1.38);
+  beachRamp.position.set(harborX, 0.48, harborZ - 0.8);
   scene.add(beachRamp);
   registerWalkableSurface(beachRamp, { label: 'Ramp Tangga Pantai Pelabuhan' });
 
-  // 2. Extended Main Straight Pier (Dermaga Utama Diperpanjang menjorok jauh ke Teluk Laut Terbuka Z: 21..75)
-  const pierMain1 = createPierDockMesh({ length: 14.0, width: 4.8, pileDepth: 7.5, hasMooringBollards: true });
+  // Gerbang Kayu Pelabuhan & Lentera Hangat di Pangkal Dermaga
+  const harborGateGroup = new THREE.Group();
+  const gateWoodMat = new THREE.MeshLambertMaterial({ color: 0x4e342e, flatShading: true });
+  const gateTrimMat = new THREE.MeshLambertMaterial({ color: 0x785135, flatShading: true });
+  const gateGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb74d });
+  for (const sx of [-3.1, 3.1]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 4.4, 7), gateWoodMat);
+    post.position.set(harborX + sx, 2.7, harborZ - 5.2);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.12), gateTrimMat);
+    arm.position.set(harborX + sx + (sx > 0 ? -0.45 : 0.45), 4.3, harborZ - 5.2);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 5), gateGlowMat);
+    lantern.position.set(harborX + sx + (sx > 0 ? -0.75 : 0.75), 4.05, harborZ - 5.2);
+    harborGateGroup.add(post, arm, lantern);
+  }
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.42, 0.42), gateTrimMat);
+  topBeam.position.set(harborX, 4.95, harborZ - 5.2);
+  const crestSign = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.78, 0.22), gateWoodMat);
+  crestSign.position.set(harborX, 4.42, harborZ - 5.2);
+  harborGateGroup.add(topBeam, crestSign);
+  scene.add(harborGateGroup);
+
+  // 2. Extended Main Straight Pier jutting cleanly out into Open Bay (Z: 21..75)
+  const pierMain1 = createPierDockMesh({ length: 14.0, width: 5.0, pileDepth: 7.5, hasMooringBollards: true });
   pierMain1.position.set(harborX, dockY, harborZ + 1.0);
   scene.add(pierMain1);
   registerWalkableSurface(pierMain1, { label: 'Dermaga Utama Pelabuhan 1' });
 
-  const pierMain2 = createPierDockMesh({ length: 14.0, width: 4.8, pileDepth: 8.0, hasMooringBollards: true });
+  const pierMain2 = createPierDockMesh({ length: 14.0, width: 5.0, pileDepth: 8.0, hasMooringBollards: true });
   pierMain2.position.set(harborX, dockY, harborZ + 15.0);
   scene.add(pierMain2);
   registerWalkableSurface(pierMain2, { label: 'Dermaga Utama Pelabuhan 2' });
 
-  const pierMain3 = createPierDockMesh({ length: 14.0, width: 4.8, pileDepth: 8.5, hasMooringBollards: true });
+  const pierMain3 = createPierDockMesh({ length: 14.0, width: 5.0, pileDepth: 8.5, hasMooringBollards: true });
   pierMain3.position.set(harborX, dockY, harborZ + 29.0);
   scene.add(pierMain3);
   registerWalkableSurface(pierMain3, { label: 'Dermaga Utama Pelabuhan 3' });
@@ -674,53 +695,58 @@ export async function buildHarbor(
   scene.add(pierHeadPlatform);
   registerWalkableSurface(pierHeadPlatform, { label: 'Platform Ujung Dermaga Pelabuhan' });
 
-  // 3. Symmetrical Berthing Wings (Sayap Barat KOSONG LUAS siap panggil & sandar Kapal Pemain menghadap laut terbuka!)
-  const wingWest1 = createPierDockMesh({ length: 14.0, width: 4.0, pileDepth: 8.0, hasLantern: true, lanternSide: 'left', hasMooringBollards: true });
-  wingWest1.position.set(harborX - 2.4, dockY, harborZ + 48.0);
+  // 3. T / F Berthing Wings: Left (West) for 1 Parallel Merchant Galleon + Right (East) Empty Player Berth Slot!
+  const wingWest1 = createPierDockMesh({ length: 15.0, width: 4.2, pileDepth: 8.0, hasLantern: true, lanternSide: 'left', hasMooringBollards: true });
+  wingWest1.position.set(harborX - 2.4, dockY, harborZ + 48.0); // extends West to X ~ 2.6 at Z=68
   wingWest1.rotation.y = Math.PI * 1.5;
   scene.add(wingWest1);
-  registerWalkableSurface(wingWest1, { label: 'Dermaga Kosong Sandar Kapal Pemain (Barat)' });
+  registerWalkableSurface(wingWest1, { label: 'Sayap Dermaga Kiri Pelabuhan' });
 
-  const wingEast1 = createPierDockMesh({ length: 14.0, width: 4.0, pileDepth: 8.0, hasLantern: true, lanternSide: 'right', hasMooringBollards: true });
-  wingEast1.position.set(harborX + 2.4, dockY, harborZ + 48.0);
+  const fingerWest = createPierDockMesh({ length: 16.0, width: 4.2, pileDepth: 9.0, hasLantern: true, lanternSide: 'both', hasMooringBollards: true });
+  fingerWest.position.set(harborX - 13.0, dockY, harborZ + 48.0); // X=7, Z: 68..84 (F-shape arm)
+  scene.add(fingerWest);
+  registerWalkableSurface(fingerWest, { label: 'Lengan Sandar Kiri Dermaga F' });
+
+  const wingEast1 = createPierDockMesh({ length: 16.0, width: 4.4, pileDepth: 8.5, hasLantern: true, lanternSide: 'both', hasMooringBollards: true });
+  wingEast1.position.set(harborX + 2.4, dockY, harborZ + 48.0); // extends East X=22.4..38.4 (Slot Dermaga Kosong Kapal Pemain!)
   wingEast1.rotation.y = Math.PI / 2;
   scene.add(wingEast1);
-  registerWalkableSurface(wingEast1, { label: 'Sayap Dermaga Timur' });
+  registerWalkableSurface(wingEast1, { label: 'Slot Dermaga Kosong Kapal Pemain (Kanan)' });
 
-  // 4. Moored Decorative Ships (>= 20+ unit bebas dari tebing/darat di teluk luas; Sisi Barat Dermaga 100% kosong untuk Kapal Pemain!)
+  // Penanda tambatan hangat pada sisi kanan kosong untuk Kapal Pemain nanti
+  const playerSlotMarker = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.85, 24), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, side: THREE.DoubleSide }));
+  playerSlotMarker.rotation.x = -Math.PI / 2;
+  playerSlotMarker.position.set(harborX + 15.0, dockY + 2.26, harborZ + 48.0);
+  scene.add(playerSlotMarker);
+
+  // 4. One Large Sailing Galleon Docked Neatly Parallel Along Left F-Pier (Facing South Open Sea)
   const galleon1 = createMerchantGalleonMesh();
-  galleon1.position.set(harborX + 21.0, WATER_LEVEL - 0.15, harborZ + 48.0);
+  galleon1.position.set(harborX - 18.2, WATER_LEVEL - 0.12, harborZ + 56.0); // X = 1.8, Z = 76.0 (bow South +Z toward open ocean!)
   galleon1.rotation.y = 0;
   scene.add(galleon1);
 
-  const warship2 = createVikingWarshipMesh();
-  warship2.position.set(harborX - 38.0, WATER_LEVEL - 0.15, harborZ + 56.0);
-  warship2.rotation.y = 0.25;
-  scene.add(warship2);
-
-  const rowboatJoko = createRowboatMesh();
-  rowboatJoko.position.set(harborX + 12.0, WATER_LEVEL - 0.15, harborZ + 28.0);
-  rowboatJoko.rotation.y = Math.PI / 2;
-  scene.add(rowboatJoko);
-
-  // Timber boarding gangway hanya untuk kapal dagang timur (sayap barat tetap terbuka lebar)
   const gangwayMat = new THREE.MeshLambertMaterial({ color: 0x5d4037, flatShading: true });
-  const gangwayEast = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.6), gangwayMat);
-  gangwayEast.position.set(harborX + 17.5, 1.86, harborZ + 48.0);
-  gangwayEast.userData.walkableSurface = true;
-  scene.add(gangwayEast);
-  registerWalkableSurface(gangwayEast, { label: 'Papan Naik Kapal Timur' });
+  const gangwayWest = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.16, 1.8), gangwayMat);
+  gangwayWest.position.set(harborX - 15.2, 1.86, harborZ + 55.0);
+  gangwayWest.userData.walkableSurface = true;
+  scene.add(gangwayWest);
+  registerWalkableSurface(gangwayWest, { label: 'Papan Naik Kapal Niaga Kiri' });
 
   colliders.push(
-    // Ship Hull Colliders (Outer water boundaries)
-    { type: 'box', minX: harborX + 16.0, maxX: harborX + 26.0, minZ: harborZ + 42, maxZ: harborZ + 56, label: 'Lambung Kapal Dagang Emas 1' },
-    { type: 'box', minX: harborX - 43.0, maxX: harborX - 33.0, minZ: harborZ + 50, maxZ: harborZ + 64, label: 'Lambung Kapal Perang Bershield' },
+    { type: 'circle', x: harborX - 3.1, z: harborZ - 5.2, radius: 0.45, label: 'Tiang Gerbang Pelabuhan Kiri' },
+    { type: 'circle', x: harborX + 3.1, z: harborZ - 5.2, radius: 0.45, label: 'Tiang Gerbang Pelabuhan Kanan' },
+    // Ship Hull Collider (West Galleon moored neatly alongside Left F-Pier)
+    { type: 'box', minX: harborX - 21.0, maxX: harborX - 15.4, minZ: harborZ + 48, maxZ: harborZ + 66, label: 'Lambung Kapal Layar Besar' },
     // Pembatas tepi kiri & kanan dermaga utama (membiarkan jalur tengah & sayap terbuka untuk dilalui!)
-    { type: 'box', minX: harborX - 2.65, maxX: harborX - 2.38, minZ: harborZ + 1, maxZ: harborZ + 45.8, label: 'Tepi Barat Dermaga Utama' },
-    { type: 'box', minX: harborX + 2.38, maxX: harborX + 2.65, minZ: harborZ + 1, maxZ: harborZ + 45.8, label: 'Tepi Timur Dermaga Utama' },
-    { type: 'box', minX: harborX - 2.65, maxX: harborX - 2.38, minZ: harborZ + 50.2, maxZ: harborZ + 53.0, label: 'Tepi Barat Leher Dermaga' },
-    { type: 'box', minX: harborX + 2.38, maxX: harborX + 2.65, minZ: harborZ + 50.2, maxZ: harborZ + 53.0, label: 'Tepi Timur Leher Dermaga' }
+    { type: 'box', minX: harborX - 2.75, maxX: harborX - 2.48, minZ: harborZ + 1, maxZ: harborZ + 45.8, label: 'Tepi Barat Dermaga Utama' },
+    { type: 'box', minX: harborX + 2.48, maxX: harborX + 2.75, minZ: harborZ + 1, maxZ: harborZ + 45.8, label: 'Tepi Timur Dermaga Utama' }
   );
+
+  for (const hObj of [shorelineBoardwalk, beachRamp, harborGateGroup, pierMain1, pierMain2, pierMain3, pierHeadPlatform, wingWest1, fingerWest, wingEast1, galleon1, gangwayWest]) {
+    hObj.traverse((child) => {
+      child.frustumCulled = false;
+    });
+  }
 
   await cooperativeYield(4);
   return { oceanMesh };
@@ -2138,93 +2164,6 @@ export async function buildValKragorFort(
   // Lighting props completed above; Fortress & Town NPCs populated uniformly via spawnExteriorNpcRoster()
 
   // ==========================================
-  // 2.9 SISTEM JEMBATAN PERPOTONGAN SUNGAI (BRIDGE_CONFIGS SINGLE SOURCE OF TRUTH)
-  // Menyeberangi sungai tegak lurus dengan abutment padat, ramp pendekatan ke kontur tanah, dan pagar pembatas terarah
-  // ==========================================
-  for (const b of BRIDGE_CONFIGS) {
-    const cosY = Math.cos(b.rotationY);
-    const sinY = Math.sin(b.rotationY);
-    let bridgeMesh: THREE.Group;
-
-    if (b.type === 'suspension') {
-      bridgeMesh = createSuspensionBridgeMesh(b.length);
-      bridgeMesh.position.set(b.x, b.y, b.z);
-      bridgeMesh.rotation.y = b.rotationY;
-      scene.add(bridgeMesh);
-
-      const chasmStonePier = createStoneBridgePierMesh(4.4);
-      chasmStonePier.position.set(b.x, -2.2, b.z);
-      scene.add(chasmStonePier);
-    } else {
-      const bankProbeOffset = b.length * 0.5 + 3.2;
-      const bankLeftX = b.x - bankProbeOffset * cosY;
-      const bankLeftZ = b.z + bankProbeOffset * sinY;
-      const bankRightX = b.x + bankProbeOffset * cosY;
-      const bankRightZ = b.z - bankProbeOffset * sinY;
-
-      const leftTerrainY = getTerrainHeight(bankLeftX, bankLeftZ, true);
-      const rightTerrainY = getTerrainHeight(bankRightX, bankRightZ, true);
-      const leftBankDropY = leftTerrainY - b.y - 0.14;
-      const rightBankDropY = rightTerrainY - b.y - 0.14;
-
-      bridgeMesh =
-        b.id === 'bridge_caldera_north'
-          ? createObsidianDragonBridgeMesh(b.length, b.width, 5.4, {
-            leftBankDropY,
-            rightBankDropY,
-            rampLength: 4.6,
-          })
-          : createStoneArchBridgeMesh(b.length, b.width, Math.max(2.7, b.y + 2.6), {
-            leftBankDropY,
-            rightBankDropY,
-            rampLength: 3.4,
-          });
-      bridgeMesh.position.set(b.x, b.y, b.z);
-      bridgeMesh.rotation.y = b.rotationY;
-      scene.add(bridgeMesh);
-    }
-
-    // Daftarkan seluruh lantai dek & ramp pendekatan sebagai permukaan solid walkable
-    registerWalkableSurface(bridgeMesh, { label: `Jembatan ${b.nameId}` });
-
-    // Pasang collider pagar kiri & kanan akurat mengikuti sudut rotasi jembatan
-    const railSideOffset = b.width * 0.5 + 0.28;
-    if (Math.abs(sinY) < 0.05) {
-      colliders.push(
-        { type: 'box', minX: b.x - b.length / 2, maxX: b.x + b.length / 2, minZ: b.z - railSideOffset - 0.15, maxZ: b.z - railSideOffset + 0.15, label: `Pagar ${b.nameId} Sisi Utara` },
-        { type: 'box', minX: b.x - b.length / 2, maxX: b.x + b.length / 2, minZ: b.z + railSideOffset - 0.15, maxZ: b.z + railSideOffset + 0.15, label: `Pagar ${b.nameId} Sisi Selatan` }
-      );
-    } else if (Math.abs(cosY) < 0.05) {
-      colliders.push(
-        { type: 'box', minX: b.x - railSideOffset - 0.15, maxX: b.x - railSideOffset + 0.15, minZ: b.z - b.length / 2, maxZ: b.z + b.length / 2, label: `Pagar ${b.nameId} Sisi Barat` },
-        { type: 'box', minX: b.x + railSideOffset - 0.15, maxX: b.x + railSideOffset + 0.15, minZ: b.z - b.length / 2, maxZ: b.z + b.length / 2, label: `Pagar ${b.nameId} Sisi Timur` }
-      );
-    } else {
-      const halfSpan = b.length * 0.48;
-      const step = 1.8;
-      for (let lx = -halfSpan; lx <= halfSpan + 0.01; lx += step) {
-        const clampedLx = Math.min(halfSpan, lx);
-        for (const sideZ of [-railSideOffset, railSideOffset]) {
-          const rx = b.x + clampedLx * cosY + sideZ * sinY;
-          const rz = b.z - clampedLx * sinY + sideZ * cosY;
-          colliders.push({
-            type: 'circle',
-            x: rx,
-            z: rz,
-            radius: 0.30,
-            label: `Pagar ${b.nameId}`,
-          });
-        }
-      }
-    }
-  }
-
-  // 2.9b Jaringan Jalan Raya & Jalan Setapak Terstruktur Benua Eldoria (Road Network & Path System)
-  // Menghubungkan Pelabuhan, Alun-Alun Sanctuary, Ibukota Astraea, Puncak Mage Tower,
-  // Benteng Val-Kragor, Jalur Sutra Gurun Solaria, dan Ziarah Danau Titan.
-  buildWorldRoadNetwork(scene, getTerrainHeight, colliders);
-
-  // ==========================================
   // 2.12 CORAL COVE & PIRATE SHIPWRECK
   // (South Azure Ocean Reef)
   // ==========================================
@@ -2403,6 +2342,110 @@ export async function buildValKragorFort(
   scene.add(villageTreesMesh);
 
   await cooperativeYield(4);
+}
+
+/**
+ * Bangun seluruh Jembatan & Jaringan Jalan secara langsung pada root ExteriorWorldGroup
+ * (Bukan di dalam grup Zone Culling kota mana pun agar tidak pernah berkedip/menghilang).
+ */
+function buildBridgesAndRoadProps(
+  scene: THREE.Object3D,
+  getTerrainHeight: (x: number, z: number, forVisualMesh?: boolean) => number,
+  colliders: WorldCollider[]
+): void {
+  for (const b of BRIDGE_CONFIGS) {
+    const cosY = Math.cos(b.rotationY);
+    const sinY = Math.sin(b.rotationY);
+    let bridgeMesh: THREE.Group;
+
+    if (b.type === 'suspension') {
+      bridgeMesh = createSuspensionBridgeMesh(b.length);
+      bridgeMesh.position.set(b.x, b.y, b.z);
+      bridgeMesh.rotation.y = b.rotationY;
+      scene.add(bridgeMesh);
+
+      const chasmStonePier = createStoneBridgePierMesh(4.4);
+      chasmStonePier.position.set(b.x, -2.2, b.z);
+      chasmStonePier.traverse((obj) => {
+        obj.frustumCulled = false;
+        if ((obj as THREE.Mesh).isMesh) {
+          (obj as THREE.Mesh).geometry?.computeBoundingSphere();
+        }
+      });
+      scene.add(chasmStonePier);
+    } else {
+      const bankProbeOffset = b.length * 0.5 + 3.2;
+      const bankLeftX = b.x - bankProbeOffset * cosY;
+      const bankLeftZ = b.z + bankProbeOffset * sinY;
+      const bankRightX = b.x + bankProbeOffset * cosY;
+      const bankRightZ = b.z - bankProbeOffset * sinY;
+
+      const leftTerrainY = getTerrainHeight(bankLeftX, bankLeftZ, true);
+      const rightTerrainY = getTerrainHeight(bankRightX, bankRightZ, true);
+      const leftBankDropY = leftTerrainY - b.y - 0.14;
+      const rightBankDropY = rightTerrainY - b.y - 0.14;
+
+      bridgeMesh =
+        b.id === 'bridge_caldera_north'
+          ? createObsidianDragonBridgeMesh(b.length, b.width, 5.4, {
+            leftBankDropY,
+            rightBankDropY,
+            rampLength: 4.6,
+          })
+          : createStoneArchBridgeMesh(b.length, b.width, Math.max(2.7, b.y + 2.6), {
+            leftBankDropY,
+            rightBankDropY,
+            rampLength: 3.4,
+          });
+      bridgeMesh.position.set(b.x, b.y, b.z);
+      bridgeMesh.rotation.y = b.rotationY;
+      scene.add(bridgeMesh);
+    }
+
+    bridgeMesh.traverse((obj) => {
+      obj.frustumCulled = false;
+      if ((obj as THREE.Mesh).isMesh) {
+        (obj as THREE.Mesh).geometry?.computeBoundingSphere();
+      }
+    });
+
+    // Daftarkan seluruh lantai dek & ramp pendekatan sebagai permukaan solid walkable
+    registerWalkableSurface(bridgeMesh, { label: `Jembatan ${b.nameId}` });
+
+    // Pasang collider pagar kiri & kanan akurat mengikuti sudut rotasi jembatan
+    const railSideOffset = b.width * 0.5 + 0.28;
+    if (Math.abs(sinY) < 0.05) {
+      colliders.push(
+        { type: 'box', minX: b.x - b.length / 2, maxX: b.x + b.length / 2, minZ: b.z - railSideOffset - 0.15, maxZ: b.z - railSideOffset + 0.15, label: `Pagar ${b.nameId} Sisi Utara` },
+        { type: 'box', minX: b.x - b.length / 2, maxX: b.x + b.length / 2, minZ: b.z + railSideOffset - 0.15, maxZ: b.z + railSideOffset + 0.15, label: `Pagar ${b.nameId} Sisi Selatan` }
+      );
+    } else if (Math.abs(cosY) < 0.05) {
+      colliders.push(
+        { type: 'box', minX: b.x - railSideOffset - 0.15, maxX: b.x - railSideOffset + 0.15, minZ: b.z - b.length / 2, maxZ: b.z + b.length / 2, label: `Pagar ${b.nameId} Sisi Barat` },
+        { type: 'box', minX: b.x + railSideOffset - 0.15, maxX: b.x + railSideOffset + 0.15, minZ: b.z - b.length / 2, maxZ: b.z + b.length / 2, label: `Pagar ${b.nameId} Sisi Timur` }
+      );
+    } else {
+      const halfSpan = b.length * 0.48;
+      const step = 1.8;
+      for (let lx = -halfSpan; lx <= halfSpan + 0.01; lx += step) {
+        const clampedLx = Math.min(halfSpan, lx);
+        for (const sideZ of [-railSideOffset, railSideOffset]) {
+          const rx = b.x + clampedLx * cosY + sideZ * sinY;
+          const rz = b.z - clampedLx * sinY + sideZ * cosY;
+          colliders.push({
+            type: 'circle',
+            x: rx,
+            z: rz,
+            radius: 0.30,
+            label: `Pagar ${b.nameId}`,
+          });
+        }
+      }
+    }
+  }
+
+  // Jaringan prop jalan (batu kerikil tepi, paving, lentera instanced, papan arah) langsung pada root dunia
+  buildWorldRoadNetwork(scene, getTerrainHeight, colliders);
 }
 
 
@@ -3580,6 +3623,9 @@ async function populateWorldEntities(
   await hardYield();
   await buildValKragorFort(valKragorGroup, getTerrainHeight, colliders, decorativeProps, pointLights, npcs, floatingCrystals);
 
+  // Jembatan & prop tepi jalan ditambahkan langsung ke root `scene` (ExteriorWorldGroup), bukan grup zona kota
+  buildBridgesAndRoadProps(scene, getTerrainHeight, colliders);
+
   // ==========================================
   // 4. SOLARIA GOLDEN DESERT: VILLAGE, GRAND PALACE & SUNKEN PYRAMID (46%)
   // ==========================================
@@ -4298,16 +4344,16 @@ async function populateWorldEntities(
   }
 
   const zoneGroups: WorldZoneGroup[] = [
-    { id: 'desa_utama', group: desaUtamaGroup, centerX: 20, centerZ: -30 },
-    { id: 'astraea', group: astraeaGroup, centerX: astCx, centerZ: astCz },
-    { id: 'val_kragor', group: valKragorGroup, centerX: 580, centerZ: 130 },
-    { id: 'kota_sultan', group: kotaSultanGroup, centerX: -540, centerZ: -506 },
-    { id: 'piramida_solaria', group: piramidaSolariaGroup, centerX: -358, centerZ: -492 },
-    { id: 'mage_tower', group: mageTowerGroup, centerX: 270, centerZ: -260 },
-    { id: 'sandworm_crater', group: sandwormCraterGroup, centerX: -840, centerZ: -260 },
-    { id: 'kaldera', group: kalderaGroup, centerX: 40, centerZ: 840 },
-    { id: 'archipelago', group: archipelagoGroup, centerX: -480, centerZ: 480 },
-    { id: 'castle_ruins', group: castleRuinsGroup, centerX: 456, centerZ: -62 },
+    { id: 'desa_utama', group: desaUtamaGroup, centerX: 20, centerZ: -20, radius: 95 },
+    { id: 'astraea', group: astraeaGroup, centerX: astCx, centerZ: astCz, radius: 130 },
+    { id: 'val_kragor', group: valKragorGroup, centerX: 580, centerZ: 130, radius: 90 },
+    { id: 'kota_sultan', group: kotaSultanGroup, centerX: -540, centerZ: -506, radius: 115 },
+    { id: 'piramida_solaria', group: piramidaSolariaGroup, centerX: -358, centerZ: -492, radius: 75 },
+    { id: 'mage_tower', group: mageTowerGroup, centerX: 270, centerZ: -260, radius: 65 },
+    { id: 'sandworm_crater', group: sandwormCraterGroup, centerX: -840, centerZ: -260, radius: 100 },
+    { id: 'kaldera', group: kalderaGroup, centerX: 40, centerZ: 840, radius: 145 },
+    { id: 'archipelago', group: archipelagoGroup, centerX: -480, centerZ: 480, radius: 155 },
+    { id: 'castle_ruins', group: castleRuinsGroup, centerX: 456, centerZ: -62, radius: 70 },
   ];
 
   // Spawn unified 45+ Exterior NPCs across all 5 towns/hubs AFTER all walkable plazas & piers are registered
