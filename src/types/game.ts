@@ -1,4 +1,13 @@
 export type CharacterClass = 'warrior' | 'mage' | 'rogue';
+export type GenderType = 'male' | 'female';
+export type SubclassId =
+  | 'pyromancer'
+  | 'cryomancer'
+  | 'arcane_sage'
+  | 'vanguard'
+  | 'templar'
+  | 'shadowblade'
+  | 'astral_ranger';
 
 export type SkillSlotKey = 'basic' | 'q' | 'e' | 'r' | 'f';
 export type SkillLevels = Record<SkillSlotKey, number>;
@@ -26,6 +35,8 @@ export interface PlayerStats {
   baseAttack: number;
   baseDefense: number;
   characterClass: CharacterClass;
+  gender: GenderType;
+  subclass: SubclassId | null;
 }
 
 export type ItemType = 'weapon' | 'armor' | 'accessory' | 'consumable' | 'quest' | 'material';

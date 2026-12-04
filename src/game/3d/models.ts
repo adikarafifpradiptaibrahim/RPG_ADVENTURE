@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CharacterClass } from '../../types/game';
+import { CharacterClass, GenderType } from '../../types/game';
 import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
 import {
   createHeroicKnightMesh,
@@ -126,7 +126,9 @@ export interface PlayerMeshObjects {
   body: THREE.Mesh;
   head: THREE.Mesh;
   charClass: CharacterClass;
+  gender?: GenderType;
   tier: number;
+  hairGroup?: THREE.Group;
   orbMesh?: THREE.Mesh;
   orbRing?: THREE.Mesh;
   grimoire?: THREE.Group;
@@ -150,17 +152,22 @@ export interface PlayerMeshObjects {
   setHunterWeaponDrawn?: (drawn: boolean) => void;
 }
 
-export function createPlayerMesh(charClass: CharacterClass = 'warrior', tier: number = 1): PlayerMeshObjects {
+export function createPlayerMesh(
+  charClass: CharacterClass = 'warrior',
+  tier: number = 1,
+  gender: GenderType = 'male'
+): PlayerMeshObjects {
   let mesh: PlayerMeshObjects;
   if ((charClass as string) === 'warrior') {
-    mesh = USE_LEGACY_KNIGHT ? createLegacyKnightMesh(tier) : createHeroicKnightMesh(tier);
+    mesh = USE_LEGACY_KNIGHT ? createLegacyKnightMesh(tier) : createHeroicKnightMesh(tier, gender);
   } else if ((charClass as string) === 'mage') {
-    mesh = USE_LEGACY_MAGE ? createLegacyMageMesh(tier) : createHeroicMageMesh(tier);
+    mesh = USE_LEGACY_MAGE ? createLegacyMageMesh(tier) : createHeroicMageMesh(tier, gender);
   } else if ((charClass as string) === 'rogue') {
-    mesh = USE_LEGACY_HUNTER ? createLegacyHunterMesh(tier) : createBlockyHunterMesh(tier);
+    mesh = USE_LEGACY_HUNTER ? createLegacyHunterMesh(tier) : createBlockyHunterMesh(tier, gender);
   } else {
-    mesh = createHeroicKnightMesh(tier);
+    mesh = createHeroicKnightMesh(tier, gender);
   }
+  mesh.gender = gender;
   mesh.rotation = mesh.group.rotation;
   return mesh;
 

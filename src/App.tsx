@@ -25,15 +25,19 @@ import {
   CharacterClass,
   DialogueNode,
   FloatingText,
+  GenderType,
   Item,
   MapMarker,
   PlayerStats,
   Quest,
   RegionInfo,
   SkillSlotKey,
+  SubclassId,
 } from './types/game';
 import {
   MAX_LEVEL,
+  SUBCLASS_DEFINITIONS,
+  SUBCLASS_UNLOCK_LEVEL,
   createInitialPlayerStats,
   sanitizePlayerStats,
   grantPlayerExp,
@@ -87,6 +91,7 @@ export default function App() {
   const [gameMode, setGameMode] = useState<'singleplayer' | 'multiplayer'>('singleplayer');
   const [characterClass, setCharacterClass] = useState<CharacterClass>('warrior');
   const [previewRole, setPreviewRole] = useState<'warrior' | 'mage' | 'rogue'>('warrior');
+  const [previewGender, setPreviewGender] = useState<GenderType>('male');
   const [multiplayerConfig, setMultiplayerConfig] = useState<MultiplayerStartOptions | null>(null);
   const [multiplayerPlayers, setMultiplayerPlayers] = useState<Record<string, RemotePlayerData>>({});
   const [multiplayerMessages, setMultiplayerMessages] = useState<ChatMessage[]>([]);
@@ -446,11 +451,12 @@ export default function App() {
   );
 
   // Helper to initialize class base stats
-  const applyClassStats = (cls: CharacterClass) => {
+  const applyClassStats = (cls: CharacterClass, gender: GenderType = 'male') => {
     setCharacterClass(cls);
-    const fresh = createInitialPlayerStats(cls);
+    const fresh = createInitialPlayerStats(cls, gender);
     setStats(fresh);
     statsRef.current = fresh;
+    engineRef.current?.setPlayerGender(gender);
     engineRef.current?.syncPlayerStats(fresh);
   };
 
@@ -571,7 +577,8 @@ export default function App() {
   const handleStartSinglePlayer = async (
     selectedClass: CharacterClass,
     slotData?: SaveSlotData,
-    continueRole = false
+    continueRole = false,
+    selectedGender: GenderType = previewGender
   ) => {
     setIsPauseMenuOpen(false);
     setGameMode('singleplayer');
@@ -583,6 +590,7 @@ export default function App() {
       setCharacterClass(selectedClass);
       setStats(cleanStats);
       statsRef.current = cleanStats;
+      engineRef.current?.setPlayerGender(cleanStats.gender);
       engineRef.current?.syncPlayerStats(cleanStats);
       if (Array.isArray(savedRole.inventory) && savedRole.inventory.length > 0) {
         setInventory(savedRole.inventory);
@@ -594,7 +602,7 @@ export default function App() {
       }
       playTimeRef.current = savedRole.playTimeSeconds || 0;
     } else {
-      applyClassStats(selectedClass);
+      applyClassStats(selectedClass, selectedGender);
       setInventory(INITIAL_ITEMS);
       inventoryRef.current = INITIAL_ITEMS;
       setQuests(INITIAL_QUESTS);
@@ -671,7 +679,7 @@ export default function App() {
     setIsPauseMenuOpen(false);
     setGameMode('multiplayer');
     setMultiplayerConfig(options);
-    applyClassStats(options.charClass);
+    applyClassStats(options.charClass, options.gender || 'male');
     setHasStarted(true);
 
     // Time-Sliced Async World Loading Pipeline (Anti-Freeze 15% -> 100%)
@@ -1095,6 +1103,8 @@ export default function App() {
         roomName: multiplayerConfig.roomName,
         playerName: multiplayerConfig.playerName,
         charClass: multiplayerConfig.charClass,
+        gender: stats.gender || multiplayerConfig.gender || 'male',
+        subclass: stats.subclass || null,
         level: stats.level,
         hp: stats.hp,
         maxHp: stats.maxHp,
@@ -1269,6 +1279,43 @@ export default function App() {
       return next;
     });
     setTimeout(() => handleSaveRoleProgress(false, 'skill_upgrade'), 50);
+  };
+
+  const handleChangeGender = (gender: GenderType) => {
+    setPreviewGender(gender);
+    engineRef.current?.setPlayerGender(gender);
+    setStats((prev) => {
+      const next: PlayerStats = { ...prev, gender };
+      statsRef.current = next;
+      engineRef.current?.syncPlayerStats(next);
+      return next;
+    });
+    addFloatingText(
+      gender === 'female' ? 'Penampilan: Wanita ♀' : 'Penampilan: Pria ♂',
+      '#e879f9',
+      'info'
+    );
+    setTimeout(() => handleSaveRoleProgress(false, 'gender_change'), 50);
+  };
+
+  const handleSelectSubclass = (subclass: SubclassId) => {
+    const def = SUBCLASS_DEFINITIONS[subclass];
+    if (!def) return;
+    setStats((prev) => {
+      if (prev.level < SUBCLASS_UNLOCK_LEVEL || def.charClass !== prev.characterClass) {
+        return prev;
+      }
+      const withSub: PlayerStats = { ...prev, subclass };
+      const recomputed = computeGearRecalculatedStats(withSub, inventoryRef.current);
+      if (subclass === 'vanguard') {
+        recomputed.hp = recomputed.maxHp;
+      }
+      statsRef.current = recomputed;
+      engineRef.current?.syncPlayerStats(recomputed);
+      return recomputed;
+    });
+    addFloatingText(`✨ Subclass Aktif: ${def.name} (${def.title})!`, def.accentHex, 'crit');
+    setTimeout(() => handleSaveRoleProgress(false, 'subclass_select'), 50);
   };
 
   const handleClaimQuestReward = (questId: string) => {
@@ -1597,6 +1644,11 @@ export default function App() {
           engineRef.current?.setSelectedPreviewRole(role);
         }}
         selectedPreviewRole={previewRole}
+        onSelectPreviewGender={(gender) => {
+          setPreviewGender(gender);
+          engineRef.current?.setPreviewGender(gender);
+        }}
+        selectedPreviewGender={previewGender}
       />
 
       {/* Initial Website Pre-Render & Gameplay Transition Loading Screen Overlay */}
@@ -1639,6 +1691,8 @@ export default function App() {
                   engineRef.current?.startAimGlacialBarrage();
                 } else if (characterClass === 'rogue' && hunterWeaponMode === 'bow') {
                   engineRef.current?.startAimAstralEagle();
+                } else if (characterClass === 'rogue') {
+                  engineRef.current?.startDaggerQHold();
                 }
               } else if (slot === 4) {
                 if (characterClass === 'rogue' && hunterWeaponMode === 'bow') {
@@ -1665,6 +1719,8 @@ export default function App() {
                   engineRef.current?.releaseAimGlacialBarrage(isCancelled);
                 } else if (characterClass === 'rogue' && hunterWeaponMode === 'bow') {
                   engineRef.current?.releaseAimAstralEagle(isCancelled);
+                } else if (characterClass === 'rogue') {
+                  engineRef.current?.releaseDaggerQHold(isCancelled);
                 }
               } else if (slot === 4) {
                 if (characterClass === 'rogue' && hunterWeaponMode === 'bow') {
@@ -1826,6 +1882,8 @@ export default function App() {
         stats={stats}
         onAllocatePoint={handleAllocateStatPoint}
         onUpgradeSkill={handleUpgradeSkill}
+        onChangeGender={handleChangeGender}
+        onSelectSubclass={handleSelectSubclass}
       />
 
       <QuestModal

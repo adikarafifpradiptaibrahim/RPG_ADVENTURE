@@ -1,11 +1,13 @@
 import { io, Socket } from 'socket.io-client';
-import { CharacterClass } from '../types/game';
+import { CharacterClass, GenderType, SubclassId } from '../types/game';
 
 export interface RemotePlayerData {
   id: string;
   name: string;
   room: string;
   charClass: CharacterClass;
+  gender?: GenderType;
+  subclass?: SubclassId | null;
   tier: number;
   level: number;
   hp: number;
@@ -23,6 +25,8 @@ export interface MultiplayerConfig {
   roomName: string;
   playerName: string;
   charClass: CharacterClass;
+  gender?: GenderType;
+  subclass?: SubclassId | null;
   tier?: number;
   level?: number;
   hp?: number;
@@ -139,6 +143,8 @@ class MultiplayerClient {
           room: config.roomName,
           name: config.playerName,
           charClass: config.charClass,
+          gender: config.gender || 'male',
+          subclass: config.subclass || null,
           tier: config.tier || 1,
           level: config.level || 1,
           hp: config.hp || 120,

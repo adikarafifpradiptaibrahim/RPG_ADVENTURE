@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterClass } from '../../types/game';
+import { CharacterClass, GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
@@ -443,9 +443,10 @@ function getKnightGeometries(): BlockyKnightGeometryPalette {
  * Membangun model 3D Ksatria low-poly bersudut tegas sesuai persis dengan
  * lembar referensi turnaround 5-sudut (Front, Back, Left, Right, 3/4 View).
  */
-export function createHeroicKnightMesh(tier: number = 1): PlayerMeshObjects {
+export function createHeroicKnightMesh(tier: number = 1, gender: GenderType = 'male'): PlayerMeshObjects {
   const group = new THREE.Group();
   const charClass: CharacterClass = 'warrior';
+  const isFemale = gender === 'female';
 
   const mats = getKnightMaterials(tier);
   const geos = getKnightGeometries();
@@ -456,20 +457,37 @@ export function createHeroicKnightMesh(tier: number = 1): PlayerMeshObjects {
   // Chestplate biru kerajaan (#1953A6)
   const body = new THREE.Mesh(geos.torsoChestGeo, mats.royalBlueMat);
   body.position.y = 1.48;
+  if (isFemale) {
+    body.scale.set(0.84, 0.98, 0.88);
+  }
   body.castShadow = true;
   group.add(body);
 
   // Skirt paha / tassets biru kerajaan (#1953A6)
   const tassets = new THREE.Mesh(geos.torsoTassetsGeo, mats.royalBlueMat);
   tassets.position.y = 1.08;
+  if (isFemale) {
+    // Battle skirt beraksen melebar dan lebih anggun
+    tassets.scale.set(1.06, 1.08, 1.06);
+    const battleSkirtTrim = new THREE.Mesh(geos.torsoTassetsGeo, mats.goldTrimMat);
+    battleSkirtTrim.position.set(0, 0.91, 0);
+    battleSkirtTrim.scale.set(1.10, 0.16, 1.10);
+    group.add(battleSkirtTrim);
+  }
   tassets.castShadow = true;
   group.add(tassets);
 
   // Sabuk kulit cokelat tua (#4A2E18)
   const belt = new THREE.Mesh(geos.beltGeo, mats.leatherBrownMat);
   belt.position.y = 1.20;
+  if (isFemale) {
+    belt.scale.set(0.82, 0.92, 0.88);
+  }
   const buckle = new THREE.Mesh(geos.buckleGeo, mats.goldTrimMat);
-  buckle.position.set(0, 1.20, 0.01);
+  buckle.position.set(0, 1.20, isFemale ? -0.01 : 0.01);
+  if (isFemale) {
+    buckle.scale.set(0.88, 0.88, 0.88);
+  }
   buckle.castShadow = true;
   group.add(belt, buckle);
 
@@ -574,17 +592,36 @@ export function createHeroicKnightMesh(tier: number = 1): PlayerMeshObjects {
 
   crestGroup.add(fin1, fin2, fin3, fin4, fin5, fin6);
   helmetGroup.add(crestGroup);
+
+  // Rambut High Ponytail khas Knight Wanita bergoyang lembut di belakang helm
+  let hairGroup: THREE.Group | undefined;
+  if (isFemale) {
+    hairGroup = new THREE.Group();
+    hairGroup.position.set(0, 0.06, -0.24);
+    const hairMat = mats.crestRedMat;
+    const hairTie = new THREE.Mesh(geos.buckleGeo, mats.goldTrimMat);
+    hairTie.scale.set(0.55, 0.65, 0.75);
+    const tailUpper = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.24, 0.09), hairMat);
+    tailUpper.position.set(0, -0.10, -0.05);
+    tailUpper.rotation.x = 0.26;
+    const tailLower = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.07), hairMat);
+    tailLower.position.set(0, -0.30, -0.10);
+    tailLower.rotation.x = 0.14;
+    hairGroup.add(hairTie, tailUpper, tailLower);
+    helmetGroup.add(hairGroup);
+  }
+
   group.add(helmetGroup);
 
   // --------------------------------------------------------------------------
   // 3. Pauldrons (Pundak Putih-Perak #E0E0E0 dengan Lis Emas #D4A017)
   // --------------------------------------------------------------------------
-  const pauldronScale = tier >= 4 ? 1.30 : tier >= 2 ? 1.15 : 1.0;
+  const pauldronScale = (tier >= 4 ? 1.30 : tier >= 2 ? 1.15 : 1.0) * (isFemale ? 0.84 : 1.0);
 
   const buildPauldron = (isLeft: boolean): THREE.Group => {
     const pGroup = new THREE.Group();
     const sign = isLeft ? 1 : -1;
-    pGroup.position.set(0.48 * sign, 1.74, 0);
+    pGroup.position.set((isFemale ? 0.40 : 0.48) * sign, 1.74, 0);
     pGroup.rotation.z = -0.20 * sign;
     pGroup.scale.set(pauldronScale, pauldronScale, pauldronScale);
 
@@ -615,7 +652,9 @@ export function createHeroicKnightMesh(tier: number = 1): PlayerMeshObjects {
   } => {
     const armGroup = new THREE.Group();
     const sign = isLeft ? 1 : -1;
-    armGroup.position.set(0.46 * sign, 1.68, 0);
+    const armX = (isFemale ? 0.39 : 0.46) * sign;
+    armGroup.position.set(armX, 1.68, 0);
+    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.68, 0);
 
     // 1. Lengan atas baju biru (#1953A6)
     const upperArm = new THREE.Mesh(geos.armUpperGeo, mats.royalBlueMat);
@@ -899,7 +938,9 @@ export function createHeroicKnightMesh(tier: number = 1): PlayerMeshObjects {
     body,
     head,
     charClass,
+    gender,
     tier,
+    hairGroup,
     orbitingOrbs,
     wings,
     halo,
@@ -951,9 +992,16 @@ export function animateKnightWalk(
     playerMesh.weapon.rotation.set(2.35, 0, 0.15);
   }
 
-  // 3. Hip Sway & Body Bobbing alami
+  // 3. Hip Sway & Body Bobbing alami + Rambut High Ponytail bergoyang lembut
   const walkBob = Math.abs(Math.sin(walkTime * 2)) * 0.05;
   playerMesh.group.position.y = playerPosY + walkBob;
+  if (playerMesh.hairGroup) {
+    playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+      playerMesh.hairGroup.rotation.x,
+      0.10 + Math.abs(Math.sin(walkTime)) * 0.22,
+      0.22
+    );
+  }
   // Kunci stabilitas tegak (Requirement 4.1): Badan tetap tegak lurus tanpa roll/kemiringan goyang
   playerMesh.group.rotation.x = 0;
   playerMesh.group.rotation.z = 0;

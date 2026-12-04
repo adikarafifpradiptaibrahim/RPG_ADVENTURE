@@ -179,19 +179,19 @@ export function getRoleSkillMetadata(charClass: CharacterClass): RoleSkillDefini
     {
       slot: 'basic',
       keyLabel: 'LMB',
-      nameId: 'Belati Kembar / Tarik Busur',
+      nameId: 'Kombo Belati 4-Hit / Tarik Busur',
       icon: '🗡️',
       baseCostText: '0 MP',
-      descriptionId: 'Kombo belati cepat 360° atau panah Wind-Piercer jarak jauh.',
+      descriptionId: 'Kombo 4-hit belati lincah (+Backstab dari belakang) atau panah jarak jauh.',
       effectType: 'damage',
     },
     {
       slot: 'q',
       keyLabel: 'Q',
-      nameId: 'Tarian Belati / Panah Rajawali',
-      icon: '🦅',
-      baseCostText: '15–20 MP',
-      descriptionId: 'Putaran 1000 belati (Belati) atau tembakan Panah Rajawali Astral (Busur).',
+      nameId: 'Shadow Step / Fan of Knives / Panah Rajawali',
+      icon: '🌑',
+      baseCostText: '18–20 MP',
+      descriptionId: 'Tap: Blink ke belakang musuh + Bleed | Tahan: 5 Belati Kipas (Belati) / Panah Rajawali (Busur).',
       effectType: 'damage',
     },
     {
@@ -215,10 +215,10 @@ export function getRoleSkillMetadata(charClass: CharacterClass): RoleSkillDefini
     {
       slot: 'f',
       keyLabel: 'F',
-      nameId: 'Eksekusi Bayangan / Badai Panah',
-      icon: '⛈️',
+      nameId: 'Judgment Eclipse / Badai Panah',
+      icon: '💠',
       baseCostText: '35–45 MP',
-      descriptionId: 'Tebasan eksekusi fatal (Belati) atau hujan badai panah AoE (Busur).',
+      descriptionId: 'Kubah ruang 30 tebasan dimensi & ledakan kristal (Belati) atau hujan panah (Busur).',
       effectType: 'damage',
     },
   ];
@@ -256,6 +256,7 @@ export type HudSkillCooldownMap = Partial<Record<HudCooldownSlotName, HudSkillCo
 
 interface SkillSlotInternal {
   key: SkillCooldownKey;
+  baseMaxCooldown: number;
   maxCooldown: number;
   remaining: number;
   maxCharges: number;
@@ -316,6 +317,7 @@ export class SkillCooldownManager {
     for (const def of SKILL_DEFINITIONS) {
       this.slots.set(def.key, {
         key: def.key,
+        baseMaxCooldown: def.maxCooldown,
         maxCooldown: def.maxCooldown,
         remaining: 0,
         maxCharges: def.maxCharges,
@@ -389,9 +391,12 @@ export class SkillCooldownManager {
     return { ok: true, remaining: 0 };
   }
 
-  public consume(key: SkillCooldownKey, zeroCooldown: boolean): boolean {
+  public consume(key: SkillCooldownKey, zeroCooldown: boolean, cooldownMult: number = 1.0): boolean {
     const slot = this.slots.get(key);
     if (!slot) return true;
+
+    const effectiveMaxCd = Math.max(0.25, Math.round(slot.baseMaxCooldown * cooldownMult * 100) / 100);
+    slot.maxCooldown = effectiveMaxCd;
 
     if (zeroCooldown) {
       slot.remaining = 0;
@@ -405,7 +410,7 @@ export class SkillCooldownManager {
       slot.charges -= 1;
       slot.internalRemaining = slot.internalMax;
       if (slot.remaining <= 0) {
-        slot.remaining = slot.maxCooldown;
+        slot.remaining = effectiveMaxCd;
       }
       this.notify();
       return true;
@@ -413,7 +418,7 @@ export class SkillCooldownManager {
 
     if (slot.remaining > 0) return false;
     slot.charges = 0;
-    slot.remaining = slot.maxCooldown;
+    slot.remaining = effectiveMaxCd;
     this.notify();
     return true;
   }

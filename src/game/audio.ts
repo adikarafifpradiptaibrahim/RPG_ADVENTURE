@@ -2871,6 +2871,188 @@ export class SoundManager {
       delay: 0.02,
     });
   }
+
+  public playShadowStep() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    this.playNoiseBurst({
+      duration: 0.14,
+      gain: 0.24,
+      filterType: 'bandpass',
+      freqStart: 2400,
+      freqEnd: 780,
+    });
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.14);
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.16);
+
+    const slashOsc = this.ctx.createOscillator();
+    const slashGain = this.ctx.createGain();
+    slashOsc.type = 'sawtooth';
+    slashOsc.frequency.setValueAtTime(1350, now + 0.04);
+    slashOsc.frequency.exponentialRampToValueAtTime(2200, now + 0.12);
+    slashGain.gain.setValueAtTime(0.18, now + 0.04);
+    slashGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    slashOsc.connect(slashGain);
+    slashGain.connect(this.sfxGain);
+    slashOsc.start(now + 0.04);
+    slashOsc.stop(now + 0.14);
+  }
+
+  public playFanOfKnives() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const delay = i * 0.028;
+      this.playNoiseBurst({
+        duration: 0.06,
+        gain: 0.16,
+        filterType: 'highpass',
+        freqStart: 3600 + i * 350,
+        freqEnd: 1800,
+        delay,
+      });
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1250 + i * 160, now + delay);
+      osc.frequency.exponentialRampToValueAtTime(1950, now + delay + 0.055);
+      gain.gain.setValueAtTime(0.14, now + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.065);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.07);
+    }
+  }
+
+  public playDimensionSlashTick(pitchIdx: number = 0) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const baseFreq = 980 + (pitchIdx % 7) * 145;
+    this.playNoiseBurst({
+      duration: 0.045,
+      gain: 0.14,
+      filterType: 'highpass',
+      freqStart: 4200,
+      freqEnd: 2100,
+    });
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.9, now + 0.045);
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  public playBladeSheatheClick() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    // Crystalline "SHING... KLIK!" metallic lock
+    const shing = this.ctx.createOscillator();
+    const shingGain = this.ctx.createGain();
+    shing.type = 'sine';
+    shing.frequency.setValueAtTime(2400, now);
+    shing.frequency.exponentialRampToValueAtTime(3400, now + 0.18);
+    shingGain.gain.setValueAtTime(0.22, now);
+    shingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    shing.connect(shingGain);
+    shingGain.connect(this.sfxGain);
+    shing.start(now);
+    shing.stop(now + 0.25);
+
+    this.playNoiseBurst({
+      duration: 0.03,
+      gain: 0.28,
+      filterType: 'highpass',
+      freqStart: 5200,
+      freqEnd: 3200,
+      delay: 0.145,
+    });
+
+    const clickOsc = this.ctx.createOscillator();
+    const clickGain = this.ctx.createGain();
+    clickOsc.type = 'square';
+    clickOsc.frequency.setValueAtTime(1850, now + 0.145);
+    clickOsc.frequency.exponentialRampToValueAtTime(920, now + 0.19);
+    clickGain.gain.setValueAtTime(0.2, now + 0.145);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.sfxGain);
+    clickOsc.start(now + 0.145);
+    clickOsc.stop(now + 0.21);
+  }
+
+  public playDimensionShatter() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const bass = this.ctx.createOscillator();
+    const bassGain = this.ctx.createGain();
+    bass.type = 'sine';
+    bass.frequency.setValueAtTime(115, now);
+    bass.frequency.exponentialRampToValueAtTime(32, now + 0.42);
+    bassGain.gain.setValueAtTime(0.42, now);
+    bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    bass.connect(bassGain);
+    bassGain.connect(this.sfxGain);
+    bass.start(now);
+    bass.stop(now + 0.45);
+
+    this.playNoiseBurst({
+      duration: 0.28,
+      gain: 0.34,
+      filterType: 'bandpass',
+      freqStart: 3000,
+      freqEnd: 520,
+    });
+
+    this.playNoiseBurst({
+      duration: 0.18,
+      gain: 0.24,
+      filterType: 'highpass',
+      freqStart: 5200,
+      freqEnd: 1600,
+      delay: 0.035,
+    });
+
+    const chime = this.ctx.createOscillator();
+    const chimeGain = this.ctx.createGain();
+    chime.type = 'triangle';
+    chime.frequency.setValueAtTime(1760, now + 0.035);
+    chime.frequency.exponentialRampToValueAtTime(620, now + 0.2);
+    chimeGain.gain.setValueAtTime(0.22, now + 0.035);
+    chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    chime.connect(chimeGain);
+    chimeGain.connect(this.sfxGain);
+    chime.start(now + 0.035);
+    chime.stop(now + 0.22);
+  }
 }
 
 export const soundManager = new SoundManager();

@@ -1,8 +1,136 @@
 import * as THREE from 'three';
-import { CharacterClass, Item, PlayerStats, SkillLevels, SkillSlotKey } from '../types/game';
+import { CharacterClass, GenderType, Item, PlayerStats, SkillLevels, SkillSlotKey, SubclassId } from '../types/game';
 
 export const MAX_LEVEL = 100;
 export const MAX_SKILL_LEVEL = 10;
+export const SUBCLASS_UNLOCK_LEVEL = 30;
+
+export interface SubclassDefinition {
+  id: SubclassId;
+  charClass: CharacterClass;
+  name: string;
+  title: string;
+  roleTag: string;
+  accentHex: string;
+  summary: string;
+  bonuses: string[];
+}
+
+export const SUBCLASS_DEFINITIONS: Record<SubclassId, SubclassDefinition> = {
+  pyromancer: {
+    id: 'pyromancer',
+    charClass: 'mage',
+    name: 'Penyihir Api',
+    title: 'Pyromancer',
+    roleTag: 'DPS Ledakan & Burn',
+    accentHex: '#f97316',
+    summary: 'Mengubah seluruh sihir menjadi kobaran api merah-jingga dengan daya hancur tinggi.',
+    bonuses: [
+      '+18% Skill Damage untuk semua mantra',
+      'Efek Burn (DoT api selama 4 detik)',
+      'VFX sihir berubah menjadi Merah-Jingga Api',
+    ],
+  },
+  cryomancer: {
+    id: 'cryomancer',
+    charClass: 'mage',
+    name: 'Penyihir Es',
+    title: 'Cryomancer',
+    roleTag: 'Kontrol Area & Slow',
+    accentHex: '#38bdf8',
+    summary: 'Menguasai kristal es abadi untuk membekukan laju musuh dalam area lebih luas.',
+    bonuses: [
+      '+15% Radius AoE semua mantra area',
+      'Efek Chill/Slow (-35% kecepatan gerak musuh)',
+      'VFX sihir berubah menjadi Biru Es Kristal',
+    ],
+  },
+  arcane_sage: {
+    id: 'arcane_sage',
+    charClass: 'mage',
+    name: 'Cendekiawan Cahaya',
+    title: 'Arcane Sage',
+    roleTag: 'Hybrid Support (Solo & Co-op)',
+    accentHex: '#facc15',
+    summary: 'Mantra suci keemasan yang memulihkan diri saat Solo & melindungi tim saat Multiplayer.',
+    bonuses: [
+      '+12% Damage Suci untuk semua serangan & skill',
+      'Solo: Lifesteal/Self-Heal 10% dari damage skill',
+      'Multiplayer: Memancarkan aura Heal & Shield ke rekan tim',
+    ],
+  },
+  vanguard: {
+    id: 'vanguard',
+    charClass: 'warrior',
+    name: 'Pelindung Bumi',
+    title: 'Vanguard',
+    roleTag: 'Tank Benteng & Shockwave',
+    accentHex: '#f59e0b',
+    summary: 'Memperkokoh pertahanan baja dan mengguncang tanah dengan gelombang kejut raksasa.',
+    bonuses: [
+      '+25% Max HP & Base DEF permanen',
+      'Perisai Aegis Shield 35% lebih tebal',
+      'Radius hantaman Ultimate lebih lebar (+25%)',
+    ],
+  },
+  templar: {
+    id: 'templar',
+    charClass: 'warrior',
+    name: 'Ksatria Cahaya',
+    title: 'Templar',
+    roleTag: 'Bruiser Sustain & Anti-Boss',
+    accentHex: '#fde047',
+    summary: 'Menyalurkan tebasan cahaya emas yang memulihkan HP dan menghukum Boss & Undead.',
+    bonuses: [
+      'Memulihkan HP setiap hit kombo tebasan pedang',
+      '+15% Damage terhadap Boss & Undead',
+      'Tebasan pedang bercahaya Emas Suci',
+    ],
+  },
+  shadowblade: {
+    id: 'shadowblade',
+    charClass: 'rogue',
+    name: 'Bilah Bayangan',
+    title: 'Shadowblade',
+    roleTag: 'Spesialis Belati & Backstab',
+    accentHex: '#a855f7',
+    summary: 'Menguasai teknik pembunuhan sunyi dari titik buta dengan pendarahan mematikan.',
+    bonuses: [
+      '+20% Bonus Backstab Crit Damage Mode Belati',
+      'Efek Bleed lebih kuat (+45% damage pendarahan)',
+      '-15% Cooldown Shadow Step / Fan of Knives (Q)',
+    ],
+  },
+  astral_ranger: {
+    id: 'astral_ranger',
+    charClass: 'rogue',
+    name: 'Pemanah Astral',
+    title: 'Astral Ranger',
+    roleTag: 'Spesialis Busur & Elang Astral',
+    accentHex: '#22d3ee',
+    summary: 'Menembakkan anak panah berkecepatan cahaya dengan Elang Astral penembus barisan.',
+    bonuses: [
+      '+20% Kecepatan proyektil & damage panah',
+      'Astral Eagle menembus dengan lebar area +30%',
+      'VFX tembakan panah Astral lebih tajam',
+    ],
+  },
+};
+
+export function getSubclassesForClass(charClass: CharacterClass): SubclassDefinition[] {
+  return Object.values(SUBCLASS_DEFINITIONS).filter((s) => s.charClass === charClass);
+}
+
+export function sanitizeGender(raw?: unknown): GenderType {
+  return raw === 'female' ? 'female' : 'male';
+}
+
+export function sanitizeSubclass(raw: unknown, charClass: CharacterClass): SubclassId | null {
+  if (typeof raw !== 'string') return null;
+  const def = (SUBCLASS_DEFINITIONS as Record<string, SubclassDefinition | undefined>)[raw];
+  if (!def || def.charClass !== charClass) return null;
+  return def.id;
+}
 
 export const DEFAULT_SKILL_LEVELS: SkillLevels = {
   basic: 1,
@@ -100,7 +228,7 @@ export function getRoleBaseStatsAtLevel(cls: CharacterClass, levelRaw: number) {
   };
 }
 
-export function createInitialPlayerStats(cls: CharacterClass = 'warrior'): PlayerStats {
+export function createInitialPlayerStats(cls: CharacterClass = 'warrior', gender: GenderType = 'male'): PlayerStats {
   const base = getRoleBaseStatsAtLevel(cls, 1);
   return {
     level: 1,
@@ -122,6 +250,8 @@ export function createInitialPlayerStats(cls: CharacterClass = 'warrior'): Playe
     baseAttack: base.baseAttack,
     baseDefense: base.baseDefense,
     characterClass: cls,
+    gender: sanitizeGender(gender),
+    subclass: null,
   };
 }
 
@@ -158,6 +288,8 @@ export function sanitizePlayerStats(
   const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(raw?.level || 1)));
   const roleBase = getRoleBaseStatsAtLevel(cls, level);
   const skillLevels = sanitizeSkillLevels(raw?.skillLevels);
+  const gender = sanitizeGender(raw?.gender);
+  const subclass = level >= SUBCLASS_UNLOCK_LEVEL ? sanitizeSubclass(raw?.subclass, cls) : null;
   const spentSkillPoints = getSpentSkillPoints(skillLevels);
 
   const strength = typeof raw?.strength === 'number' && Number.isFinite(raw.strength) ? raw.strength : roleBase.strength;
@@ -209,6 +341,8 @@ export function sanitizePlayerStats(
         ? Math.max(roleBase.baseDefense, raw.baseDefense)
         : roleBase.baseDefense,
     characterClass: cls,
+    gender,
+    subclass,
   };
 }
 
@@ -326,7 +460,8 @@ export function recalculateStatsForLevel(
     }
   }
 
-  const nextMaxHp = Math.max(80, nextBase.maxHp + spentStr * 5 + gearHp);
+  const vanguardMult = prev.subclass === 'vanguard' && targetLevel >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
+  const nextMaxHp = Math.round(Math.max(80, nextBase.maxHp + spentStr * 5 + gearHp) * vanguardMult);
   const nextMaxMp = Math.max(40, nextBase.maxMp + spentInt * 8 + gearMp);
 
   return {
@@ -337,11 +472,12 @@ export function recalculateStatsForLevel(
     statPoints: Math.max(0, targetLevel * 3 - totalSpentAttr),
     skillPoints: Math.max(0, targetLevel - spentSkills),
     skillLevels,
+    subclass: targetLevel >= SUBCLASS_UNLOCK_LEVEL ? prev.subclass ?? null : null,
     strength: nextBase.strength + spentStr,
     agility: nextBase.agility + spentAgi,
     intelligence: nextBase.intelligence + spentInt,
     baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gearAtk) * 10) / 10,
-    baseDefense: Math.round((nextBase.baseDefense + gearDef) * 10) / 10,
+    baseDefense: Math.round((nextBase.baseDefense + gearDef) * vanguardMult * 10) / 10,
     maxHp: nextMaxHp,
     hp: nextMaxHp,
     maxMp: nextMaxMp,
@@ -372,13 +508,14 @@ export function computeGearRecalculatedStats(prev: PlayerStats, items: Item[]): 
     }
   }
 
-  const nextMaxHp = Math.max(80, roleBase.maxHp + spentStr * 5 + bonusHp);
+  const vanguardMult = prev.subclass === 'vanguard' && (prev.level || 1) >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
+  const nextMaxHp = Math.round(Math.max(80, roleBase.maxHp + spentStr * 5 + bonusHp) * vanguardMult);
   const nextMaxMp = Math.max(40, roleBase.maxMp + spentInt * 8 + bonusMp);
 
   return {
     ...prev,
     baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + bonusAtk) * 10) / 10,
-    baseDefense: Math.round((roleBase.baseDefense + bonusDef) * 10) / 10,
+    baseDefense: Math.round((roleBase.baseDefense + bonusDef) * vanguardMult * 10) / 10,
     maxHp: nextMaxHp,
     hp: Math.min(prev.hp, nextMaxHp),
     maxMp: nextMaxMp,

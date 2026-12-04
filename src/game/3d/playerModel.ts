@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { PlayerMeshObjects } from './models';
-import { CharacterClass } from '../../types/game';
+import { CharacterClass, GenderType } from '../../types/game';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
 export type { PlayerMeshObjects };
 export const USE_LEGACY_HUNTER = false;
-export function createLegacyHunterMesh(tier: number = 1): PlayerMeshObjects {
-  return createBlockyHunterMesh(tier);
+export function createLegacyHunterMesh(tier: number = 1, gender: GenderType = 'male'): PlayerMeshObjects {
+  return createBlockyHunterMesh(tier, gender);
 }
 export { createHeroicMageMesh, buildMageModel } from './MageModel';
 
@@ -304,9 +304,10 @@ function createForearmVambrace(
   return vambrace;
 }
 
-export function createHunterModel(): THREE.Group {
+export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const root = new THREE.Group();
   root.name = 'Hunter_ShadowRogue';
+  const isFemale = gender === 'female';
 
   // --- PALET MASTER ASSASSIN ---
   const matHood = new THREE.MeshStandardMaterial({ color: 0x232a36, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide });
@@ -459,12 +460,18 @@ export function createHunterModel(): THREE.Group {
   // Lapisan dasar tunik abu-abu arang / biru malam gelap (#1c222b)
   const tunicCore = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.58, 0.30), matTunic);
   tunicCore.name = 'TunicCore';
+  if (isFemale) {
+    tunicCore.scale.set(0.84, 1.0, 0.88);
+  }
   torsoGroup.add(tunicCore);
 
   // Rompi kulit cokelat gelap/hitam (#2a221f) menempel rapat di dada dan punggung
   const vestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.42, 0.318), matLeatherVest);
   vestPlate.name = 'TunicVest';
   vestPlate.position.set(0, 0.07, 0.002);
+  if (isFemale) {
+    vestPlate.scale.set(0.85, 0.98, 0.90);
+  }
   torsoGroup.add(vestPlate);
 
   // Plat tulang dada ringkas logam gelap untuk siluet baju tempur Assassin yang tegas
@@ -563,6 +570,9 @@ export function createHunterModel(): THREE.Group {
   cloakGroup.name = 'HunterCloak';
   cloakGroup.position.set(0, 0.85, -0.155);
   cloakGroup.rotation.x = 0.09; // ~5.1 derajat jatuh alami mengikuti kaki
+  if (isFemale) {
+    cloakGroup.scale.set(1.08, 1.0, 1.05);
+  }
 
   // Dua belahan ekor mantel utama di belakang paha-betis (menggantung hampir lurus ke bawah)
   [-1, 1].forEach((sideSign) => {
@@ -754,6 +764,24 @@ export function createHunterModel(): THREE.Group {
   innerHoodMesh.name = 'DrapedHoodInner';
   headGroup.add(outerHoodMesh, innerHoodMesh);
 
+  // High Ponytail Assassin Wanita menjuntai di belakang tudung
+  let hairGroup: THREE.Group | undefined;
+  if (isFemale) {
+    hairGroup = new THREE.Group();
+    hairGroup.name = 'HunterFemalePonytail';
+    hairGroup.position.set(0, 0.25, -0.24);
+    const matPonytail = new THREE.MeshStandardMaterial({ color: 0x3b1824, roughness: 0.72 });
+    const hairBand = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 6), matCrimson);
+    const tailUpper = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.08), matPonytail);
+    tailUpper.position.set(0, -0.11, -0.05);
+    tailUpper.rotation.x = 0.28;
+    const tailLower = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.26, 0.06), matPonytail);
+    tailLower.position.set(0, -0.31, -0.11);
+    tailLower.rotation.x = 0.16;
+    hairGroup.add(hairBand, tailUpper, tailLower);
+    headGroup.add(hairGroup);
+  }
+
   // Jahitan lipatan paruh tengah (dorsal crest + beak bridge ridge) agar tepi V & paruh elang tajam di puncak kepala
   const beakCrestGeo = new THREE.ConeGeometry(0.068, 0.19, 4);
   beakCrestGeo.rotateY(Math.PI / 4);
@@ -894,6 +922,7 @@ export function createHunterModel(): THREE.Group {
   (root as any).chestplate = vestPlate;
   (root as any).weapon = rightArmGroup;
   (root as any).leftWeapon = leftArmGroup;
+  (root as any).hairGroup = hairGroup;
 
   return root;
 }
@@ -986,8 +1015,8 @@ export function updateHunterWeaponStance(
  * PLAYER MESH BUILDER FOR GAME ENGINE (PlayerMeshObjects)
  * ============================================================================
  */
-export function createBlockyHunterMesh(tier: number = 1): PlayerMeshObjects {
-  const root = createHunterModel();
+export function createBlockyHunterMesh(tier: number = 1, gender: GenderType = 'male'): PlayerMeshObjects {
+  const root = createHunterModel(gender);
   const charClass: CharacterClass = 'rogue';
 
   const leftLeg = ((root as any).leftLeg || new THREE.Group()) as THREE.Group;
@@ -1083,7 +1112,9 @@ export function createBlockyHunterMesh(tier: number = 1): PlayerMeshObjects {
     body,
     head,
     charClass,
+    gender,
     tier,
+    hairGroup: (root as any).hairGroup as THREE.Group | undefined,
     orbitingOrbs,
     rotation: root.rotation,
     wings,
@@ -1164,10 +1195,17 @@ export function animateHunterWalk(
         }
       }
 
-      // 5. Kibaran ekor jubah belakang mengikuti kecepatan lari
+      // 5. Kibaran ekor jubah belakang mengikuti kecepatan lari + High Ponytail sway
       if (playerMesh.cape) {
         const targetCape = 0.48 + Math.abs(Math.sin(walkTime * 0.5)) * 0.14;
         playerMesh.cape.rotation.x = THREE.MathUtils.lerp(playerMesh.cape.rotation.x, targetCape, 0.28);
+      }
+      if (playerMesh.hairGroup) {
+        playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+          playerMesh.hairGroup.rotation.x,
+          0.42 + Math.abs(Math.sin(walkTime * 0.5)) * 0.18,
+          0.28
+        );
       }
       playerMesh.group.position.y = playerPosY + sprintBob;
     } else {
@@ -1211,6 +1249,13 @@ export function animateHunterWalk(
 
       if (playerMesh.cape) {
         playerMesh.cape.rotation.x = THREE.MathUtils.lerp(playerMesh.cape.rotation.x, 0.12 + Math.abs(Math.sin(walkTime * 0.5)) * 0.08, 0.25);
+      }
+      if (playerMesh.hairGroup) {
+        playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+          playerMesh.hairGroup.rotation.x,
+          0.14 + Math.abs(Math.sin(walkTime * 0.5)) * 0.18,
+          0.25
+        );
       }
       playerMesh.group.position.y = playerPosY;
     }
@@ -1265,6 +1310,13 @@ export function animateHunterWalk(
       playerMesh.cape.rotation.x = THREE.MathUtils.lerp(
         playerMesh.cape.rotation.x,
         0.09 + Math.sin(walkTime * 2.0) * 0.015,
+        0.25
+      );
+    }
+    if (playerMesh.hairGroup) {
+      playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+        playerMesh.hairGroup.rotation.x,
+        0.04 + Math.sin(walkTime * 2.0) * 0.03,
         0.25
       );
     }

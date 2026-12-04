@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { CharacterClass } from '../../types/game';
+import { CharacterClass, GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 
@@ -517,9 +517,10 @@ function getMageGeometries(): BlockyMageGeometryPalette {
  * CONSTRUCT HEROIC MAGE MESH (Astral Archmage Low-Poly Redesign)
  * ============================================================================
  */
-export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
+export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'male'): PlayerMeshObjects {
   const group = new THREE.Group();
   const charClass: CharacterClass = 'mage';
+  const isFemale = gender === 'female';
 
   const mats = getMageMaterials(tier);
   const geos = getMageGeometries();
@@ -529,6 +530,9 @@ export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
   const body = new THREE.Mesh(geos.torsoChestGeo, mats.midnightIndigoMat);
   body.name = 'MageBody';
   body.position.y = 1.35;
+  if (isFemale) {
+    body.scale.set(0.86, 1.0, 0.88);
+  }
   body.castShadow = true;
   group.add(body);
 
@@ -649,8 +653,11 @@ export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
     gem.position.set(isLeft ? 0.08 : -0.08, 0.12, 0);
     pGroup.add(gem);
 
-    pGroup.position.set(isLeft ? 0.48 : -0.48, 1.76, 0);
+    pGroup.position.set(isLeft ? (isFemale ? 0.41 : 0.48) : (isFemale ? -0.41 : -0.48), 1.76, 0);
     pGroup.rotation.z = isLeft ? -0.20 : 0.20;
+    if (isFemale) {
+      pGroup.scale.set(0.84, 0.84, 0.84);
+    }
     return pGroup;
   };
   const leftPauldron = buildArcanePauldron(true);
@@ -695,7 +702,7 @@ export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
 
   headGroup.add(leftEyebrow, leftEyebrowTip, rightEyebrow, rightEyebrowTip);
 
-  // Kumis & Jenggot Putih Panjang Menjuntai (Long Flowing Wizard Beard)
+  // Kumis & Jenggot Putih Panjang Menjuntai (hanya untuk Pria)
   const beardGroup = new THREE.Group();
   beardGroup.name = 'ElderWizardBeard';
 
@@ -749,9 +756,11 @@ export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
   beardTip.castShadow = true;
 
   beardGroup.add(beardTop, beardMid, beardLower, beardTip);
-  headGroup.add(beardGroup);
+  if (!isFemale) {
+    headGroup.add(beardGroup);
+  }
 
-  // Rambut Putih Perak Panjang Menjuntai (Silver-White Flowing Wizard Hair)
+  // Rambut Panjang Menjuntai + Mahkota Pita Emas untuk Wanita
   const hairGroup = new THREE.Group();
   hairGroup.name = 'ElderWizardHair';
 
@@ -823,6 +832,24 @@ export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
   hairLockRLower.castShadow = true;
 
   hairGroup.add(hairSideL, hairSideR, hairLockLUpper, hairLockLLower, hairLockRUpper, hairLockRLower);
+  if (isFemale) {
+    // Untaian rambut panjang bergelombang + mahkota/pita emas di dahi
+    const femaleWaveMid = new THREE.Mesh(geos.hairLowerBackGeo, mats.beardHairMat);
+    femaleWaveMid.position.set(0, -0.48, -0.245);
+    femaleWaveMid.scale.set(1.22, 1.55, 1.10);
+    const femaleWaveL = new THREE.Mesh(geos.hairLowerBackSideGeo, mats.beardHairMat);
+    femaleWaveL.position.set(0.16, -0.46, -0.22);
+    femaleWaveL.scale.set(1.18, 1.48, 1.10);
+    const femaleWaveR = new THREE.Mesh(geos.hairLowerBackSideGeo, mats.beardHairMat);
+    femaleWaveR.position.set(-0.16, -0.46, -0.22);
+    femaleWaveR.scale.set(1.18, 1.48, 1.10);
+    const tiara = new THREE.Mesh(geos.hatBroochGeo, mats.goldTrimMat);
+    tiara.position.set(0, 0.14, 0.215);
+    tiara.scale.set(1.85, 0.55, 0.65);
+    const tiaraGem = new THREE.Mesh(geos.hatGemGeo, mats.crystalCyanMat);
+    tiaraGem.position.set(0, 0.145, 0.228);
+    hairGroup.add(femaleWaveMid, femaleWaveL, femaleWaveR, tiara, tiaraGem);
+  }
   headGroup.add(hairGroup);
 
   // Topi Penyihir Agung Berlekuk (Arcane Pointed Hat with Crooked Wizard Tip)
@@ -1216,7 +1243,9 @@ export function createHeroicMageMesh(tier: number = 1): PlayerMeshObjects {
     body,
     head: headGroup as unknown as THREE.Mesh,
     charClass,
+    gender,
     tier,
+    hairGroup,
     orbMesh,
     orbRing,
     grimoire,
@@ -1403,6 +1432,13 @@ export function animateMageWalk(
 
       const capeFlap = Math.sin(walkTime * 8.5) * 0.05;
       playerMesh.cape.rotation.x = THREE.MathUtils.lerp(playerMesh.cape.rotation.x, 0.20 + capeFlap, lerpSpeed);
+      if (playerMesh.hairGroup) {
+        playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+          playerMesh.hairGroup.rotation.x,
+          0.08 + Math.sin(walkTime * 8.5) * 0.06,
+          lerpSpeed
+        );
+      }
     }
   } else {
     // 2. Idle State: Pernapasan halus & pose santai
@@ -1455,6 +1491,13 @@ export function animateMageWalk(
 
     // Ayunan halus jubah belakang saat bernapas
     playerMesh.cape.rotation.x = THREE.MathUtils.lerp(playerMesh.cape.rotation.x, 0.06 + Math.sin(walkTime * 2) * 0.02, lerpSpeed);
+    if (playerMesh.hairGroup) {
+      playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+        playerMesh.hairGroup.rotation.x,
+        Math.sin(walkTime * 2) * 0.025,
+        lerpSpeed
+      );
+    }
   }
 }
 

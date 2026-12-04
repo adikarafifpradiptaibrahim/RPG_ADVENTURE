@@ -412,11 +412,11 @@ export const SkillBar: React.FC<SkillBarProps> = ({
           };
         } else {
           return {
-            basic: { label: 'Belati 360°', shortMobile: 'Belati', icon: '🗡️' },
-            skill1: { name: 'Tarian Belati', shortMobile: 'Tarian', icon: '⚡', cost: '15 MP', key: 'Q', color: 'border-emerald-500/75 text-emerald-300 bg-emerald-950/55' },
+            basic: { label: 'Kombo Belati', shortMobile: 'Belati', icon: '🗡️' },
+            skill1: { name: 'Step / Kipas', shortMobile: 'Step/Fan', icon: '🌑', cost: '18 MP', key: 'Q', color: 'border-purple-400/80 text-purple-200 bg-purple-950/55 shadow-purple-500/30' },
             skill2: { name: 'Bayangan', shortMobile: 'Dash', icon: '👥', cost: '12 Stm', key: 'E', color: 'border-cyan-500/75 text-cyan-200 bg-cyan-950/55' },
             skill3: { name: 'Bom Asap', shortMobile: 'Asap', icon: '💨', cost: '20 MP', key: 'R', color: 'border-slate-400/75 text-slate-200 bg-slate-900/75' },
-            skill4: { name: 'Eksekusi', shortMobile: 'Ulti', icon: '🌙', cost: '35 MP', key: 'F', color: 'border-2 border-emerald-400/90 text-emerald-200 bg-emerald-950/75 shadow-emerald-500/40 ring-1 ring-emerald-400/60' },
+            skill4: { name: 'Eclipse', shortMobile: 'Eclipse', icon: '💠', cost: '35 MP', key: 'F', color: 'border-2 border-cyan-400/90 text-cyan-100 bg-gradient-to-b from-indigo-950/90 via-purple-950/90 to-slate-950 shadow-cyan-500/50 ring-1 ring-cyan-400/60' },
           };
         }
     }
@@ -424,7 +424,7 @@ export const SkillBar: React.FC<SkillBarProps> = ({
 
   const classSkills = getClassSkills();
   const isBowMode = stats.characterClass === 'rogue' && hunterWeaponMode === 'bow';
-  const isDesktopAimableSkill1 = stats.characterClass === 'mage' || isBowMode;
+  const isDesktopAimableSkill1 = stats.characterClass === 'mage' || stats.characterClass === 'rogue';
 
   const checkPointInCancelZone = (clientX: number, clientY: number): boolean => {
     const cancelEl = cancelZoneRef.current || document.getElementById('moba-cancel-zone');

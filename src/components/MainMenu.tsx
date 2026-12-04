@@ -18,7 +18,7 @@ import {
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
-import { CharacterClass, PlayerStats } from '../types/game';
+import { CharacterClass, GenderType, PlayerStats } from '../types/game';
 import { soundManager } from '../game/audio';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
 import {
@@ -40,6 +40,7 @@ export interface MultiplayerStartOptions {
   roomName: string;
   serverUrl: string;
   charClass: CharacterClass;
+  gender?: GenderType;
 }
 
 export interface SaveSlotData {
@@ -176,69 +177,59 @@ export const MAGE_SKILLS: SkillInfo[] = [
 export const ASSASSIN_SKILLS: SkillInfo[] = [
   {
     id: 'a_dagger',
-    name: 'Belati',
-    shortName: 'Belati',
+    name: 'Kombo 4-Hit',
+    shortName: 'Kombo 4-Hit',
     icon: '🗡️',
     color: '#10b981',
-    title: 'TIKAMAN BELATI GANDA',
+    title: 'KOMBO 4-HIT BELATI & BACKSTAB',
     description:
-      'Serangan cepat menusukkan sepasang belati beracun ke titik vital musuh dengan kecepatan tinggi.',
+      '4 rangkaian serangan belati super cepat (bisa Animation Cancel ke Dash/Lompat). Menyerang dari belakang punggung memicu BACKSTAB (+30% Crit, +25% Damage)!',
   },
   {
-    id: 'a_dagger360',
-    name: 'Belati 360°',
-    shortName: 'Belati 360°',
-    icon: '⚔️',
-    color: '#14b8a6',
-    title: 'BELATI PUTAR 360°',
+    id: 'a_dagger_q',
+    name: 'Shadow Step',
+    shortName: 'Step/Fan [Q]',
+    icon: '🌑',
+    color: '#a855f7',
+    title: 'SHADOW STEP / FAN OF KNIVES [Q]',
     description:
-      'Berputar cepat menyapu sekeliling sambil mengayunkan belati kembar, melukai seluruh musuh di sekitar.',
+      'Tap Cepat: Blink ke belakang musuh terdekat & auto-Backstab + Bleed 4s. Tahan: Lempar kipas 5 belati bercahaya yang memberi efek Bleed!',
   },
   {
-    id: 'a_thousand',
-    name: '1000 Belati',
-    shortName: '1000 Belati',
-    icon: '⚡',
-    color: '#f59e0b',
-    title: '1000 BELATI BAYANGAN',
+    id: 'a_dash',
+    name: 'Pengecoh',
+    shortName: 'Pengecoh [E]',
+    icon: '👥',
+    color: '#e2e8f0',
+    title: 'BAYANGAN PENGECOH (2 CHARGE) [E]',
     description:
-      'Melancarkan rentetan tusukan berkecepatan kilat yang merobek pertahanan musuh dalam sekejap mata.',
-  },
-  {
-    id: 'a_stealth',
-    name: 'Siluman',
-    shortName: 'Siluman',
-    icon: '💨',
-    color: '#6ee7b7',
-    title: 'JUBAH SILUMAN',
-    description:
-      'Menyelimuti diri dalam kegelapan pekat untuk menyelinap tak terlihat oleh musuh dan meningkatkan serangan kritis berikutnya.',
+      'Dash bayangan kilat yang meninggalkan klon bayangan penarik aggro musuh untuk mempermudah posisi Backstab.',
   },
   {
     id: 'a_smoke',
     name: 'Bom Asap',
-    shortName: 'Bom Asap',
-    icon: '🧪',
+    shortName: 'Bom Asap [R]',
+    icon: '💨',
     color: '#2dd4bf',
-    title: 'BOM ASAP (SMOKE BOMB)',
+    title: 'BOM ASAP / SMOKE VEIL [R]',
     description:
-      'Melemparkan tabung bom asap yang membutakan musuh di sekitar dan memberikan kesempatan meloloskan diri.',
+      'Meledakkan kabut asap Stealth, +20% Movement Speed, & serangan pertama keluar stealth menjadi Ambush Crit mematikan!',
   },
   {
-    id: 'a_dash',
-    name: 'Dash',
-    shortName: 'Dash',
-    icon: '💨',
-    color: '#e2e8f0',
-    title: 'SHADOW DASH',
+    id: 'a_ult',
+    name: 'Eclipse',
+    shortName: 'Eclipse [F]',
+    icon: '💠',
+    color: '#38bdf8',
+    title: 'TEBASAN DIMENSI (JUDGMENT ECLIPSE) [F]',
     description:
-      'Melesat bayangan kilat menembus kegelapan dengan kelincahan ekstrem tanpa jejak.',
+      'Ultimate Mode Belati: Mengunci musuh dalam kubah dimensi, melancarkan 30 tebasan kecepatan cahaya, menyarungkan bilah (*KLIK*), lalu meledakkan dimensi kristal!',
   },
 ];
 
 interface MainMenuProps {
   isOpen: boolean;
-  onStartSinglePlayer: (charClass: CharacterClass, slotData?: SaveSlotData, continueRole?: boolean) => void;
+  onStartSinglePlayer: (charClass: CharacterClass, slotData?: SaveSlotData, continueRole?: boolean, gender?: GenderType) => void;
   onStartMultiplayer: (options: MultiplayerStartOptions) => void;
   onOpenSettings: () => void;
   onOpenAuth?: () => void;
@@ -246,6 +237,8 @@ interface MainMenuProps {
   onPlayRoleAction?: (role: 'warrior' | 'mage' | 'rogue') => void;
   onSelectPreviewRole?: (role: 'warrior' | 'mage' | 'rogue') => void;
   selectedPreviewRole?: 'warrior' | 'mage' | 'rogue';
+  onSelectPreviewGender?: (gender: GenderType) => void;
+  selectedPreviewGender?: GenderType;
 }
 
 const STORAGE_KEY_SLOTS = 'ancients_quest_save_slots_v1';
@@ -298,12 +291,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onPlayRoleAction,
   onSelectPreviewRole,
   selectedPreviewRole = 'warrior',
+  onSelectPreviewGender,
+  selectedPreviewGender = 'male',
 }) => {
   const { isMobileLandscape, isMobileUi } = useMobileViewport();
   const [view, setView] = useState<'main' | 'singleplayer_slots' | 'character_select' | 'multiplayer'>('main');
   const [saveSlots, setSaveSlots] = useState<SaveSlotData[]>(() => loadSaveSlots());
   const [selectedSlotId, setSelectedSlotId] = useState<number>(1);
   const [selectedRole, setSelectedRole] = useState<'warrior' | 'mage' | 'rogue'>(selectedPreviewRole);
+  const [selectedGender, setSelectedGender] = useState<GenderType>(selectedPreviewGender);
   const [activeTooltip, setActiveTooltip] = useState<SkillInfo | null>(null);
   const [isFadingOut, setIsFadingOut] = useState<boolean>(false);
 
@@ -362,10 +358,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     }
   }, [selectedPreviewRole]);
 
+  useEffect(() => {
+    if (selectedPreviewGender) {
+      setSelectedGender(selectedPreviewGender);
+    }
+  }, [selectedPreviewGender]);
+
   // Multiplayer inputs
   const [playerName, setPlayerName] = useState(() => `Hero_${Math.floor(1000 + Math.random() * 9000)}`);
   const [roomName, setRoomName] = useState('Eldoria-Alpha');
   const [multiplayerClass, setMultiplayerClass] = useState<CharacterClass>('warrior');
+  const [multiplayerGender, setMultiplayerGender] = useState<GenderType>('male');
   const [useCustomServer, setUseCustomServer] = useState(false);
   const [customServerUrl, setCustomServerUrl] = useState('');
   const [serverTestStatus, setServerTestStatus] = useState<'idle' | 'testing' | 'success' | 'failed'>('idle');
@@ -400,7 +403,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     soundManager.playLevelUp();
     setIsFadingOut(true);
     setTimeout(() => {
-      onStartSinglePlayer(role, undefined, true);
+      onStartSinglePlayer(role, undefined, true, selectedGender);
       setIsFadingOut(false);
     }, 1000);
   };
@@ -482,7 +485,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     // 4. Fade to black for 1 second, then launch gameplay
     setIsFadingOut(true);
     setTimeout(() => {
-      onStartSinglePlayer(role, newSlotData, false);
+      onStartSinglePlayer(role, newSlotData, false, selectedGender);
       setIsFadingOut(false);
     }, 1000);
   };
@@ -522,6 +525,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         roomName: roomName.trim() || 'Eldoria-Alpha',
         serverUrl: useCustomServer ? customServerUrl.trim() : '',
         charClass: multiplayerClass,
+        gender: multiplayerGender,
       });
       setIsFadingOut(false);
     }, 900);
@@ -1171,7 +1175,33 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 )}
               </div>
 
-              <div className={isMobileLandscape ? 'w-12 shrink-0' : 'w-24 hidden sm:block'} />
+              <div className="flex items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-xl p-1 shrink-0 shadow-xl">
+                {(
+                  [
+                    { id: 'male' as const, label: '♂ Pria', activeCls: 'bg-sky-500 text-stone-950 shadow' },
+                    { id: 'female' as const, label: '♀ Wanita', activeCls: 'bg-pink-500 text-stone-950 shadow' },
+                  ]
+                ).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      soundManager.playChestOpen();
+                      setSelectedGender(g.id);
+                      onSelectPreviewGender?.(g.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${
+                      isMobileLandscape ? 'text-[10px]' : 'text-xs'
+                    } ${
+                      selectedGender === g.id
+                        ? g.activeCls
+                        : 'text-stone-300 hover:text-white hover:bg-stone-800/80'
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Interactive Floating Skill Tooltip */}
@@ -1779,6 +1809,29 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     >
                       <span className="text-lg">{c.icon}</span>
                       <span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-stone-300 font-bold mb-1">Pilih Gender Karakter:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'male' as GenderType, label: '♂ Pria', active: 'border-sky-400 bg-sky-950/50 text-sky-200' },
+                    { id: 'female' as GenderType, label: '♀ Wanita', active: 'border-pink-400 bg-pink-950/50 text-pink-200' },
+                  ].map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setMultiplayerGender(g.id)}
+                      className={`py-2 px-3 rounded-xl border font-bold text-xs transition cursor-pointer ${
+                        multiplayerGender === g.id
+                          ? g.active
+                          : 'border-stone-800 bg-stone-900/50 text-stone-400 hover:border-stone-700'
+                      }`}
+                    >
+                      {g.label}
                     </button>
                   ))}
                 </div>
