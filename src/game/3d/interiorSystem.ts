@@ -72,6 +72,33 @@ export interface InteriorDoor {
   closedMaxY: number;
 }
 
+export type InteriorStairZone =
+  | {
+      kind: 'linear';
+      label?: string;
+      minX: number;
+      maxX: number;
+      minZ: number;
+      maxZ: number;
+      startY: number;
+      endY: number;
+      axis: 'x' | 'z';
+      startCoord: number;
+      endCoord: number;
+    }
+  | {
+      kind: 'spiral';
+      label?: string;
+      centerX: number;
+      centerZ: number;
+      minR: number;
+      maxR: number;
+      startAngle: number;
+      endAngle: number;
+      startY: number;
+      endY: number;
+    };
+
 export interface InteriorPortalDef {
   id: string;
   roomId: string;
@@ -115,6 +142,7 @@ export interface InteriorRoom {
   npcs: InteriorNPCData[];
   chests: InteriorChestData[];
   doors?: InteriorDoor[];
+  stairZones?: InteriorStairZone[];
   trainingDummySpawns?: InteriorTrainingDummySpawn[];
   ambientSkyHex: number;
   ambientGroundHex: number;
@@ -299,7 +327,14 @@ function addStaircase(
   stepMat: THREE.Material,
   trimMat: THREE.Material,
   railMat: THREE.Material,
-  solidInfo?: { colliders: WorldCollider[]; origin: Transform; label?: string }
+  solidInfo?: {
+    colliders: WorldCollider[];
+    origin: Transform;
+    label?: string;
+    stairZones?: InteriorStairZone[];
+    carpetMat?: THREE.Material;
+    carpetTrimMat?: THREE.Material;
+  }
 ) {
   const totalRise = endY - startY;
   const totalRun = endZ - startZ;
@@ -307,12 +342,29 @@ function addStaircase(
   const stepRun = Math.abs(totalRun) / steps;
   const dirZ = totalRun >= 0 ? 1 : -1;
 
+  if (solidInfo?.stairZones) {
+    const { origin, label, stairZones } = solidInfo;
+    stairZones.push({
+      kind: 'linear',
+      label: label ?? 'Koridor Tangga Interior',
+      minX: origin.x + centerX - width * 0.5,
+      maxX: origin.x + centerX + width * 0.5,
+      minZ: origin.z + Math.min(startZ, endZ),
+      maxZ: origin.z + Math.max(startZ, endZ),
+      startY: origin.y + startY,
+      endY: origin.y + endY,
+      axis: 'z',
+      startCoord: origin.z + startZ,
+      endCoord: origin.z + endZ,
+    });
+  }
+
   for (let i = 0; i < steps; i++) {
     const topY = startY + (i + 1) * stepRise;
     const stepH = topY - startY + 0.35;
     const zCenter = startZ + dirZ * (i + 0.5) * stepRun;
 
-    // Visual treads marked nonWalkable; continuous smooth invisible ramp handles movement cleanly
+    // Visual treads marked nonWalkable; StairZone + continuous ramp handle movement cleanly
     const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(width, stepH, stepRun + 0.08), stepMat);
     stepMesh.position.set(centerX, startY - 0.35 + stepH * 0.5, zCenter);
     stepMesh.receiveShadow = true;
@@ -324,7 +376,29 @@ function addStaircase(
     trim.userData.nonWalkable = true;
     parent.add(trim);
 
-    // Height-aware solid under-stair foundation colliders (prevents clipping under stairs from Floor 1 while letting climber walk over ramp)
+    if (solidInfo?.carpetMat) {
+      const carpetW = width * 0.62;
+      const treadCarpet = new THREE.Mesh(
+        new THREE.BoxGeometry(carpetW, 0.035, stepRun + 0.05),
+        solidInfo.carpetMat
+      );
+      treadCarpet.position.set(centerX, topY + 0.018, zCenter);
+      treadCarpet.userData.nonWalkable = true;
+      parent.add(treadCarpet);
+      if (solidInfo.carpetTrimMat) {
+        for (const edge of [-1, 1]) {
+          const trimEdge = new THREE.Mesh(
+            new THREE.BoxGeometry(0.11, 0.04, stepRun + 0.05),
+            solidInfo.carpetTrimMat
+          );
+          trimEdge.position.set(centerX + edge * (carpetW * 0.5 + 0.05), topY + 0.02, zCenter);
+          trimEdge.userData.nonWalkable = true;
+          parent.add(trimEdge);
+        }
+      }
+    }
+
+    // Solid under-stair foundation colliders (marked isStairFoundation so StairZone bypasses them smoothly)
     if (solidInfo && topY - startY >= 1.1) {
       const { colliders, origin, label } = solidInfo;
       colliders.push({
@@ -335,12 +409,13 @@ function addStaircase(
         maxZ: origin.z + zCenter + stepRun * 0.54,
         minY: origin.y + startY - 0.45,
         maxY: origin.y + topY - 0.65,
+        isStairFoundation: true,
         label: label ?? 'Fondasi Bawah Tangga',
       });
     }
   }
 
-  // Smooth continuous walkable ramp slab spanning startY -> endY with slight lip extensions
+  // Smooth continuous walkable ramp slab spanning startY -> endY
   const rampRun = Math.abs(totalRun) + 0.45;
   const rampSlope = Math.atan2(totalRise, rampRun);
   const rampLen = Math.hypot(totalRise, rampRun);
@@ -351,29 +426,46 @@ function addStaircase(
   ramp.userData.walkableSurface = true;
   parent.add(ramp);
 
-  // Non-walkable decorative side balustrades + side-edge solid colliders
+  // Decorative side balustrades + ornamental newel posts + clean outer side-edge colliders
   const slopeAngle = Math.atan2(totalRise, Math.abs(totalRun));
-  const diagLen = Math.hypot(totalRise, Math.abs(totalRun)) + 0.5;
-  const midY = (startY + endY) * 0.5 + 0.7;
+  const diagLen = Math.hypot(totalRise, Math.abs(totalRun)) + 0.45;
+  const midY = (startY + endY) * 0.5 + 0.72;
   const midZ = (startZ + endZ) * 0.5;
-  for (const side of [-width * 0.5 - 0.18, width * 0.5 + 0.18]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.35, diagLen), railMat);
+  for (const side of [-width * 0.5 - 0.22, width * 0.5 + 0.22]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, diagLen), railMat);
     rail.position.set(centerX + side, midY, midZ);
     rail.rotation.x = dirZ > 0 ? -slopeAngle : slopeAngle;
     rail.userData.nonWalkable = true;
     parent.add(rail);
 
+    // Sculpted newel posts & finials at foot and head of staircase when grand/trimmed
+    if (solidInfo?.carpetMat) {
+      for (const [nz, ny] of [[startZ, startY], [endZ, endY]] as [number, number][]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.32, 0.46), railMat);
+        post.position.set(centerX + side, ny + 0.66, nz);
+        post.userData.nonWalkable = true;
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), trimMat);
+        finial.position.set(centerX + side, ny + 1.44, nz);
+        finial.userData.nonWalkable = true;
+        parent.add(post, finial);
+      }
+    }
+
     if (solidInfo) {
-      solidInfo.colliders.push({
-        type: 'box',
-        minX: solidInfo.origin.x + centerX + side - 0.18,
-        maxX: solidInfo.origin.x + centerX + side + 0.18,
-        minZ: solidInfo.origin.z + Math.min(startZ, endZ),
-        maxZ: solidInfo.origin.z + Math.max(startZ, endZ),
-        minY: solidInfo.origin.y + startY - 0.4,
-        maxY: solidInfo.origin.y + endY + 1.4,
-        label: 'Pagar Samping Tangga',
-      });
+      const zMinRail = Math.min(startZ, endZ) + 0.35;
+      const zMaxRail = Math.max(startZ, endZ) - 0.35;
+      if (zMaxRail > zMinRail) {
+        solidInfo.colliders.push({
+          type: 'box',
+          minX: solidInfo.origin.x + centerX + side - 0.16,
+          maxX: solidInfo.origin.x + centerX + side + 0.16,
+          minZ: solidInfo.origin.z + zMinRail,
+          maxZ: solidInfo.origin.z + zMaxRail,
+          minY: solidInfo.origin.y + startY - 0.4,
+          maxY: solidInfo.origin.y + endY + 1.4,
+          label: 'Pagar Samping Tangga',
+        });
+      }
     }
   }
 }
@@ -1131,7 +1223,63 @@ function finalizeInteriorRoom(room: InteriorRoom): InteriorRoom {
   return room;
 }
 
+function sampleStairZoneFloorHeight(
+  room: InteriorRoom,
+  worldX: number,
+  currentY: number,
+  worldZ: number
+): number | null {
+  const zones = room.stairZones;
+  if (!zones || zones.length === 0) return null;
+  let bestY: number | null = null;
+  let bestDiff = Infinity;
+
+  for (let i = 0; i < zones.length; i++) {
+    const sz = zones[i];
+    const minY = Math.min(sz.startY, sz.endY);
+    const maxY = Math.max(sz.startY, sz.endY);
+    if (currentY < minY - 1.4 || currentY > maxY + 1.65) continue;
+
+    let candY: number | null = null;
+    if (sz.kind === 'linear') {
+      const mX = sz.axis === 'x' ? 0.8 : 0.15;
+      const mZ = sz.axis === 'z' ? 0.8 : 0.15;
+      if (worldX >= sz.minX - mX && worldX <= sz.maxX + mX && worldZ >= sz.minZ - mZ && worldZ <= sz.maxZ + mZ) {
+        const coord = sz.axis === 'z' ? worldZ : worldX;
+        const denom = sz.endCoord - sz.startCoord;
+        const t = Math.abs(denom) > 0.001 ? THREE.MathUtils.clamp((coord - sz.startCoord) / denom, 0, 1) : 0;
+        candY = THREE.MathUtils.lerp(sz.startY, sz.endY, t);
+      }
+    } else {
+      const dx = worldX - sz.centerX;
+      const dz = worldZ - sz.centerZ;
+      const r = Math.hypot(dx, dz);
+      if (r >= sz.minR - 0.25 && r <= sz.maxR + 0.25) {
+        const ang = Math.atan2(dz, -dx);
+        if (ang >= sz.startAngle - 0.18 && ang <= sz.endAngle + 0.18) {
+          const t = THREE.MathUtils.clamp((ang - sz.startAngle) / (sz.endAngle - sz.startAngle), 0, 1);
+          candY = THREE.MathUtils.lerp(sz.startY, sz.endY, t);
+        }
+      }
+    }
+
+    if (candY !== null) {
+      const diff = Math.abs(candY - currentY);
+      if (diff <= 1.85 && diff < bestDiff) {
+        bestDiff = diff;
+        bestY = candY;
+      }
+    }
+  }
+
+  return bestY !== null ? Math.max(room.minFloorY, bestY) : null;
+}
+
 function sampleRoomFloorHeight(room: InteriorRoom, worldX: number, currentY: number, worldZ: number): number {
+  // Smooth continuous StairZone slope takes priority inside stairways so movement never snags on steps/lips
+  const stairY = sampleStairZoneFloorHeight(room, worldX, currentY, worldZ);
+  if (stairY !== null) return stairY;
+
   const fallback = Math.max(room.minFloorY, room.getFallbackFloorY(worldX, currentY, worldZ));
   if (room.walkableMeshes.length === 0) return fallback;
 
@@ -1202,8 +1350,23 @@ function addTowerSpiralStairs(
   angleEnd: number,
   steps: number,
   stepMat: THREE.Material,
-  trimMat: THREE.Material
+  trimMat: THREE.Material,
+  stairZones?: InteriorStairZone[]
 ) {
+  if (stairZones) {
+    stairZones.push({
+      kind: 'spiral',
+      label: 'Tangga Spiral Menara Sihir',
+      centerX: origin.x,
+      centerZ: origin.z,
+      minR: rInner,
+      maxR: rOuter,
+      startAngle: angleStart,
+      endAngle: angleEnd,
+      startY: origin.y + fromY,
+      endY: origin.y + toY,
+    });
+  }
   const rMid = (rInner + rOuter) * 0.5;
   const stairW = rOuter - rInner;
   const treadDepth = 1.68;
@@ -1434,6 +1597,7 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
   rootGroup.position.set(origin.x, origin.y, origin.z);
   const colliders: WorldCollider[] = [];
   const doors: InteriorDoor[] = [];
+  const stairZones: InteriorStairZone[] = [];
 
   // Floor 1 Slabs (Central Hall + Left Wing + Right Wing)
   addWalkableSlab(rootGroup, hallHalfW * 2, 0.4, hallHalfD * 2, 0, -0.2, 0, floorMat, 'Lantai Aula Pusat Val-Kragor');
@@ -1723,6 +1887,9 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
     colliders,
     origin,
     label: 'Fondasi Tangga Aula Val-Kragor',
+    stairZones,
+    carpetMat: bannerMat,
+    carpetTrimMat: goldMat,
   });
 
   // Clean U-Balcony Guardrails overlooking Central War Hall (height-aware: Y >= upperY - 0.3)
@@ -1920,6 +2087,7 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
     walkableMeshes: [],
     chests: [chest],
     doors,
+    stairZones,
     npcs: [
       {
         id: 'vk_command_officer',
@@ -2197,6 +2365,7 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
   rootGroup.position.set(origin.x, origin.y, origin.z);
   const colliders: WorldCollider[] = [];
   const doors: InteriorDoor[] = [];
+  const stairZones: InteriorStairZone[] = [];
 
   // Floor 1 Slabs (Central Nave + Left Library Wing + Right Banquet Wing)
   addWalkableSlab(rootGroup, hallHalfW * 2, 0.4, hallHalfD * 2, 0, -0.2, 0, whiteMarble, 'Lantai Nave Utama Astraea');
@@ -2361,9 +2530,9 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
   sunRing.position.set(0, 10.4, -hallHalfD + 0.48);
   rootGroup.add(sunWin, sunRing);
 
-  // Colossal Fluted Marble Pillars along Central Nave (X = ±10.2)
+  // Colossal Fluted Marble Pillars along Central Nave (clear of Z > +6 Front Grand Stair Atrium)
   for (const cx of [-10.2, 10.2]) {
-    for (const cz of [-14, -4, 6, 16, 26]) {
+    for (const cz of [-15, -5, 5]) {
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.7, 1.85), blueMarble);
       base.position.set(cx, 0.35, cz);
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.85, h - 1.2, 14), whiteMarble);
@@ -2501,15 +2670,15 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
   // Wing Floor 2 Slabs (X: -39..-18 & +18..+39)
   addWalkableSlab(rootGroup, wingW, 0.45, wingD, -hallHalfW - wingW * 0.5, balcY - 0.225, wingCenterZ, wingFloorMat, 'Lantai 2 Kamar Tidur Kaisar');
   addWalkableSlab(rootGroup, wingW, 0.45, wingD, hallHalfW + wingW * 0.5, balcY - 0.225, wingCenterZ, wingFloorMat, 'Lantai 2 Ruang Mahkota Kaisar');
-  // Clean U-Shaped Balcony Walkways inside Central Nave (ZERO beds/clutter exposed on balconies!)
-  addWalkableSlab(rootGroup, 5.2, 0.45, 49.0, -15.4, balcY - 0.225, -7.5, whiteMarble, 'Balkon Koridor Barat Istana');
-  addWalkableSlab(rootGroup, 5.2, 0.45, 49.0, 15.4, balcY - 0.225, -7.5, whiteMarble, 'Balkon Koridor Timur Istana');
-  addWalkableSlab(rootGroup, 5.2, 0.45, 11.0, -15.4, balcY - 0.225, 26.5, whiteMarble, 'Selasar Tangga Selatan Barat');
-  addWalkableSlab(rootGroup, 5.2, 0.45, 11.0, 15.4, balcY - 0.225, 26.5, whiteMarble, 'Selasar Tangga Selatan Timur');
+  // Clean U-Shaped Balcony Walkways + Upper Stair Landing Decks (X=±10.2, Z=+5..+10.5)
+  addWalkableSlab(rootGroup, 5.2, 0.45, 64.0, -15.4, balcY - 0.225, 0, whiteMarble, 'Balkon Koridor Barat Istana');
+  addWalkableSlab(rootGroup, 5.2, 0.45, 64.0, 15.4, balcY - 0.225, 0, whiteMarble, 'Balkon Koridor Timur Istana');
+  addWalkableSlab(rootGroup, 5.3, 0.45, 5.5, -10.35, balcY - 0.225, 7.75, whiteMarble, 'Balkon Pendaratan Tangga Barat Astraea');
+  addWalkableSlab(rootGroup, 5.3, 0.45, 5.5, 10.35, balcY - 0.225, 7.75, whiteMarble, 'Balkon Pendaratan Tangga Timur Astraea');
   // South Connecting Balcony across back entrance
   addWalkableSlab(rootGroup, 25.6, 0.45, 5.0, 0, balcY - 0.225, 29.5, whiteMarble, 'Balkon Penghubung Selatan Istana');
 
-  // Guardrails strictly height-aware (Y >= balcY - 0.4)
+  // Guardrails strictly height-aware (Y >= balcY - 0.4), leaving stair top mouths open (Z=+10.5, X=±7.7..±13.0)
   const addAstraeaBalconyRail = (rw: number, rd: number, rx: number, rz: number, label: string) => {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(rw, 1.05, rd), goldTrim);
     rail.position.set(rx, balcY + 0.55, rz);
@@ -2526,22 +2695,34 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
       label,
     });
   };
-  addAstraeaBalconyRail(0.35, 59.0, -12.8, -2.5, 'Pagar Balkon Barat Istana');
-  addAstraeaBalconyRail(0.35, 59.0, 12.8, -2.5, 'Pagar Balkon Timur Istana');
+  addAstraeaBalconyRail(0.35, 36.7, -12.8, -13.35, 'Pagar Balkon Barat Utara Istana');
+  addAstraeaBalconyRail(0.35, 36.7, 12.8, -13.35, 'Pagar Balkon Timur Utara Istana');
+  addAstraeaBalconyRail(0.35, 16.5, -12.8, 18.75, 'Pagar Balkon Barat Selatan Istana');
+  addAstraeaBalconyRail(0.35, 16.5, 12.8, 18.75, 'Pagar Balkon Timur Selatan Istana');
+  addAstraeaBalconyRail(0.35, 5.5, -7.75, 7.75, 'Pagar Dalam Pendaratan Barat Istana');
+  addAstraeaBalconyRail(0.35, 5.5, 7.75, 7.75, 'Pagar Dalam Pendaratan Timur Istana');
+  addAstraeaBalconyRail(5.05, 0.35, -10.28, 5.0, 'Pagar Utara Pendaratan Barat Istana');
+  addAstraeaBalconyRail(5.05, 0.35, 10.28, 5.0, 'Pagar Utara Pendaratan Timur Istana');
   addAstraeaBalconyRail(25.6, 0.35, 0, 27.0, 'Pagar Balkon Selatan Istana');
   addAstraeaBalconyRail(5.2, 0.35, -15.4, -31.7, 'Pagar Utara Balkon Barat');
   addAstraeaBalconyRail(5.2, 0.35, 15.4, -31.7, 'Pagar Utara Balkon Timur');
 
-  // Twin Marble Staircases Ascending along South side of Balconies (Z=+25.5 up to Z=+16.5, X=±15.2)
-  addStaircase(rootGroup, 4.2, 16, 0, balcY, 25.5, 16.5, -15.2, whiteMarble, goldTrim, blueMarble, {
+  // Grand Focal Ceremonial Twin Marble Staircases prominently open in front Nave (Z=+23.5 -> +10.0, X=±10.2)
+  addStaircase(rootGroup, 4.6, 18, 0, balcY, 23.5, 10.0, -10.2, whiteMarble, goldTrim, whiteMarble, {
     colliders,
     origin,
-    label: 'Fondasi Tangga Marmer Barat Astraea',
+    label: 'Fondasi Tangga Agung Barat Astraea',
+    stairZones,
+    carpetMat: velvetRed,
+    carpetTrimMat: goldTrim,
   });
-  addStaircase(rootGroup, 4.2, 16, 0, balcY, 25.5, 16.5, 15.2, whiteMarble, goldTrim, blueMarble, {
+  addStaircase(rootGroup, 4.6, 18, 0, balcY, 23.5, 10.0, 10.2, whiteMarble, goldTrim, whiteMarble, {
     colliders,
     origin,
-    label: 'Fondasi Tangga Marmer Timur Astraea',
+    label: 'Fondasi Tangga Agung Timur Astraea',
+    stairZones,
+    carpetMat: velvetRed,
+    carpetTrimMat: goldTrim,
   });
 
   // FLOOR 2 LEFT CHAMBER (-39..-18, -20..+6): KAMAR TIDUR UTAMA KAISAR (100% 4-Wall Closed)
@@ -2737,6 +2918,7 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
     walkableMeshes: [],
     chests: [chest],
     doors,
+    stairZones,
     npcs: [
       {
         id: 'astraea_indoor_emperor',
@@ -3098,6 +3280,7 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
   rootGroup.position.set(origin.x, origin.y, origin.z);
   const colliders: WorldCollider[] = [];
   const doors: InteriorDoor[] = [];
+  const stairZones: InteriorStairZone[] = [];
 
   // Floor 1 Slabs (Central Hall + Left Majlis Wing + Right Treasury Wing)
   addWalkableSlab(rootGroup, hallHalfW * 2, 0.4, hallHalfD * 2, 0, -0.2, 0, ivoryMarble, 'Lantai Utama Istana Sultan');
@@ -3193,22 +3376,22 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
     'solaria_f2_east_door', 'Observatorium Bintang', 1
   );
 
-  // Exotic Turquoise Mosaic & Reflecting Pool in Central Nave (Z: -5.5 .. +16.5)
-  const mosaicFrame = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.04, 24.4), turquoiseTile);
-  mosaicFrame.position.set(0, 0.02, 5.5);
+  // Exotic Turquoise Mosaic & Reflecting Pool centered at Z=0.5 (-9.5 .. +10.5) so Front Stair Court stays open
+  const mosaicFrame = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.04, 21.6), turquoiseTile);
+  mosaicFrame.position.set(0, 0.02, 0.5);
   mosaicFrame.userData.nonWalkable = true;
   rootGroup.add(mosaicFrame);
 
-  const poolBasin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.28, 21.4), goldMat);
-  poolBasin.position.set(0, 0.14, 5.5);
-  const poolWater = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 20.8), poolWaterMat);
+  const poolBasin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.28, 19.6), goldMat);
+  poolBasin.position.set(0, 0.14, 0.5);
+  const poolWater = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 19.0), poolWaterMat);
   poolWater.rotation.x = -Math.PI / 2;
-  poolWater.position.set(0, 0.30, 5.5);
+  poolWater.position.set(0, 0.30, 0.5);
   rootGroup.add(poolBasin, poolWater);
 
-  // Walkable Marble Bridge crossing Pool Center (Z = 4.0..7.0)
-  addWalkableSlab(rootGroup, 7.6, 0.36, 3.0, 0, 0.22, 5.5, ivoryMarble, 'Jembatan Marmer Kolam Refleksi');
-  for (const rz of [4.15, 6.85]) {
+  // Walkable Marble Bridge crossing Pool Center (Z = -1.0..+2.0)
+  addWalkableSlab(rootGroup, 7.6, 0.36, 3.0, 0, 0.22, 0.5, ivoryMarble, 'Jembatan Marmer Kolam Refleksi');
+  for (const rz of [-0.85, 1.85]) {
     const bRail = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.62, 0.16), goldMat);
     bRail.position.set(0, 0.7, rz);
     bRail.userData.nonWalkable = true;
@@ -3219,8 +3402,8 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
       type: 'box',
       minX: origin.x - 3.1,
       maxX: origin.x + 3.1,
-      minZ: origin.z - 5.2,
-      maxZ: origin.z + 3.8,
+      minZ: origin.z - 9.5,
+      maxZ: origin.z - 1.2,
       minY: origin.y,
       maxY: origin.y + 1.5,
       label: 'Kolam Refleksi Utara',
@@ -3229,25 +3412,27 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
       type: 'box',
       minX: origin.x - 3.1,
       maxX: origin.x + 3.1,
-      minZ: origin.z + 7.2,
-      maxZ: origin.z + 16.2,
+      minZ: origin.z + 2.2,
+      maxZ: origin.z + 10.5,
       minY: origin.y,
       maxY: origin.y + 1.5,
       label: 'Kolam Refleksi Selatan',
     }
   );
 
-  // Persian Carpets flanking Pool & Throne Procession
-  const carpetNorth = createCarpetMesh(7.2, 11.0, 0x991b1b, 0xfbbf24);
-  carpetNorth.position.set(0, 0, -12.2);
-  const carpetEast = createCarpetMesh(3.4, 21.0, 0x0f766e, 0xfbbf24);
-  carpetEast.position.set(7.2, 0, 5.5);
-  const carpetWest = createCarpetMesh(3.4, 21.0, 0x991b1b, 0xfbbf24);
-  carpetWest.position.set(-7.2, 0, 5.5);
-  rootGroup.add(carpetNorth, carpetEast, carpetWest);
+  // Persian Carpets flanking Pool, Entrance Court, & Throne Procession
+  const carpetNorth = createCarpetMesh(7.2, 7.6, 0x991b1b, 0xfbbf24);
+  carpetNorth.position.set(0, 0, -13.6);
+  const carpetEntry = createCarpetMesh(6.8, 18.0, 0x991b1b, 0xfbbf24);
+  carpetEntry.position.set(0, 0, 20.5);
+  const carpetEast = createCarpetMesh(3.4, 19.6, 0x0f766e, 0xfbbf24);
+  carpetEast.position.set(7.2, 0, 0.5);
+  const carpetWest = createCarpetMesh(3.4, 19.6, 0x991b1b, 0xfbbf24);
+  carpetWest.position.set(-7.2, 0, 0.5);
+  rootGroup.add(carpetNorth, carpetEntry, carpetEast, carpetWest);
 
   // Desert Palm Planters & Embossed Golden Urns bordering Pool
-  for (const [px, pz] of [[-5.0, -5.0], [5.0, -5.0], [-5.0, 16.0], [5.0, 16.0]]) {
+  for (const [px, pz] of [[-5.0, -9.0], [5.0, -9.0], [-5.0, 10.0], [5.0, 10.0]]) {
     const palm = createPalmPlanterMesh(ivoryMarble);
     palm.position.set(px, 0, pz);
     rootGroup.add(palm);
@@ -3263,12 +3448,12 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
   }
   for (const ux of [-4.8, 4.8]) {
     const urn = createGoldenUrnMesh(goldMat);
-    urn.position.set(ux, 0, 1.5);
+    urn.position.set(ux, 0, -3.5);
     rootGroup.add(urn);
     colliders.push({
       type: 'circle',
       x: origin.x + ux,
-      z: origin.z + 1.5,
+      z: origin.z - 3.5,
       radius: 0.72,
       minY: origin.y,
       maxY: origin.y + 2.4,
@@ -3338,9 +3523,9 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
     label: 'Singgasana Emas Sultan Malik',
   });
 
-  // Colonnade with True Sculpted Ivory Marble & Gold Pointed Islamic Archways (X = ±10.4)
+  // Colonnade with True Sculpted Ivory Marble & Gold Pointed Islamic Archways (X = ±10.4, Z <= +5 so front stairs stay open)
   for (const ax of [-10.4, 10.4]) {
-    const colZs = [-15, -5, 5, 15, 25];
+    const colZs = [-15, -5, 5];
     colZs.forEach((cz, idx) => {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, h - 1.5, 12), ivoryMarble);
       col.position.set(ax, h * 0.5, cz);
@@ -3485,11 +3670,11 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
   addWalkableSlab(rootGroup, wingW, 0.45, wingD, -hallHalfW - wingW * 0.5, galY - 0.225, wingCenterZ, wingFloorMat, 'Lantai 2 Kamar Sultan');
   addWalkableSlab(rootGroup, wingW, 0.45, wingD, hallHalfW + wingW * 0.5, galY - 0.225, wingCenterZ, wingFloorMat, 'Lantai 2 Observatorium Sultan');
 
-  // Clean U-Shaped Gallery Corridor in Central Hall
-  addWalkableSlab(rootGroup, 5.2, 0.45, 49.0, -15.4, galY - 0.225, -7.5, warmSandstone, 'Galeri Koridor Barat Sultan');
-  addWalkableSlab(rootGroup, 5.2, 0.45, 49.0, 15.4, galY - 0.225, -7.5, warmSandstone, 'Galeri Koridor Timur Sultan');
-  addWalkableSlab(rootGroup, 5.2, 0.45, 11.0, -15.4, galY - 0.225, 26.5, warmSandstone, 'Selasar Tangga Barat Sultan');
-  addWalkableSlab(rootGroup, 5.2, 0.45, 11.0, 15.4, galY - 0.225, 26.5, warmSandstone, 'Selasar Tangga Timur Sultan');
+  // Clean U-Shaped Gallery Corridor + Upper Stair Landing Decks (X=±10.2, Z=+5..+10.5)
+  addWalkableSlab(rootGroup, 5.2, 0.45, 64.0, -15.4, galY - 0.225, 0, warmSandstone, 'Galeri Koridor Barat Sultan');
+  addWalkableSlab(rootGroup, 5.2, 0.45, 64.0, 15.4, galY - 0.225, 0, warmSandstone, 'Galeri Koridor Timur Sultan');
+  addWalkableSlab(rootGroup, 5.3, 0.45, 5.5, -10.35, galY - 0.225, 7.75, warmSandstone, 'Galeri Pendaratan Tangga Barat Sultan');
+  addWalkableSlab(rootGroup, 5.3, 0.45, 5.5, 10.35, galY - 0.225, 7.75, warmSandstone, 'Galeri Pendaratan Tangga Timur Sultan');
   addWalkableSlab(rootGroup, 25.6, 0.45, 5.0, 0, galY - 0.225, 29.5, warmSandstone, 'Galeri Penghubung Selatan Sultan');
 
   const addSultanGalRail = (rw: number, rd: number, rx: number, rz: number, label: string) => {
@@ -3508,22 +3693,34 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
       label,
     });
   };
-  addSultanGalRail(0.35, 59.0, -12.8, -2.5, 'Pagar Galeri Barat Istana');
-  addSultanGalRail(0.35, 59.0, 12.8, -2.5, 'Pagar Galeri Timur Istana');
+  addSultanGalRail(0.35, 36.7, -12.8, -13.35, 'Pagar Galeri Barat Utara Istana');
+  addSultanGalRail(0.35, 36.7, 12.8, -13.35, 'Pagar Galeri Timur Utara Istana');
+  addSultanGalRail(0.35, 16.5, -12.8, 18.75, 'Pagar Galeri Barat Selatan Istana');
+  addSultanGalRail(0.35, 16.5, 12.8, 18.75, 'Pagar Galeri Timur Selatan Istana');
+  addSultanGalRail(0.35, 5.5, -7.75, 7.75, 'Pagar Dalam Pendaratan Barat Sultan');
+  addSultanGalRail(0.35, 5.5, 7.75, 7.75, 'Pagar Dalam Pendaratan Timur Sultan');
+  addSultanGalRail(5.05, 0.35, -10.28, 5.0, 'Pagar Utara Pendaratan Barat Sultan');
+  addSultanGalRail(5.05, 0.35, 10.28, 5.0, 'Pagar Utara Pendaratan Timur Sultan');
   addSultanGalRail(25.6, 0.35, 0, 27.0, 'Pagar Galeri Selatan Istana');
   addSultanGalRail(5.2, 0.35, -15.4, -31.7, 'Pagar Utara Galeri Barat');
   addSultanGalRail(5.2, 0.35, 15.4, -31.7, 'Pagar Utara Galeri Timur');
 
-  // Twin Marble Staircases ascending from Ground (Z=+25.5) to Gallery (Y=7.0, Z=+16.5) along X=±15.2
-  addStaircase(rootGroup, 4.2, 16, 0, galY, 25.5, 16.5, -15.2, ivoryMarble, goldMat, turquoiseTile, {
+  // Grand Focal Ceremonial Twin Ivory Marble Staircases in front Court (Z=+23.5 -> +10.0, X=±10.2)
+  addStaircase(rootGroup, 4.6, 18, 0, galY, 23.5, 10.0, -10.2, ivoryMarble, goldMat, ivoryMarble, {
     colliders,
     origin,
-    label: 'Fondasi Tangga Marmer Barat Istana Sultan',
+    label: 'Fondasi Tangga Agung Barat Istana Sultan',
+    stairZones,
+    carpetMat: silkRed,
+    carpetTrimMat: goldMat,
   });
-  addStaircase(rootGroup, 4.2, 16, 0, galY, 25.5, 16.5, 15.2, ivoryMarble, goldMat, turquoiseTile, {
+  addStaircase(rootGroup, 4.6, 18, 0, galY, 23.5, 10.0, 10.2, ivoryMarble, goldMat, ivoryMarble, {
     colliders,
     origin,
-    label: 'Fondasi Tangga Marmer Timur Istana Sultan',
+    label: 'Fondasi Tangga Agung Timur Istana Sultan',
+    stairZones,
+    carpetMat: silkRed,
+    carpetTrimMat: goldMat,
   });
 
   // FLOOR 2 LEFT CHAMBER (-39..-18, -20..+6): KAMAR TIDUR SULTAN (100% 4-Wall Closed)
@@ -3679,6 +3876,7 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
     walkableMeshes: [],
     chests: [chest],
     doors,
+    stairZones,
     npcs: [
       {
         id: 'sultan_indoor_malik',
@@ -3937,21 +4135,23 @@ function createSolariaMerchantBazaarInterior(origin: Transform): { room: Interio
  */
 function createMageTowerMultiFloorInterior(origin: Transform): {
   room: InteriorRoom;
+  exitPos: Transform;
+  spawnInPos: Transform;
   portals: InteriorPortalDef[];
 } {
-  const radius = 21.0;
-  const floorStep = 14.0;
-  const stairInnerR = 11.15;
-  const stairOuterR = 14.85;
-  const stairHoleStart = -1.24;
-  const stairHoleEnd = 1.24;
+  const radius = 24.0;
+  const floorStep = 8.0;
+  const stairInnerR = 16.5;
+  const stairOuterR = 23.2;
+  const stairHoleStart = -1.16;
+  const stairHoleEnd = 1.16;
   const slottedFloorGeo = createSlottedTowerFloorGeometry(
     radius,
-    stairInnerR,
-    stairOuterR,
+    stairInnerR - 0.25,
+    stairOuterR + 0.25,
     stairHoleStart,
     stairHoleEnd,
-    0.5
+    0.45
   );
   const rootGroup = new THREE.Group();
   rootGroup.name = 'interior_mage_tower_multi';
@@ -3959,174 +4159,274 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
   rootGroup.visible = false;
 
   const colliders: WorldCollider[] = [];
+  const doors: InteriorDoor[] = [];
+  const stairZones: InteriorStairZone[] = [];
   const chests: InteriorChestData[] = [];
   const npcs: InteriorNPCData[] = [];
   const animatedParts: InteriorRoom['animatedParts'] = [];
 
-  const slateMat = new THREE.MeshStandardMaterial({ color: 0x28304d, roughness: 0.72, metalness: 0.16 });
-  const darkStone = new THREE.MeshStandardMaterial({ color: 0x2f3659, roughness: 0.76, flatShading: true });
-  const wallStoneMat = new THREE.MeshStandardMaterial({ color: 0x262c44, roughness: 0.78, side: THREE.DoubleSide });
+  const slateMat = new THREE.MeshStandardMaterial({ color: 0x2f385c, roughness: 0.68, metalness: 0.14 });
+  const darkStone = new THREE.MeshStandardMaterial({ color: 0x363f66, roughness: 0.72, flatShading: true });
+  const wallStoneMat = new THREE.MeshStandardMaterial({ color: 0x2a3252, roughness: 0.75, side: THREE.DoubleSide });
+  const partWallMat = new THREE.MeshStandardMaterial({ color: 0x343e63, roughness: 0.72, flatShading: true });
   const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b3e1b, flatShading: true });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.25 });
+  const doorWoodMat = new THREE.MeshLambertMaterial({ color: 0x522e14, flatShading: true });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.24 });
   const runeCyan = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const runeViolet = new THREE.MeshBasicMaterial({ color: 0xc084fc });
-  const emeraldGlow = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+  const emeraldGlow = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+  const starGoldGlow = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   const vaultGlassMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.35,
+    opacity: 0.38,
     roughness: 0.1,
     metalness: 0.3,
   });
 
-  // Helper adding 6 emissive crystal sconces around each floor perimeter (0 PointLights)
-  const addMageWallSconces = (floorY: number, crystalMat: THREE.Material) => {
+  // Helper adding 6 emissive crystal sconces + glowing stained glass panels (0 PointLights)
+  const addMageFloorAmbiance = (floorY: number, crystalMat: THREE.Material, windowGlowHex: number) => {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.52;
       const sx = Math.cos(a) * (radius - 0.65);
       const sz = Math.sin(a) * (radius - 0.65);
       const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.42), goldMat);
-      bracket.position.set(sx, floorY + 4.4, sz);
+      bracket.position.set(sx, floorY + 3.8, sz);
       bracket.userData.nonWalkable = true;
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.36), crystalMat);
-      orb.position.set(sx, floorY + 5.0, sz);
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.38), crystalMat);
+      orb.position.set(sx, floorY + 4.45, sz);
       orb.userData.nonWalkable = true;
       rootGroup.add(bracket, orb);
     }
-    const trimBand = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.18, 0.16, 6, 36), goldMat);
+    for (const ang of [-2.45, -1.75, 1.75, 2.45, 0.0]) {
+      const wx = Math.cos(ang) * (radius - 0.38);
+      const wz = Math.sin(ang) * (radius - 0.38);
+      const win = createGlowingWindowMesh(2.4, 3.4, windowGlowHex, goldMat, 0x1e1b4b);
+      win.position.set(wx, floorY + 3.8, wz);
+      win.rotation.y = Math.atan2(-wx, -wz);
+      rootGroup.add(win);
+    }
+    const trimBand = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.18, 0.16, 6, 40), goldMat);
     trimBand.rotation.x = Math.PI / 2;
     trimBand.position.y = floorY + 0.12;
     trimBand.userData.nonWalkable = true;
     rootGroup.add(trimBand);
   };
 
+  // Shared helper partitioning East Wing (X >= +2.5) into Hinged-Door NE & SE Chambers on each floor
+  const addEastWingPartitions = (
+    floorKey: string,
+    floorY: number,
+    wallH: number,
+    neLabel: string,
+    seLabel: string | null
+  ) => {
+    // North-East Room partition along X=+2.5 (Z = -23.7 .. 0.0, door at Z = -9.0)
+    addPartitionWallWithHingedDoor(
+      rootGroup, colliders, doors, origin, 'z', 2.5, -23.7, 0.0, -9.0, 3.6,
+      floorY, wallH, 0.55, partWallMat, goldMat, doorWoodMat, goldMat,
+      `mt_${floorKey}_ne_door`, neLabel, 1
+    );
+    // Horizontal divider separating NE and SE chambers along Z = 0.0 (X = +2.5 .. +23.8)
+    addBoxWall(rootGroup, colliders, origin, 21.3, wallH, 0.55, 13.15, floorY + wallH * 0.5, 0.0, partWallMat, `Sekat Timur ${floorKey}`);
+
+    if (seLabel) {
+      // South-East Room partition along X=+2.5 (Z = 0.0 .. +16.5, door at Z = +8.5)
+      addPartitionWallWithHingedDoor(
+        rootGroup, colliders, doors, origin, 'z', 2.5, 0.0, 16.5, 8.5, 3.6,
+        floorY, wallH, 0.55, partWallMat, goldMat, doorWoodMat, goldMat,
+        `mt_${floorKey}_se_door`, seLabel, 1
+      );
+      // South sealing wall of SE chamber along Z = +16.5 (X = +2.5 .. +17.5)
+      addBoxWall(rootGroup, colliders, origin, 15.0, wallH, 0.55, 10.0, floorY + wallH * 0.5, 16.5, partWallMat, `Dinding Selatan Ruang ${floorKey}`);
+    }
+  };
+
+  const libBookColors = [0x991b1b, 0x1d4ed8, 0x059669, 0x7c3aed, 0xd97706];
+
   // -----------------------------------------------------------
-  // FLOOR 0 (localY = -14): ARCANE BASEMENT & VAULT
+  // BASEMENT B1 (localY = -8): MANA CORE VAULT & RUANG SEGEL KUNO
   // -----------------------------------------------------------
-  const f0Y = -floorStep;
-  const floor0Mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.5, 32), darkStone);
+  const f0Y = -floorStep; // -8
+  const floor0Mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.5, 36), darkStone);
   floor0Mesh.position.y = f0Y - 0.25;
   floor0Mesh.receiveShadow = true;
   floor0Mesh.userData.walkableSurface = true;
   rootGroup.add(floor0Mesh);
 
-  const wall0 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 28, 1, true), wallStoneMat);
+  const wall0 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 32, 1, true), wallStoneMat);
   wall0.position.y = f0Y + floorStep * 0.5;
   wall0.userData.nonWalkable = true;
   rootGroup.add(wall0);
-  addMageWallSconces(f0Y, runeViolet);
+  addMageFloorAmbiance(f0Y, runeViolet, 0xc084fc);
+  addEastWingPartitions('b1', f0Y, floorStep, 'Ruang Brankas Artefak', 'Ruang Segel Kuno');
 
-  // Vault Sigil & Sealed Energy Crystal Containment Tubes
-  const vaultRing = new THREE.Mesh(new THREE.RingGeometry(4.0, 5.2, 28), runeViolet);
-  vaultRing.rotation.x = -Math.PI / 2;
-  vaultRing.position.y = f0Y + 0.03;
-  vaultRing.userData.nonWalkable = true;
-  rootGroup.add(vaultRing);
+  // West Atrium Spinning Arcane Vault Mana Core (-4.5, f0Y, 0)
+  const coreBase = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.7, 0.9, 12), slateMat);
+  coreBase.position.set(-4.5, f0Y + 0.45, 0);
+  const coreRing1 = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.14, 8, 28), goldMat);
+  coreRing1.position.set(-4.5, f0Y + 3.1, 0);
+  const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(1.15), runeViolet);
+  coreGem.position.set(-4.5, f0Y + 3.1, 0);
+  const coreRingPad = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.3, 28), runeViolet);
+  coreRingPad.rotation.x = -Math.PI / 2;
+  coreRingPad.position.set(-4.5, f0Y + 0.03, 0);
+  coreRingPad.userData.nonWalkable = true;
+  rootGroup.add(coreBase, coreRing1, coreGem, coreRingPad);
+  animatedParts.push({ mesh: coreRing1, mode: 'tiltSpin', speed: 0.75, baseY: f0Y + 3.1, phase: 0 });
+  animatedParts.push({ mesh: coreGem, mode: 'spinY', speed: 1.4, baseY: f0Y + 3.1, phase: 0.6 });
+  colliders.push({
+    type: 'circle',
+    x: origin.x - 4.5,
+    z: origin.z,
+    radius: 2.6,
+    minY: origin.y + f0Y - 0.5,
+    maxY: origin.y + f0Y + 6.0,
+    label: 'Inti Mana Vault Bawah Tanah',
+  });
 
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.35;
-    const tx = Math.cos(a) * 17.2;
-    const tz = Math.sin(a) * 17.2;
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.9, 10), slateMat);
-    ped.position.set(tx, f0Y + 0.45, tz);
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 4.2, 14), vaultGlassMat);
-    tube.position.set(tx, f0Y + 3.0, tz);
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.48), i % 2 === 0 ? runeCyan : runeViolet);
-    crystal.position.set(tx, f0Y + 3.0, tz);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.45, 10), goldMat);
-    cap.position.set(tx, f0Y + 5.2, tz);
-    rootGroup.add(ped, tube, crystal, cap);
+  // B1 NE Vault Room: Artifact Chest, Golden Bullion & Relic Pedestals
+  const vaultRug = createCarpetMesh(9.0, 12.0, 0x4c1d95, 0xfbbf24);
+  vaultRug.position.set(11.0, f0Y, -9.0);
+  rootGroup.add(vaultRug);
+  const vaultChest = createChestProp('chest_mage_vault', 11.5, f0Y, -14.5, origin, colliders);
+  rootGroup.add(vaultChest.group);
+  chests.push(vaultChest);
+  for (const [rx, rz] of [[8.0, -5.0], [15.5, -5.0], [16.5, -12.0]]) {
+    const rPed = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.9, 1.3, 8), goldMat);
+    rPed.position.set(rx, f0Y + 0.65, rz);
+    const relic = new THREE.Mesh(new THREE.OctahedronGeometry(0.45), runeCyan);
+    relic.position.set(rx, f0Y + 1.85, rz);
+    rootGroup.add(rPed, relic);
+    animatedParts.push({ mesh: relic, mode: 'spinY', speed: 1.5, baseY: f0Y + 1.85, phase: rx });
+    colliders.push({
+      type: 'circle',
+      x: origin.x + rx,
+      z: origin.z + rz,
+      radius: 0.95,
+      minY: origin.y + f0Y - 0.5,
+      maxY: origin.y + f0Y + 4.0,
+      label: 'Relik Artefak Menara',
+    });
+  }
 
-    animatedParts.push({ mesh: crystal, mode: 'spinY', speed: 1.5, baseY: f0Y + 3.0, phase: i });
+  // B1 SE Sealed Rune Room: Containment Crystal Tubes
+  const sealCircle = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.0, 28), runeViolet);
+  sealCircle.rotation.x = -Math.PI / 2;
+  sealCircle.position.set(10.5, f0Y + 0.03, 8.2);
+  sealCircle.userData.nonWalkable = true;
+  rootGroup.add(sealCircle);
+  for (const [tx, tz] of [[7.0, 5.0], [14.0, 5.0], [7.0, 11.5], [14.0, 11.5]]) {
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.85, 10), slateMat);
+    ped.position.set(tx, f0Y + 0.425, tz);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 3.8, 14), vaultGlassMat);
+    tube.position.set(tx, f0Y + 2.7, tz);
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), runeViolet);
+    crystal.position.set(tx, f0Y + 2.7, tz);
+    rootGroup.add(ped, tube, crystal);
+    animatedParts.push({ mesh: crystal, mode: 'bobY', speed: 2.0, baseY: f0Y + 2.7, phase: tx + tz });
     colliders.push({
       type: 'circle',
       x: origin.x + tx,
       z: origin.z + tz,
       radius: 1.15,
-      minY: origin.y + f0Y - 1.0,
+      minY: origin.y + f0Y - 0.5,
       maxY: origin.y + f0Y + 6.0,
       label: 'Tabung Kristal Segel Arcane',
     });
   }
 
-  const vaultChest = createChestProp('chest_mage_vault', 0, f0Y, 8.0, origin, colliders);
-  rootGroup.add(vaultChest.group);
-  chests.push(vaultChest);
-
   // -----------------------------------------------------------
-  // FLOOR 1 (localY = 0): AULA UTAMA & PERPUSTAKAAN AGUNG (ENTRY FLOOR!)
+  // FLOOR 1 (localY = 0): GRAND ATRIUM & PERPUSTAKAAN AGUNG (ENTRY FLOOR!)
   // -----------------------------------------------------------
   const f1Y = 0;
   const floor1Mesh = new THREE.Mesh(slottedFloorGeo, slateMat);
-  floor1Mesh.position.y = f1Y - 0.5;
+  floor1Mesh.position.y = f1Y - 0.45;
   floor1Mesh.receiveShadow = true;
   floor1Mesh.userData.walkableSurface = true;
   rootGroup.add(floor1Mesh);
 
-  const wall1 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 28, 1, true), wallStoneMat);
+  const wall1 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 32, 1, true), wallStoneMat);
   wall1.position.y = f1Y + floorStep * 0.5;
   wall1.userData.nonWalkable = true;
   rootGroup.add(wall1);
-  addMageWallSconces(f1Y, runeCyan);
+  addMageFloorAmbiance(f1Y, runeCyan, 0x38bdf8);
+  addEastWingPartitions('f1', f1Y, floorStep, 'Perpustakaan Rak Tinggi', 'Ruang Arsip & Resepsionis Menara');
 
-  // Luminous Arcane Star Ring around Floor 1 Center
-  const f1RuneRing = new THREE.Mesh(new THREE.RingGeometry(4.4, 5.1, 32), runeCyan);
-  f1RuneRing.rotation.x = -Math.PI / 2;
-  f1RuneRing.position.y = f1Y + 0.03;
-  f1RuneRing.userData.nonWalkable = true;
-  rootGroup.add(f1RuneRing);
-
-  // Grand Star Carpet & Portal Archway on South Wall
-  const libCarpet = createCarpetMesh(6.5, 22.0, 0x312e81, 0x38bdf8);
-  libCarpet.position.set(0, f1Y, 2.5);
+  // Grand Atrium Carpet + South Entrance Pillars + Mini Mana Fountain (-3.5, f1Y, -2.0)
+  const libCarpet = createCarpetMesh(6.2, 24.0, 0x312e81, 0x38bdf8);
+  libCarpet.position.set(-2.5, f1Y, 4.0);
   rootGroup.add(libCarpet);
+  for (const px of [-2.4, 2.4]) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 6.2, 10), goldMat);
+    col.position.set(px, f1Y + 3.1, 20.8);
+    col.userData.nonWalkable = true;
+    rootGroup.add(col);
+  }
 
-  // Tall Grand Library Bookcases along perimeter
-  const libBookColors = [0x991b1b, 0x1d4ed8, 0x059669, 0x7c3aed, 0xd97706];
-  for (let i = 0; i < 8; i++) {
-    const a = -Math.PI * 0.82 + (i / 7) * Math.PI * 1.64; // Skip south entrance doorway
-    const bx = Math.sin(a) * 18.4;
-    const bz = -Math.cos(a) * 18.4;
-    const shelf = createLargeBookcase(3.8, 7.2, woodMat, libBookColors);
+  const fountBasin = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.0, 0.75, 16), goldMat);
+  fountBasin.position.set(-3.5, f1Y + 0.375, -2.0);
+  const fountWater = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.1, 16), runeCyan);
+  fountWater.position.set(-3.5, f1Y + 0.72, -2.0);
+  const globe = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.25, 1),
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.45, roughness: 0.25 })
+  );
+  globe.position.set(-3.5, f1Y + 3.1, -2.0);
+  const globeRing = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.08, 8, 28), goldMat);
+  globeRing.position.set(-3.5, f1Y + 3.1, -2.0);
+  globeRing.rotation.x = 0.65;
+  rootGroup.add(fountBasin, fountWater, globe, globeRing);
+  animatedParts.push({ mesh: globe, mode: 'spinY', speed: 0.9, baseY: f1Y + 3.1, phase: 0 });
+  animatedParts.push({ mesh: globeRing, mode: 'tiltSpin', speed: 0.6, baseY: f1Y + 3.1, phase: 1.2 });
+  colliders.push({
+    type: 'circle',
+    x: origin.x - 3.5,
+    z: origin.z - 2.0,
+    radius: 3.1,
+    minY: origin.y + f1Y - 0.5,
+    maxY: origin.y + f1Y + 6.0,
+    label: 'Air Mancur Mana & Bola Astrologi',
+  });
+
+  // F1 NE Chamber: Sayap Perpustakaan Rak Tinggi + Reading Table + Grand Mage Eldrin
+  const f1LibRug = createCarpetMesh(10.0, 14.0, 0x1e3a8a, 0xf59e0b);
+  f1LibRug.position.set(11.5, f1Y, -9.5);
+  rootGroup.add(f1LibRug);
+  for (const [bx, bz, rot] of [
+    [10.0, -20.5, 0],
+    [16.0, -17.5, -0.45],
+    [19.5, -11.5, -1.1],
+    [20.2, -5.0, -Math.PI * 0.5],
+  ]) {
+    const shelf = createLargeBookcase(3.8, 6.8, woodMat, libBookColors);
     shelf.position.set(bx, f1Y, bz);
-    shelf.rotation.y = Math.atan2(-bx, -bz);
+    shelf.rotation.y = rot;
     rootGroup.add(shelf);
     colliders.push({
       type: 'circle',
       x: origin.x + bx,
       z: origin.z + bz,
-      radius: 1.8,
-      minY: origin.y + f1Y - 1.0,
-      maxY: origin.y + f1Y + 8.0,
-      label: 'Rak Buku Perpustakaan Agung',
+      radius: 1.9,
+      minY: origin.y + f1Y - 0.5,
+      maxY: origin.y + f1Y + 7.2,
+      label: 'Rak Buku Perpustakaan Tinggi',
     });
   }
-
-  // Floating Astrology World Globe in Center of Floor 1
-  const astBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 1.0, 12), goldMat);
-  astBase.position.set(0, f1Y + 0.5, 0);
-  const globe = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(1.35, 1),
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.45, roughness: 0.25 })
-  );
-  globe.position.set(0, f1Y + 3.0, 0);
-  const globeRing = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.08, 8, 28), goldMat);
-  globeRing.position.set(0, f1Y + 3.0, 0);
-  globeRing.rotation.x = 0.65;
-  rootGroup.add(astBase, globe, globeRing);
-  animatedParts.push({ mesh: globe, mode: 'spinY', speed: 0.9, baseY: f1Y + 3.0, phase: 0 });
-  animatedParts.push({ mesh: globeRing, mode: 'tiltSpin', speed: 0.6, baseY: f1Y + 3.0, phase: 1.2 });
+  const f1ReadTable = createCarvedLeggedTableMesh(3.4, 2.2, woodMat, goldMat, 0x1d4ed8, 'council');
+  f1ReadTable.position.set(11.5, f1Y, -9.5);
+  rootGroup.add(f1ReadTable);
   colliders.push({
-    type: 'circle',
-    x: origin.x,
-    z: origin.z,
-    radius: 1.6,
-    minY: origin.y + f1Y - 1.0,
-    maxY: origin.y + f1Y + 6.0,
-    label: 'Bola Dunia Astrologi Melayang',
+    type: 'box',
+    minX: origin.x + 9.7,
+    maxX: origin.x + 13.3,
+    minZ: origin.z - 10.7,
+    maxZ: origin.z - 8.3,
+    minY: origin.y + f1Y - 0.5,
+    maxY: origin.y + f1Y + 2.5,
+    label: 'Meja Baca Perpustakaan',
   });
 
-  // Grand Mage Eldrin & Sorceress Maya on Floor 1
   const eldrin = createNpcModel({
     archetype: 'scholar_mage',
     theme: 'mage_tower',
@@ -4134,8 +4434,8 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     hatStyle: 'wizard',
     indicator: 'quest_avail',
   });
-  eldrin.position.set(-4.5, f1Y, -5.0);
-  eldrin.rotation.y = 0.35;
+  eldrin.position.set(8.5, f1Y, -9.5);
+  eldrin.rotation.y = Math.PI * 0.5;
   rootGroup.add(eldrin);
   npcs.push({
     id: 'mt_indoor_eldrin',
@@ -4146,10 +4446,43 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     interactable: true,
     questIds: ['side_eldrin_arcane'],
     group: eldrin,
-    position: [origin.x - 4.5, origin.y + f1Y, origin.z - 5.0],
+    position: [origin.x + 8.5, origin.y + f1Y, origin.z - 9.5],
     dialogueId: 'grand_mage_eldrin',
     icon: '🧙‍♂️',
   });
+
+  // F1 SE Chamber: Ruang Arsip & Resepsionis + Sorceress Maya
+  const recDesk = createStudyDeskMesh(woodMat, goldMat);
+  recDesk.position.set(10.5, f1Y, 8.5);
+  recDesk.rotation.y = -Math.PI * 0.5;
+  const deskLamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), runeCyan);
+  deskLamp.position.set(10.5, f1Y + 1.55, 7.6);
+  const archShelf = createLargeBookcase(3.8, 6.2, woodMat, libBookColors);
+  archShelf.position.set(17.5, f1Y, 8.5);
+  archShelf.rotation.y = -Math.PI * 0.5;
+  rootGroup.add(recDesk, deskLamp, archShelf);
+  colliders.push(
+    {
+      type: 'box',
+      minX: origin.x + 9.4,
+      maxX: origin.x + 11.6,
+      minZ: origin.z + 7.1,
+      maxZ: origin.z + 9.9,
+      minY: origin.y + f1Y - 0.5,
+      maxY: origin.y + f1Y + 2.5,
+      label: 'Meja Resepsionis Arsip',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 16.4,
+      maxX: origin.x + 18.6,
+      minZ: origin.z + 6.4,
+      maxZ: origin.z + 10.6,
+      minY: origin.y + f1Y - 0.5,
+      maxY: origin.y + f1Y + 6.8,
+      label: 'Lemari Arsip Menara',
+    }
+  );
 
   const maya = createNpcModel({
     archetype: 'scholar_mage',
@@ -4158,117 +4491,45 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     variantSeed: 4,
     indicator: 'dialogue',
   });
-  maya.position.set(4.5, f1Y, -5.0);
-  maya.rotation.y = -0.35;
+  maya.position.set(12.2, f1Y, 8.5);
+  maya.rotation.y = -Math.PI * 0.5;
   rootGroup.add(maya);
   npcs.push({
     id: 'mt_indoor_maya',
     name: 'Sorceress Maya',
-    nameId: 'Sorceress Maya (Astrologi & Sihir)',
+    nameId: 'Sorceress Maya (Arsip & Resepsionis)',
     role: 'Pengkaji Kitab Kuno',
     archetype: 'scholar_mage',
     interactable: true,
     group: maya,
-    position: [origin.x + 4.5, origin.y + f1Y, origin.z - 5.0],
+    position: [origin.x + 12.2, origin.y + f1Y, origin.z + 8.5],
     dialogueId: 'sorceress_maya',
     icon: '✨',
   });
 
   // -----------------------------------------------------------
-  // FLOOR 2 (localY = 14): RESEARCH LAB & INDOOR TRAINING HALL
+  // FLOOR 2 (localY = 8): SAYAP ALKIMIA & ARENA UJI MANTRA
   // -----------------------------------------------------------
-  const f2Y = floorStep; // 14
+  const f2Y = floorStep; // 8
   const floor2Mesh = new THREE.Mesh(slottedFloorGeo, slateMat);
-  floor2Mesh.position.y = f2Y - 0.5;
+  floor2Mesh.position.y = f2Y - 0.45;
   floor2Mesh.receiveShadow = true;
   floor2Mesh.userData.walkableSurface = true;
   rootGroup.add(floor2Mesh);
 
-  const wall2 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 28, 1, true), wallStoneMat);
+  const wall2 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 32, 1, true), wallStoneMat);
   wall2.position.y = f2Y + floorStep * 0.5;
   wall2.userData.nonWalkable = true;
   rootGroup.add(wall2);
-  addMageWallSconces(f2Y, emeraldGlow);
+  addMageFloorAmbiance(f2Y, emeraldGlow, 0x34d399);
+  addEastWingPartitions('f2', f2Y, floorStep, 'Ruang Lab Alkimia', 'Ruang Latihan Sihir');
 
-  // Subtle brighter training zone runes on Floor 2
-  const f2OuterRing = new THREE.Mesh(new THREE.RingGeometry(8.6, 9.2, 32), runeCyan);
-  f2OuterRing.rotation.x = -Math.PI / 2;
-  f2OuterRing.position.y = f2Y + 0.025;
-  f2OuterRing.userData.nonWalkable = true;
-  rootGroup.add(f2OuterRing);
+  const f2RuneRing = new THREE.Mesh(new THREE.RingGeometry(3.4, 4.1, 28), emeraldGlow);
+  f2RuneRing.rotation.x = -Math.PI / 2;
+  f2RuneRing.position.set(-4.0, f2Y + 0.03, -2.0);
+  f2RuneRing.userData.nonWalkable = true;
+  rootGroup.add(f2RuneRing);
 
-  // Alchemy Tables stocked with glowing potions
-  for (const ax of [-8.0, 8.0]) {
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.1, 1.8), woodMat);
-    desk.position.set(ax, f2Y + 0.55, -2.5);
-    rootGroup.add(desk);
-    for (let k = -2; k <= 2; k++) {
-      const pot = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.2, 0.42, 8),
-        k % 2 === 0 ? emeraldGlow : k % 3 === 0 ? runeCyan : runeViolet
-      );
-      pot.position.set(ax + k * 0.95, f2Y + 1.32, -2.5);
-      rootGroup.add(pot);
-    }
-    colliders.push({
-      type: 'box',
-      minX: origin.x + ax - 3.0,
-      maxX: origin.x + ax + 3.0,
-      minZ: origin.z - 3.6,
-      maxZ: origin.z - 1.4,
-      minY: origin.y + f2Y - 1.0,
-      maxY: origin.y + f2Y + 4.0,
-      label: 'Meja Alkimia Penelitian',
-    });
-  }
-
-  // Crystal Experiment Circle in Center of Lab
-  const expRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.2, 24), emeraldGlow);
-  expRing.rotation.x = -Math.PI / 2;
-  expRing.position.set(0, f2Y + 0.03, -2.5);
-  expRing.userData.nonWalkable = true;
-  const expCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.95), runeCyan);
-  expCrystal.position.set(0, f2Y + 2.1, -2.5);
-  rootGroup.add(expRing, expCrystal);
-  animatedParts.push({ mesh: expCrystal, mode: 'spinY', speed: 1.8, baseY: f2Y + 2.1, phase: 0.4 });
-  colliders.push({
-    type: 'circle',
-    x: origin.x,
-    z: origin.z - 2.5,
-    radius: 1.2,
-    minY: origin.y + f2Y - 1.0,
-    maxY: origin.y + f2Y + 4.5,
-    label: 'Kristal Eksperimen Inti',
-  });
-
-  // Indoor Mantra Combat Training Zone (South Half of Floor 2: ring decals beneath attackable dummies)
-  const trainingDummySpawns: InteriorTrainingDummySpawn[] = [
-    {
-      id: 'mage_indoor_dummy_1',
-      name: 'Arcane Target Dummy West',
-      nameId: 'Dummy Latihan Sihir Barat',
-      x: origin.x - 5.0,
-      y: origin.y + f2Y,
-      z: origin.z + 7.5,
-    },
-    {
-      id: 'mage_indoor_dummy_2',
-      name: 'Arcane Target Dummy East',
-      nameId: 'Dummy Latihan Sihir Timur',
-      x: origin.x + 5.0,
-      y: origin.y + f2Y,
-      z: origin.z + 7.5,
-    },
-  ];
-  for (const dx of [-5.0, 5.0]) {
-    const pad = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.9, 20), runeViolet);
-    pad.rotation.x = -Math.PI / 2;
-    pad.position.set(dx, f2Y + 0.03, 7.5);
-    pad.userData.nonWalkable = true;
-    rootGroup.add(pad);
-  }
-
-  // Archmage Pyro & Training Apprentice on Floor 2
   const pyro = createNpcModel({
     archetype: 'scholar_mage',
     theme: 'mage_tower',
@@ -4276,9 +4537,95 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     variantSeed: 2,
     indicator: 'dialogue',
   });
-  pyro.position.set(0, f2Y, -7.2);
-  pyro.rotation.y = 0;
+  pyro.position.set(-4.0, f2Y, -2.0);
+  pyro.rotation.y = 0.25;
+  rootGroup.add(pyro);
+  npcs.push({
+    id: 'mt_indoor_pyro',
+    name: 'Archmage Pyro',
+    nameId: 'Archmage Pyro (Lab Alkimia & Arena)',
+    role: 'Ahli Alkimia & Tempur Sihir',
+    archetype: 'scholar_mage',
+    interactable: true,
+    group: pyro,
+    position: [origin.x - 4.0, origin.y + f2Y, origin.z - 2.0],
+    dialogueId: 'archmage_pyro',
+    icon: '🔥',
+  });
 
+  // F2 NE Lab Alkimia: Bubbling Glowing Cauldron, Potion Workbench & Bottle Racks
+  const cauldron = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 14, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.35 })
+  );
+  cauldron.position.set(12.0, f2Y + 1.0, -9.5);
+  const cauldronBrew = new THREE.Mesh(new THREE.CircleGeometry(0.95, 14), emeraldGlow);
+  cauldronBrew.rotation.x = -Math.PI / 2;
+  cauldronBrew.position.set(12.0, f2Y + 1.38, -9.5);
+  const alchemyTable = createCarvedLeggedTableMesh(3.8, 2.0, woodMat, goldMat, 0x059669, 'banquet');
+  alchemyTable.position.set(11.5, f2Y, -15.5);
+  rootGroup.add(cauldron, cauldronBrew, alchemyTable);
+  for (let p = 0; p < 5; p++) {
+    const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.45, 8), p % 2 === 0 ? runeCyan : emeraldGlow);
+    vial.position.set(10.1 + p * 0.7, f2Y + 1.25, -15.5);
+    rootGroup.add(vial);
+  }
+  colliders.push(
+    {
+      type: 'circle',
+      x: origin.x + 12.0,
+      z: origin.z - 9.5,
+      radius: 1.45,
+      minY: origin.y + f2Y - 0.5,
+      maxY: origin.y + f2Y + 3.0,
+      label: 'Kuali Alkimia Mendidih',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 9.4,
+      maxX: origin.x + 13.6,
+      minZ: origin.z - 16.7,
+      maxZ: origin.z - 14.3,
+      minY: origin.y + f2Y - 0.5,
+      maxY: origin.y + f2Y + 2.5,
+      label: 'Meja Kerja Ramuan Alkimia',
+    }
+  );
+
+  // F2 SE Magic Training Room: 3 Attackable Target Dummies + Apprentice
+  const trainingDummySpawns: InteriorTrainingDummySpawn[] = [
+    {
+      id: 'mage_indoor_dummy_1',
+      name: 'Arcane Target Dummy North',
+      nameId: 'Boneka Latihan Mantra Utara',
+      x: origin.x + 11.0,
+      y: origin.y + f2Y,
+      z: origin.z + 4.5,
+    },
+    {
+      id: 'mage_indoor_dummy_2',
+      name: 'Arcane Target Dummy Center',
+      nameId: 'Boneka Latihan Mantra Tengah',
+      x: origin.x + 15.0,
+      y: origin.y + f2Y,
+      z: origin.z + 8.5,
+    },
+    {
+      id: 'mage_indoor_dummy_3',
+      name: 'Arcane Target Dummy South',
+      nameId: 'Boneka Latihan Mantra Selatan',
+      x: origin.x + 11.0,
+      y: origin.y + f2Y,
+      z: origin.z + 12.5,
+    },
+  ];
+  for (const d of trainingDummySpawns) {
+    const pad = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.55, 20), runeViolet);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(d.x - origin.x, f2Y + 0.03, d.z - origin.z);
+    pad.userData.nonWalkable = true;
+    rootGroup.add(pad);
+  }
   const apprentice = createNpcModel({
     archetype: 'scholar_mage',
     theme: 'mage_tower',
@@ -4286,167 +4633,333 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     variantSeed: 7,
     indicator: 'none',
   });
-  apprentice.position.set(1.2, f2Y, 3.0);
-  apprentice.rotation.y = Math.atan2(3.8, 4.5);
-
-  rootGroup.add(pyro, apprentice);
-  npcs.push(
-    {
-      id: 'mt_indoor_pyro',
-      name: 'Archmage Pyro',
-      nameId: 'Archmage Pyro (Lab Penelitian & Latihan)',
-      role: 'Ahli Alkimia & Tempur Sihir',
-      archetype: 'scholar_mage',
-      interactable: true,
-      group: pyro,
-      position: [origin.x, origin.y + f2Y, origin.z - 7.2],
-      dialogueId: 'archmage_pyro',
-      icon: '🔥',
-    },
-    {
-      id: 'mt_indoor_apprentice',
-      name: 'Murid Penyihir Menara',
-      nameId: 'Murid Akademi Menara',
-      role: 'Penyihir Latihan Lab',
-      archetype: 'scholar_mage',
-      interactable: false,
-      workActivity: 'casting_practice',
-      group: apprentice,
-      position: [origin.x + 1.2, origin.y + f2Y, origin.z + 3.0],
-      dialogueId: 'archmage_pyro',
-    }
-  );
+  apprentice.position.set(6.5, f2Y, 8.5);
+  apprentice.rotation.y = Math.PI * 0.5;
+  rootGroup.add(apprentice);
+  npcs.push({
+    id: 'mt_indoor_apprentice',
+    name: 'Murid Penyihir Menara',
+    nameId: 'Murid Akademi Menara',
+    role: 'Penyihir Latihan Mantra',
+    archetype: 'scholar_mage',
+    interactable: false,
+    workActivity: 'casting_practice',
+    group: apprentice,
+    position: [origin.x + 6.5, origin.y + f2Y, origin.z + 8.5],
+    dialogueId: 'archmage_pyro',
+  });
 
   // -----------------------------------------------------------
-  // FLOOR 3 (localY = 28): ARCHMAGE OBSERVATORY SANCTUM
+  // FLOOR 3 (localY = 16): ASRAMA PENYIHIR & DEWAN SIHIR + PENEMPAAN STAF
   // -----------------------------------------------------------
-  const f3Y = floorStep * 2; // 28
+  const f3Y = floorStep * 2; // 16
   const floor3Mesh = new THREE.Mesh(slottedFloorGeo, darkStone);
-  floor3Mesh.position.y = f3Y - 0.5;
+  floor3Mesh.position.y = f3Y - 0.45;
   floor3Mesh.receiveShadow = true;
   floor3Mesh.userData.walkableSurface = true;
   rootGroup.add(floor3Mesh);
 
-  const wall3 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 28, 1, true), wallStoneMat);
+  const wall3 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, floorStep, 32, 1, true), wallStoneMat);
   wall3.position.y = f3Y + floorStep * 0.5;
   wall3.userData.nonWalkable = true;
   rootGroup.add(wall3);
-  addMageWallSconces(f3Y, runeCyan);
+  addMageFloorAmbiance(f3Y, starGoldGlow, 0xfbbf24);
+  addEastWingPartitions('f3', f3Y, floorStep, 'Kamar Tidur Penyihir', 'Ruang Dewan Sihir & Penempaan Staf');
 
-  const f3RuneRing = new THREE.Mesh(new THREE.RingGeometry(5.6, 6.2, 32), runeViolet);
-  f3RuneRing.rotation.x = -Math.PI / 2;
-  f3RuneRing.position.y = f3Y + 0.03;
-  f3RuneRing.userData.nonWalkable = true;
-  rootGroup.add(f3RuneRing);
+  const f3HallCarpet = createCarpetMesh(5.6, 22.0, 0x1e3a8a, 0xf59e0b);
+  f3HallCarpet.position.set(-4.0, f3Y, 0);
+  const f3Painting = createWallPaintingMesh(3.2, 2.2, goldMat, 0x312e81, 0x38bdf8);
+  f3Painting.position.set(2.15, f3Y + 3.5, 0);
+  f3Painting.rotation.y = -Math.PI * 0.5;
+  rootGroup.add(f3HallCarpet, f3Painting);
 
-  // Starry Observatory Dome overhead
-  const starDome = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x253052, side: THREE.DoubleSide })
+  // F3 NE Chamber: Kamar Tidur Penyihir (Canopy Beds, Wardrobes, Study Desk)
+  const dormRug = createCarpetMesh(9.5, 13.0, 0x312e81, 0xfbbf24);
+  dormRug.position.set(11.5, f3Y, -10.0);
+  const dormBed1 = createCanopyBedMesh(woodMat, 0x1d4ed8, goldMat);
+  dormBed1.position.set(16.0, f3Y, -14.5);
+  dormBed1.rotation.y = -Math.PI * 0.5;
+  const dormBed2 = createCanopyBedMesh(woodMat, 0x6d28d9, goldMat);
+  dormBed2.position.set(17.2, f3Y, -5.5);
+  dormBed2.rotation.y = -Math.PI * 0.5;
+  const dormWardrobe = createWardrobeMesh(woodMat, goldMat);
+  dormWardrobe.position.set(7.5, f3Y, -17.5);
+  const dormDesk = createStudyDeskMesh(woodMat, goldMat);
+  dormDesk.position.set(7.5, f3Y, -3.5);
+  rootGroup.add(dormRug, dormBed1, dormBed2, dormWardrobe, dormDesk);
+  colliders.push(
+    {
+      type: 'box',
+      minX: origin.x + 13.4,
+      maxX: origin.x + 18.6,
+      minZ: origin.z - 16.8,
+      maxZ: origin.z - 12.2,
+      minY: origin.y + f3Y - 0.5,
+      maxY: origin.y + f3Y + 4.5,
+      label: 'Ranjang Kanopi Penyihir 1',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 14.6,
+      maxX: origin.x + 19.8,
+      minZ: origin.z - 7.8,
+      maxZ: origin.z - 3.2,
+      minY: origin.y + f3Y - 0.5,
+      maxY: origin.y + f3Y + 4.5,
+      label: 'Ranjang Kanopi Penyihir 2',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 5.8,
+      maxX: origin.x + 9.2,
+      minZ: origin.z - 18.8,
+      maxZ: origin.z - 16.2,
+      minY: origin.y + f3Y - 0.5,
+      maxY: origin.y + f3Y + 4.0,
+      label: 'Lemari Pakaian Penyihir',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 6.0,
+      maxX: origin.x + 9.0,
+      minZ: origin.z - 4.7,
+      maxZ: origin.z - 2.3,
+      minY: origin.y + f3Y - 0.5,
+      maxY: origin.y + f3Y + 2.5,
+      label: 'Meja Belajar Penyihir',
+    }
   );
-  starDome.position.y = f3Y + floorStep - 0.4;
-  starDome.scale.set(1, 0.55, 1);
-  rootGroup.add(starDome);
 
-  // Floating Constellation Rings spinning overhead
-  const constRing1 = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.14, 8, 32), goldMat);
-  constRing1.position.set(0, f3Y + 9.2, 0);
+  // F3 SE Chamber: Ruang Dewan Sihir & Penempaan Staf (Council Table, Chairs, Crystal Anvil & Staff Rack)
+  const councilTbl = createCarvedLeggedTableMesh(4.4, 4.4, woodMat, goldMat, 0x312e81, 'council');
+  councilTbl.position.set(10.0, f3Y, 8.5);
+  rootGroup.add(councilTbl);
+  for (const [cx, cz, rot] of [
+    [10.0, 5.2, 0],
+    [10.0, 11.8, Math.PI],
+    [6.7, 8.5, Math.PI * 0.5],
+    [13.3, 8.5, -Math.PI * 0.5],
+  ]) {
+    const cChair = createChairMesh(woodMat, 0x312e81);
+    cChair.position.set(cx, f3Y, cz);
+    cChair.rotation.y = rot;
+    rootGroup.add(cChair);
+  }
+  const crystalAnvil = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.9), runeCyan);
+  crystalAnvil.position.set(17.0, f3Y + 0.5, 6.0);
+  const staffRack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.8, 2.4), woodMat);
+  staffRack.position.set(17.5, f3Y + 1.4, 10.5);
+  const staffOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), starGoldGlow);
+  staffOrb.position.set(17.5, f3Y + 2.95, 10.5);
+  rootGroup.add(crystalAnvil, staffRack, staffOrb);
+  colliders.push(
+    {
+      type: 'box',
+      minX: origin.x + 7.6,
+      maxX: origin.x + 12.4,
+      minZ: origin.z + 6.1,
+      maxZ: origin.z + 10.9,
+      minY: origin.y + f3Y - 0.5,
+      maxY: origin.y + f3Y + 2.5,
+      label: 'Meja Dewan Konstelasi',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 16.0,
+      maxX: origin.x + 18.2,
+      minZ: origin.z + 5.2,
+      maxZ: origin.z + 11.9,
+      minY: origin.y + f3Y - 0.5,
+      maxY: origin.y + f3Y + 3.5,
+      label: 'Paron Kristal & Rak Staf Sihir',
+    }
+  );
+
+  // -----------------------------------------------------------
+  // FLOOR 4 (localY = 24, PUNCAK): OBSERVATORIUM AGUNG & RUANG ARCHMAGE
+  // -----------------------------------------------------------
+  const f4Y = floorStep * 3; // 24
+  const floor4Mesh = new THREE.Mesh(slottedFloorGeo, slateMat);
+  floor4Mesh.position.y = f4Y - 0.45;
+  floor4Mesh.receiveShadow = true;
+  floor4Mesh.userData.walkableSurface = true;
+  rootGroup.add(floor4Mesh);
+
+  const f4WallH = 9.2;
+  const wall4 = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, f4WallH, 32, 1, true), wallStoneMat);
+  wall4.position.y = f4Y + f4WallH * 0.5;
+  wall4.userData.nonWalkable = true;
+  rootGroup.add(wall4);
+  addMageFloorAmbiance(f4Y, runeCyan, 0x38bdf8);
+  addEastWingPartitions('f4', f4Y, f4WallH - 1.2, 'Ruang Kerja Pribadi Grand Mage', null);
+
+  // Study Ceiling Capping F4 NE Sanctum Room neatly below dome curve
+  const studyCeil = new THREE.Mesh(new THREE.BoxGeometry(20.0, 0.4, 22.0), darkStone);
+  studyCeil.position.set(12.5, f4Y + f4WallH - 1.0, -11.5);
+  studyCeil.userData.nonWalkable = true;
+  rootGroup.add(studyCeil);
+
+  // Illuminated Starlit Celestial Dome Overhead (light royal twilight + glowing stars)
+  const starDome = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x263869, side: THREE.DoubleSide })
+  );
+  starDome.position.y = f4Y + f4WallH - 0.2;
+  starDome.scale.set(1, 0.52, 1);
+  const domeRim = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.2, 0.35, 8, 40), goldMat);
+  domeRim.rotation.x = Math.PI / 2;
+  domeRim.position.y = f4Y + f4WallH - 0.2;
+  rootGroup.add(starDome, domeRim);
+  for (let s = 0; s < 16; s++) {
+    const sa = (s / 16) * Math.PI * 2;
+    const sr = 6.5 + (s % 3) * 5.0;
+    const starGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), starGoldGlow);
+    const domeH = Math.sqrt(Math.max(1, radius * radius - sr * sr)) * 0.5;
+    starGem.position.set(Math.cos(sa) * sr, f4Y + f4WallH + domeH - 0.5, Math.sin(sa) * sr);
+    rootGroup.add(starGem);
+  }
+
+  // Rotating Celestial Solar Orrery + Constellation Rings at West Observatory Hub (-4.5, f4Y, 0)
+  const f4RuneRing = new THREE.Mesh(new THREE.RingGeometry(5.2, 6.0, 32), runeCyan);
+  f4RuneRing.rotation.x = -Math.PI / 2;
+  f4RuneRing.position.set(-4.5, f4Y + 0.03, 0);
+  f4RuneRing.userData.nonWalkable = true;
+  const constRing1 = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.14, 8, 32), goldMat);
+  constRing1.position.set(-4.5, f4Y + 6.4, 0);
   constRing1.rotation.x = 0.55;
-  const constRing2 = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.12, 8, 28), runeCyan);
-  constRing2.position.set(0, f3Y + 9.2, 0);
+  const constRing2 = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.12, 8, 28), runeCyan);
+  constRing2.position.set(-4.5, f4Y + 6.4, 0);
   constRing2.rotation.y = 0.7;
-  const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.85), runeCyan);
-  starCore.position.set(0, f3Y + 9.2, 0);
-  rootGroup.add(constRing1, constRing2, starCore);
-  animatedParts.push({ mesh: constRing1, mode: 'tiltSpin', speed: 0.45, baseY: f3Y + 9.2, phase: 0 });
-  animatedParts.push({ mesh: constRing2, mode: 'spinY', speed: -0.75, baseY: f3Y + 9.2, phase: 1.0 });
-  animatedParts.push({ mesh: starCore, mode: 'spinY', speed: 1.4, baseY: f3Y + 9.2, phase: 2.0 });
+  const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.85), starGoldGlow);
+  starCore.position.set(-4.5, f4Y + 6.4, 0);
+  rootGroup.add(f4RuneRing, constRing1, constRing2, starCore);
+  animatedParts.push({ mesh: constRing1, mode: 'tiltSpin', speed: 0.45, baseY: f4Y + 6.4, phase: 0 });
+  animatedParts.push({ mesh: constRing2, mode: 'spinY', speed: -0.75, baseY: f4Y + 6.4, phase: 1.0 });
+  animatedParts.push({ mesh: starCore, mode: 'spinY', speed: 1.4, baseY: f4Y + 6.4, phase: 2.0 });
 
-  // Giant Brass Telescope facing North Cosmos
+  // Giant Brass Astronomical Telescope
   const teleStand = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 1.3, 3.2, 8), goldMat);
-  teleStand.position.set(-4.8, f3Y + 1.6, -4.0);
+  teleStand.position.set(-5.0, f4Y + 1.6, -5.5);
   const teleTube = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.45, 7.6, 12), goldMat);
-  teleTube.position.set(-4.8, f3Y + 4.0, -5.2);
+  teleTube.position.set(-5.0, f4Y + 4.0, -6.7);
   teleTube.rotation.x = -0.62;
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.7, 16), runeCyan);
-  lens.position.set(-4.8, f3Y + 6.2, -7.4);
+  lens.position.set(-5.0, f4Y + 6.2, -8.9);
   lens.rotation.x = -0.62;
   rootGroup.add(teleStand, teleTube, lens);
   colliders.push({
     type: 'circle',
-    x: origin.x - 4.8,
-    z: origin.z - 4.0,
-    radius: 1.6,
-    minY: origin.y + f3Y - 1.0,
-    maxY: origin.y + f3Y + 8.0,
+    x: origin.x - 5.0,
+    z: origin.z - 5.5,
+    radius: 1.65,
+    minY: origin.y + f4Y - 0.5,
+    maxY: origin.y + f4Y + 8.0,
     label: 'Teleskop Raksasa Observatorium',
   });
 
-  // Secret Arcane Spell Table in Center of Sanctum
-  const secretTable = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.8, 1.15, 8), darkStone);
-  secretTable.position.set(1.5, f3Y + 0.58, 1.0);
+  // Secret Arcane Spell Pedestal
+  const secretTable = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 1.1, 8), darkStone);
+  secretTable.position.set(10.0, f4Y + 0.55, 7.5);
   const spellTome = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 1.0), runeViolet);
-  spellTome.position.set(1.5, f3Y + 1.38, 1.0);
+  spellTome.position.set(10.0, f4Y + 1.38, 7.5);
   rootGroup.add(secretTable, spellTome);
-  animatedParts.push({ mesh: spellTome, mode: 'bobY', speed: 2.2, baseY: f3Y + 1.42, phase: 0 });
+  animatedParts.push({ mesh: spellTome, mode: 'bobY', speed: 2.2, baseY: f4Y + 1.42, phase: 0 });
   colliders.push({
     type: 'circle',
-    x: origin.x + 1.5,
-    z: origin.z + 1.0,
-    radius: 2.8,
-    minY: origin.y + f3Y - 1.0,
-    maxY: origin.y + f3Y + 5.0,
-    label: 'Meja Mantra Rahasia',
+    x: origin.x + 10.0,
+    z: origin.z + 7.5,
+    radius: 2.4,
+    minY: origin.y + f4Y - 0.5,
+    maxY: origin.y + f4Y + 5.0,
+    label: 'Meja Mantra Rahasia Observatorium',
   });
 
-  const sanctumChest = createChestProp('chest_mage_sanctum', 8.5, f3Y, -5.5, origin, colliders);
+  // F4 NE Sanctum Study: Grand Mage Study Desk, Legendary Bookcases & Sanctum Chest
+  const studyRug = createCarpetMesh(9.0, 12.0, 0x312e81, 0xfbbf24);
+  studyRug.position.set(11.5, f4Y, -9.5);
+  const studyDesk = createStudyDeskMesh(woodMat, goldMat);
+  studyDesk.position.set(11.5, f4Y, -9.0);
+  const studyChair = createChairMesh(woodMat, 0x312e81);
+  studyChair.position.set(11.5, f4Y, -10.8);
+  const sanctumShelf = createLargeBookcase(4.2, 6.4, woodMat, libBookColors);
+  sanctumShelf.position.set(18.5, f4Y, -9.5);
+  sanctumShelf.rotation.y = -Math.PI * 0.5;
+  rootGroup.add(studyRug, studyDesk, studyChair, sanctumShelf);
+  colliders.push(
+    {
+      type: 'box',
+      minX: origin.x + 9.8,
+      maxX: origin.x + 13.2,
+      minZ: origin.z - 11.4,
+      maxZ: origin.z - 7.6,
+      minY: origin.y + f4Y - 0.5,
+      maxY: origin.y + f4Y + 2.8,
+      label: 'Meja Kerja Grand Mage',
+    },
+    {
+      type: 'box',
+      minX: origin.x + 17.4,
+      maxX: origin.x + 19.6,
+      minZ: origin.z - 11.8,
+      maxZ: origin.z - 7.2,
+      minY: origin.y + f4Y - 0.5,
+      maxY: origin.y + f4Y + 7.0,
+      label: 'Rak Kitab Legendaris Grand Mage',
+    }
+  );
+  const sanctumChest = createChestProp('chest_mage_sanctum', 10.5, f4Y, -16.0, origin, colliders);
   rootGroup.add(sanctumChest.group);
   chests.push(sanctumChest);
 
-  // Continuous Walkable Arcane Spiral Staircases connecting all 4 floors on West Arc (manual climbing only — 0 floor teleport pads)
-  addTowerSpiralStairs(rootGroup, colliders, origin, f0Y, f1Y, 11.5, 14.5, -1.10, 1.10, 28, darkStone, goldMat);
-  addTowerSpiralStairs(rootGroup, colliders, origin, f1Y, f2Y, 11.5, 14.5, -1.10, 1.10, 28, slateMat, goldMat);
-  addTowerSpiralStairs(rootGroup, colliders, origin, f2Y, f3Y, 11.5, 14.5, -1.10, 1.10, 28, darkStone, goldMat);
+  // Continuous Smooth Spiral Staircases connecting B1 -> F1 -> F2 -> F3 -> F4 along West Arc (0 floor teleport pads)
+  addTowerSpiralStairs(rootGroup, colliders, origin, f0Y, f1Y, stairInnerR, stairOuterR, -1.05, 1.05, 22, darkStone, goldMat, stairZones);
+  addTowerSpiralStairs(rootGroup, colliders, origin, f1Y, f2Y, stairInnerR, stairOuterR, -1.05, 1.05, 22, slateMat, goldMat, stairZones);
+  addTowerSpiralStairs(rootGroup, colliders, origin, f2Y, f3Y, stairInnerR, stairOuterR, -1.05, 1.05, 22, darkStone, goldMat, stairZones);
+  addTowerSpiralStairs(rootGroup, colliders, origin, f3Y, f4Y, stairInnerR, stairOuterR, -1.05, 1.05, 22, slateMat, goldMat, stairZones);
 
   const portals: InteriorPortalDef[] = [];
 
   const room: InteriorRoom = {
     id: 'mage_tower_interior',
-    name: 'Mage Tower Puncak Halilintar',
+    name: 'Grand Mage Tower Puncak Halilintar',
     exteriorName: 'Pelataran Mage Tower',
     rootGroup,
     origin,
     baseFloorY: origin.y,
     minFloorY: origin.y + f0Y,
-    maxCeilingY: origin.y + f3Y + floorStep + 4.0,
-    dimensions: { width: radius * 2, depth: radius * 2, height: floorStep * 4, radius },
+    maxCeilingY: origin.y + f4Y + 13.5,
+    dimensions: { width: radius * 2, depth: radius * 2, height: floorStep * 5, radius },
     colliders,
+    doors,
+    stairZones,
     walkableMeshes: [],
     npcs,
     chests,
     trainingDummySpawns,
     ambientSkyHex: 0xe0e7ff,
     ambientGroundHex: 0x3b446b,
-    ambientIntensity: 1.2,
-    hemiIntensity: 1.35,
+    ambientIntensity: 1.25,
+    hemiIntensity: 1.4,
     dirIntensity: 1.15,
     bgHex: 0x202742,
     fogHex: 0x202742,
     animatedParts,
     getFallbackFloorY: (_wx, wy, _wz) => {
       const localY = wy - origin.y;
-      if (localY >= f3Y - 6) return origin.y + f3Y;
-      if (localY >= f2Y - 6) return origin.y + f2Y;
-      if (localY >= f1Y - 6) return origin.y + f1Y;
+      if (localY >= f4Y - 4.0) return origin.y + f4Y;
+      if (localY >= f3Y - 4.0) return origin.y + f3Y;
+      if (localY >= f2Y - 4.0) return origin.y + f2Y;
+      if (localY >= f1Y - 4.0) return origin.y + f1Y;
       return origin.y + f0Y;
     },
     getFloorHeight: (wx, wy, wz) => sampleRoomFloorHeight(room, wx, wy, wz),
     getFloorLabel: (wy) => {
       const localY = wy - origin.y;
-      if (localY >= f3Y - 4.5) return 'Lantai 3: Observatorium Agung';
-      if (localY >= f2Y - 4.5) return 'Lantai 2: Lab & Ruang Latihan';
-      if (localY >= f1Y - 4.5) return 'Lantai 1: Perpustakaan Agung';
-      return 'Basement: Arcane Vault';
+      if (localY >= f4Y - 3.5) return 'Lantai 4: Observatorium Agung & Ruang Archmage';
+      if (localY >= f3Y - 3.5) return 'Lantai 3: Asrama Penyihir & Dewan Sihir';
+      if (localY >= f2Y - 3.5) return 'Lantai 2: Lab Alkimia & Arena Uji Mantra';
+      if (localY >= f1Y - 3.5) return 'Lantai 1: Grand Atrium & Perpustakaan Agung';
+      return 'Basement B1: Brankas Artefak & Segel Kuno';
     },
     clampInsideWalls: (wx, wz, r) => {
       const dx = wx - origin.x;
@@ -4472,16 +4985,19 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
       }
       const refY = anchorY - origin.y;
       let floorMin = f0Y;
-      let ceilMax = f0Y + floorStep - 0.85;
-      if (refY >= f3Y - 4) {
+      let ceilMax = f0Y + floorStep - 0.75;
+      if (refY >= f4Y - 3.5) {
+        floorMin = f4Y;
+        ceilMax = f4Y + 12.0;
+      } else if (refY >= f3Y - 3.5) {
         floorMin = f3Y;
-        ceilMax = f3Y + floorStep + 3.0;
-      } else if (refY >= f2Y - 4) {
+        ceilMax = f3Y + floorStep - 0.75;
+      } else if (refY >= f2Y - 3.5) {
         floorMin = f2Y;
-        ceilMax = f2Y + floorStep - 0.85;
-      } else if (refY >= f1Y - 4) {
+        ceilMax = f2Y + floorStep - 0.75;
+      } else if (refY >= f1Y - 3.5) {
         floorMin = f1Y;
-        ceilMax = f1Y + floorStep - 0.85;
+        ceilMax = f1Y + floorStep - 0.75;
       }
       camPos.y = THREE.MathUtils.clamp(camPos.y, origin.y + floorMin + 0.65, origin.y + ceilMax);
     },
@@ -4489,7 +5005,12 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
 
   finalizeInteriorRoom(room);
 
-  return { room, portals };
+  return {
+    room,
+    exitPos: { x: origin.x, y: origin.y, z: origin.z + radius - 2.4 },
+    spawnInPos: { x: origin.x, y: origin.y + 0.05, z: origin.z + radius - 6.2, rotationY: Math.PI },
+    portals,
+  };
 }
 
 // ============================================================================
@@ -4546,7 +5067,7 @@ export class InteriorManager {
           customEntryOffset: {
             x: 0,
             y: 0.05,
-            z: 14.5,
+            z: 17.8,
             rotationY: Math.PI,
           },
         },

@@ -91,9 +91,9 @@ export function applyUnifiedSwimPose(
 
     // 1. Horizontal freestyle swim pitch (~70 deg = 1.22 rad) + subtle shoulder roll
     const targetPitchX = 1.22;
-    const targetRollZ = Math.sin(phase) * (isSprintSwim ? 0.12 : 0.08);
-    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetPitchX, 0.24);
-    playerMesh.group.rotation.z = THREE.MathUtils.lerp(playerMesh.group.rotation.z, targetRollZ, 0.18);
+    const targetRollZ = Math.sin(phase) * (isSprintSwim ? 0.10 : 0.06);
+    playerMesh.group.rotation.x = THREE.MathUtils.lerp(playerMesh.group.rotation.x, targetPitchX, 0.38);
+    playerMesh.group.rotation.z = THREE.MathUtils.lerp(playerMesh.group.rotation.z, targetRollZ, 0.22);
 
     // Keep chest centered over actual player (X, Z) so water ripples ring the swimmer cleanly
     if (playerPosX !== undefined && playerPosZ !== undefined) {
@@ -102,26 +102,26 @@ export function applyUnifiedSwimPose(
       playerMesh.group.position.z = playerPosZ - Math.cos(playerRotationY) * centerBackShift;
     }
 
-    // Align back & shoulders slightly beneath water surface while keeping head above waterline
-    const strokeBob = Math.sin(phase * 2.0) * 0.035;
+    // Align back & shoulders slightly below waterline so hips/waist/legs stay 100% submerged while head stays above water
+    const strokeBob = Math.sin(phase * 2.0) * 0.025;
     if (waterSurfaceY !== undefined) {
-      const desiredY = waterSurfaceY - profile.shoulderY * Math.cos(Math.max(0.25, playerMesh.group.rotation.x)) - 0.04;
-      playerMesh.group.position.y = Math.max(playerPosY - 0.04, desiredY) + strokeBob;
+      const desiredY = waterSurfaceY - profile.shoulderY * Math.cos(Math.max(0.25, playerMesh.group.rotation.x)) - 0.16;
+      playerMesh.group.position.y = Math.max(playerPosY - 0.12, desiredY) + strokeBob;
     } else {
       const pitchBlend = THREE.MathUtils.clamp(playerMesh.group.rotation.x / targetPitchX, 0, 1);
-      playerMesh.group.position.y = playerPosY + pitchBlend * profile.swimHeightCompY + strokeBob;
+      playerMesh.group.position.y = playerPosY + pitchBlend * (profile.swimHeightCompY - 0.12) + strokeBob;
     }
 
-    // 2. Head tilted back so character looks forward over the water
+    // 2. Head tilted back so character looks forward with face comfortably above water
     if (playerMesh.head) {
       playerMesh.head.position.set(
         0,
-        THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.2),
-        THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.2)
+        THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.25),
+        THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.25)
       );
-      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.88, 0.24);
-      playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.2);
-      playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.2);
+      playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.92, 0.34);
+      playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.25);
+      playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.25);
     }
 
     // 3. Compact Alternating Freestyle Front-Crawl Arm Strokes (tight near torso, never T-pose)

@@ -140,6 +140,7 @@ export interface WorldCollider {
   x?: number;
   z?: number;
   radius?: number;
+  isStairFoundation?: boolean;
   label?: string;
 }
 

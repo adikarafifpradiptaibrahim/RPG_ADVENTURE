@@ -15334,8 +15334,35 @@ export class GameEngine {
       const playerRadius = 0.65;
       let resX = candidateX;
       let resZ = candidateZ;
+      const inActiveStair = Boolean(
+        activeRoom.stairZones?.some((sz) => {
+          const curY = this.playerPos.y;
+          const minY = Math.min(sz.startY, sz.endY);
+          const maxY = Math.max(sz.startY, sz.endY);
+          if (curY < minY - 1.2 || curY > maxY + 1.4) return false;
+          if (sz.kind === 'linear') {
+            const mX = sz.axis === 'x' ? 0.8 : 0.2;
+            const mZ = sz.axis === 'z' ? 0.8 : 0.2;
+            return resX >= sz.minX - mX && resX <= sz.maxX + mX && resZ >= sz.minZ - mZ && resZ <= sz.maxZ + mZ;
+          }
+          const dxS = resX - sz.centerX;
+          const dzS = resZ - sz.centerZ;
+          const distR = Math.hypot(dxS, dzS);
+          if (distR < sz.minR - 0.15 || distR > sz.maxR + 0.15) return false;
+          const ang = Math.atan2(dzS, -dxS);
+          return ang >= sz.startAngle - 0.22 && ang <= sz.endAngle + 0.22;
+        })
+      );
       for (let pass = 0; pass < 2; pass++) {
         for (const col of activeRoom.colliders) {
+          if (
+            inActiveStair &&
+            (col.isStairFoundation ||
+              col.label?.includes('Fondasi') ||
+              col.label?.includes('Tepi Lubang Tangga'))
+          ) {
+            continue;
+          }
           const playerMinY = this.playerPos.y;
           const playerMaxY = playerMinY + 1.8;
           if (col.maxY !== undefined && playerMinY >= col.maxY - 0.25) continue;
@@ -16202,7 +16229,7 @@ export class GameEngine {
       if (this.isSwimming) {
         const shoulderSubmerge = this.charClass === 'rogue' ? 1.38 : 1.64;
         const targetFloatY = isMoving
-          ? this.activeWaterSurfaceY - (this.charClass === 'rogue' ? 0.55 : 0.62)
+          ? this.activeWaterSurfaceY - (this.charClass === 'rogue' ? 0.68 : 0.78)
           : this.activeWaterSurfaceY - shoulderSubmerge;
         const hoppingOut = this.playerVel.y > 0.25 && this.playerPos.y > targetFloatY + 0.12;
         if (!hoppingOut) {
