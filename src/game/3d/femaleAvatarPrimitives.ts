@@ -19,46 +19,46 @@ interface FemaleFacePalette {
 
 const FEMALE_FACE_PALETTES: Record<FemaleFaceRole, FemaleFacePalette> = {
   knight: {
-    skinBase: '#fce0ca',
-    skinHex: 0xfce0ca,
-    browColor: '#a6742b',
-    lashColor: '#1f1512',
-    irisDeep: '#1e3a8a',
-    irisMid: '#2563eb',
-    irisGlow: '#93c5fd',
-    blushRgba: 'rgba(232, 118, 128, 0.11)',
-    lipUpper: '#d46375',
-    lipLower: '#e67d8e',
-    lipCrease: '#7a2538',
-    lipHighlightRgba: 'rgba(255, 240, 244, 0.62)',
+    skinBase: '#fddcc2',
+    skinHex: 0xfddcc2,
+    browColor: '#9a6523',
+    lashColor: '#261812',
+    irisDeep: '#1d4ed8',
+    irisMid: '#38bdf8',
+    irisGlow: '#e0f2fe',
+    blushRgba: 'rgba(240, 128, 134, 0.16)',
+    lipUpper: '#d46b6b',
+    lipLower: '#e07a7a',
+    lipCrease: '#7d2f36',
+    lipHighlightRgba: 'rgba(255, 240, 242, 0.62)',
   },
   mage: {
-    skinBase: '#fce0ca',
-    skinHex: 0xfce0ca,
-    browColor: '#7b61b5',
-    lashColor: '#1c1229',
-    irisDeep: '#4c1d95',
-    irisMid: '#9333ea',
-    irisGlow: '#f0abfc',
-    blushRgba: 'rgba(220, 112, 152, 0.11)',
-    lipUpper: '#9d3c72',
-    lipLower: '#be5690',
-    lipCrease: '#5c1841',
-    lipHighlightRgba: 'rgba(255, 232, 248, 0.62)',
+    skinBase: '#ffece2',
+    skinHex: 0xffece2,
+    browColor: '#6d4fa8',
+    lashColor: '#1f122b',
+    irisDeep: '#581c87',
+    irisMid: '#c026d3',
+    irisGlow: '#f5d0fe',
+    blushRgba: 'rgba(224, 118, 160, 0.12)',
+    lipUpper: '#a6406c',
+    lipLower: '#b84d7a',
+    lipCrease: '#5c1939',
+    lipHighlightRgba: 'rgba(255, 232, 246, 0.66)',
   },
   rogue: {
-    skinBase: '#fce0ca',
-    skinHex: 0xfce0ca,
-    browColor: '#1e2030',
-    lashColor: '#0c0d14',
-    irisDeep: '#991b1b',
+    skinBase: '#fae2d6',
+    skinHex: 0xfae2d6,
+    browColor: '#171824',
+    lashColor: '#090a10',
+    irisDeep: '#7f1d1d',
     irisMid: '#ef4444',
-    irisGlow: '#ffe4e6',
-    blushRgba: 'rgba(224, 96, 116, 0.10)',
-    lipUpper: '#991b33',
-    lipLower: '#c42746',
-    lipCrease: '#590b1d',
-    lipHighlightRgba: 'rgba(255, 228, 235, 0.64)',
+    irisGlow: '#fecdd3',
+    blushRgba: 'rgba(220, 96, 112, 0.03)',
+    lipUpper: '#912a3e',
+    lipLower: '#a3364b',
+    lipCrease: '#52101e',
+    lipHighlightRgba: 'rgba(255, 224, 230, 0.50)',
   },
 };
 
@@ -534,7 +534,7 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
   drawCheekTint(120, 316, -0.18);
   drawCheekTint(392, 316, 0.18);
 
-  // Sleek Adult Tsurime / Feline Almond Eyes (+15% larger, ~9% closer together)
+  // Distinct per-role eye styles (+15% expressive scale, 9% closer spacing)
   const drawEye = (cx: number, isRightFace: boolean) => {
     const s = isRightFace ? 1 : -1;
     const cy = 248;
@@ -544,40 +544,79 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.scale(1.15, 1.15);
     ctx.translate(-cx, -cy);
 
-    // 1. Expressive poised arched eyebrow closer to eye
+    // 1. Role-specific eyebrows (Radiant authoritative / Sultry slim / Cold intense focus)
     ctx.strokeStyle = palette.browColor;
-    ctx.lineWidth = role === 'rogue' ? 5.6 : 5.0;
+    ctx.lineWidth = role === 'knight' ? 5.4 : role === 'mage' ? 4.3 : 5.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
     if (role === 'rogue') {
-      // Sharp angled femme-fatale Kunoichi brow
-      ctx.moveTo(cx - 44 * s, cy - 45);
-      ctx.quadraticCurveTo(cx + 8 * s, cy - 56, cx + 50 * s, cy - 63);
+      // Cold intense inner-tilted Kunoichi brow
+      ctx.moveTo(cx - 46 * s, cy - 36);
+      ctx.quadraticCurveTo(cx + 6 * s, cy - 52, cx + 52 * s, cy - 66);
     } else if (role === 'mage') {
-      // Graceful sensual arched Mystic brow
-      ctx.moveTo(cx - 44 * s, cy - 47);
-      ctx.quadraticCurveTo(cx + 4 * s, cy - 63, cx + 46 * s, cy - 50);
+      // Thin graceful dark-lavender witch arch
+      ctx.moveTo(cx - 44 * s, cy - 46);
+      ctx.quadraticCurveTo(cx + 3 * s, cy - 64, cx + 46 * s, cy - 49);
     } else {
-      // Gentle lifted confident Valkyrie brow (soft & approachable)
+      // Authoritative poised blonde-brown Valkyrie arch
       ctx.moveTo(cx - 44 * s, cy - 50);
-      ctx.quadraticCurveTo(cx + 4 * s, cy - 64, cx + 47 * s, cy - 54);
+      ctx.quadraticCurveTo(cx + 4 * s, cy - 65, cx + 47 * s, cy - 54);
     }
     ctx.stroke();
 
+    // Mage: soft violet-purple upper-lid & outer-corner eyeshadow wash
+    if (role === 'mage') {
+      ctx.save();
+      const shadowGrad = ctx.createRadialGradient(cx + 10 * s, cy - 16, 6, cx + 8 * s, cy - 12, 54);
+      shadowGrad.addColorStop(0, 'rgba(147, 51, 234, 0.34)');
+      shadowGrad.addColorStop(0.6, 'rgba(168, 85, 247, 0.18)');
+      shadowGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = shadowGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx + 6 * s, cy - 14, 52, 20, -0.14 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Rogue: crisp thin Kunoichi crimson eye makeup accent swept cleanly on outer eyelid corner
+    if (role === 'rogue') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.88)';
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + 22 * s, cy - 23);
+      ctx.quadraticCurveTo(cx + 48 * s, cy - 22, cx + 74 * s, cy - 30);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Fine upper eyelid crease shadow
-    ctx.strokeStyle = 'rgba(155, 92, 76, 0.28)';
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = 'rgba(155, 92, 76, 0.24)';
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.moveTo(cx - 42 * s, cy - 30);
-    ctx.quadraticCurveTo(cx + 2 * s, cy - 42, cx + 48 * s, cy - 28);
+    ctx.moveTo(cx - 40 * s, role === 'mage' ? cy - 26 : cy - 31);
+    ctx.quadraticCurveTo(cx + 2 * s, role === 'mage' ? cy - 36 : cy - 42, cx + 48 * s, cy - 26);
     ctx.stroke();
 
-    // 2. Narrowed horizontal feline almond sclera frame (aspect ~2.75:1)
+    // 2. Role-specific sclera cutout (Knight: open bright almond | Mage: sultry half-lidded | Rogue: sharp cat-eye tsurime)
     const defineAlmondPath = () => {
       ctx.beginPath();
-      ctx.moveTo(cx - 50 * s, cy + 7);
-      ctx.bezierCurveTo(cx - 24 * s, cy - 27, cx + 22 * s, cy - 28, cx + 56 * s, cy - 13);
-      ctx.bezierCurveTo(cx + 32 * s, cy + 20, cx - 22 * s, cy + 21, cx - 50 * s, cy + 7);
+      if (role === 'knight') {
+        ctx.moveTo(cx - 50 * s, cy + 7);
+        ctx.bezierCurveTo(cx - 24 * s, cy - 31, cx + 22 * s, cy - 31, cx + 54 * s, cy - 11);
+        ctx.bezierCurveTo(cx + 32 * s, cy + 23, cx - 22 * s, cy + 23, cx - 50 * s, cy + 7);
+      } else if (role === 'mage') {
+        // Half-lidded sultry upper curve dropping across top ~20% of iris
+        ctx.moveTo(cx - 50 * s, cy + 6);
+        ctx.bezierCurveTo(cx - 22 * s, cy - 19, cx + 22 * s, cy - 20, cx + 56 * s, cy - 12);
+        ctx.bezierCurveTo(cx + 32 * s, cy + 20, cx - 22 * s, cy + 21, cx - 50 * s, cy + 6);
+      } else {
+        // Sleek upward-slanted cat-eye / tsurime silhouette
+        ctx.moveTo(cx - 51 * s, cy + 11);
+        ctx.bezierCurveTo(cx - 22 * s, cy - 22, cx + 22 * s, cy - 26, cx + 60 * s, cy - 21);
+        ctx.bezierCurveTo(cx + 34 * s, cy + 15, cx - 20 * s, cy + 19, cx - 51 * s, cy + 11);
+      }
       ctx.closePath();
     };
 
@@ -588,21 +627,21 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.clip();
 
     // Upper eyelid inner drop shadow across sclera
-    const lidGrad = ctx.createLinearGradient(cx, cy - 28, cx, cy + 4);
-    lidGrad.addColorStop(0, 'rgba(26, 16, 36, 0.24)');
+    const lidGrad = ctx.createLinearGradient(cx, cy - 28, cx, cy + 6);
+    lidGrad.addColorStop(0, role === 'mage' ? 'rgba(42, 18, 68, 0.30)' : 'rgba(26, 16, 36, 0.22)');
     lidGrad.addColorStop(1, 'rgba(26, 16, 36, 0)');
     ctx.fillStyle = lidGrad;
-    ctx.fillRect(cx - 64, cy - 32, 128, 36);
+    ctx.fillRect(cx - 64, cy - 34, 128, 40);
 
-    // 3. Deep Jewel Iris slightly hooded under upper lid for calm mature allure
+    // 3. Vivid Jewel Iris customized per role
     const irisCx = cx + s * -1.0;
-    const irisCy = cy + 2.5;
-    const irisRx = 29;
-    const irisRy = 31;
+    const irisCy = role === 'mage' ? cy + 4.0 : role === 'rogue' ? cy + 1.5 : cy + 2.0;
+    const irisRx = role === 'knight' ? 30 : 28.5;
+    const irisRy = role === 'knight' ? 32 : 30.5;
 
     const irisGrad = ctx.createRadialGradient(irisCx, irisCy + 10, 3, irisCx, irisCy - 2, 32);
     irisGrad.addColorStop(0, palette.irisGlow);
-    irisGrad.addColorStop(role === 'rogue' ? 0.42 : 0.36, palette.irisMid);
+    irisGrad.addColorStop(role === 'rogue' ? 0.44 : 0.38, palette.irisMid);
     irisGrad.addColorStop(0.80, palette.irisDeep);
     irisGrad.addColorStop(1, '#090714');
 
@@ -611,59 +650,79 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.ellipse(irisCx, irisCy, irisRx, irisRy, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp outer dark limbal ring
     ctx.strokeStyle = 'rgba(8, 6, 18, 0.72)';
     ctx.lineWidth = 3.0;
     ctx.stroke();
 
-    // Subtle luminous lower crescent highlight inside iris
+    // Luminous lower crescent reflection
     ctx.fillStyle = palette.irisGlow;
-    ctx.globalAlpha = role === 'rogue' ? 0.72 : 0.56;
+    ctx.globalAlpha = role === 'rogue' ? 0.76 : 0.62;
     ctx.beginPath();
     ctx.ellipse(irisCx, irisCy + 13, 15, 7, 0, 0, Math.PI);
     ctx.fill();
     ctx.globalAlpha = 1.0;
 
-    // Deep sleek pupil
+    // Deep crisp pupil
     ctx.fillStyle = '#090714';
     ctx.beginPath();
-    ctx.ellipse(irisCx, irisCy - 1, 10.5, 13.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(irisCx, irisCy - 1, role === 'rogue' ? 9.5 : 10.5, 13.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Single sharp diamond/petal light reflection (punchier on Assassin)
+    // Crisp specular light catchlights (Knight gets 2 sharp highlights; Mage & Assassin get 1 sharp highlight)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.ellipse(irisCx - 10.5, irisCy - 10.5, role === 'rogue' ? 6.2 : 5.4, role === 'rogue' ? 4.4 : 3.8, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(irisCx - 10.5, irisCy - 9.5, role === 'rogue' ? 6.4 : 5.4, role === 'rogue' ? 4.4 : 3.8, -0.45, 0, Math.PI * 2);
     ctx.fill();
+
+    if (role === 'knight') {
+      ctx.beginPath();
+      ctx.arc(irisCx + 10.5, irisCy + 9.0, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
 
-    // 4. Bold Dark Winged Eyeliner + Swept Outer Corner Lashes
+    // 4. Winged Eyeliner & Lashes sculpted per role
     ctx.strokeStyle = palette.lashColor;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     ctx.beginPath();
-    ctx.moveTo(cx - 50 * s, cy + 6);
-    ctx.bezierCurveTo(cx - 22 * s, cy - 28, cx + 24 * s, cy - 30, cx + 62 * s, cy - 17);
-    ctx.lineTo(cx + 76 * s, cy - 27);
-    ctx.bezierCurveTo(cx + 60 * s, cy - 15, cx + 22 * s, cy - 22, cx - 48 * s, cy + 7);
+    if (role === 'knight') {
+      ctx.moveTo(cx - 50 * s, cy + 6);
+      ctx.bezierCurveTo(cx - 24 * s, cy - 32, cx + 22 * s, cy - 32, cx + 57 * s, cy - 13);
+      ctx.lineTo(cx + 66 * s, cy - 20);
+      ctx.bezierCurveTo(cx + 52 * s, cy - 11, cx + 20 * s, cy - 26, cx - 48 * s, cy + 7);
+    } else if (role === 'mage') {
+      ctx.moveTo(cx - 50 * s, cy + 5);
+      ctx.bezierCurveTo(cx - 22 * s, cy - 21, cx + 22 * s, cy - 22, cx + 60 * s, cy - 14);
+      ctx.lineTo(cx + 72 * s, cy - 22);
+      ctx.bezierCurveTo(cx + 56 * s, cy - 12, cx + 20 * s, cy - 14, cx - 48 * s, cy + 6);
+    } else {
+      // Bold thick elongated black winged eyeliner slicing outward
+      ctx.moveTo(cx - 51 * s, cy + 10);
+      ctx.bezierCurveTo(cx - 22 * s, cy - 24, cx + 24 * s, cy - 28, cx + 66 * s, cy - 23);
+      ctx.lineTo(cx + 84 * s, cy - 35);
+      ctx.bezierCurveTo(cx + 64 * s, cy - 18, cx + 22 * s, cy - 18, cx - 49 * s, cy + 11);
+    }
     ctx.closePath();
     ctx.fillStyle = palette.lashColor;
     ctx.fill();
 
-    ctx.lineWidth = 2.8;
+    // Crisp outer lash flicks
+    ctx.lineWidth = role === 'rogue' ? 3.2 : 2.6;
     ctx.beginPath();
-    ctx.moveTo(cx + 55 * s, cy - 16);
-    ctx.lineTo(cx + 69 * s, cy - 31);
-    ctx.moveTo(cx + 46 * s, cy - 20);
-    ctx.lineTo(cx + 58 * s, cy - 33);
+    ctx.moveTo(cx + 54 * s, cy - 15);
+    ctx.lineTo(cx + (role === 'rogue' ? 74 : 66) * s, cy - (role === 'rogue' ? 34 : 28));
+    ctx.moveTo(cx + 45 * s, cy - 20);
+    ctx.lineTo(cx + 57 * s, cy - 32);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(46, 24, 34, 0.48)';
+    // Delicate lower lash tightline
+    ctx.strokeStyle = role === 'rogue' ? 'rgba(30, 14, 22, 0.56)' : 'rgba(46, 24, 34, 0.42)';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(cx - 34 * s, cy + 16);
+    ctx.moveTo(cx - 34 * s, cy + 17);
     ctx.quadraticCurveTo(cx + 4 * s, cy + 21, cx + 49 * s, cy + 6);
     ctx.stroke();
 
@@ -672,6 +731,14 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
 
   drawEye(156, false);
   drawEye(356, true);
+
+  // Mage: iconic beauty mark tucked neatly beneath left eye outer corner
+  if (role === 'mage') {
+    ctx.fillStyle = 'rgba(44, 24, 38, 0.90)';
+    ctx.beginPath();
+    ctx.arc(392, 290, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Subtle Sculpted Nose Bridge Shadow & Tip Accent (adds mature 3D plane separation)
   ctx.strokeStyle = 'rgba(192, 120, 102, 0.28)';
@@ -694,44 +761,48 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
   ctx.ellipse(257, 318, 4.2, 2.2, 0.15, 0, Math.PI * 2);
   ctx.fill();
 
-  // Well-Defined Colored Adult Lips with Cupid's Bow & Confident Smile
+  // Distinct Role-Matched Adult Lips (Knight gentle confident smile | Mage alluring smirk | Rogue calm serious thin crimson)
   const ly = 380;
-  const lipLeftLift = role === 'knight' ? -2.5 : 0;
-  const lipRightLift = role === 'knight' ? -4.0 : -4.5;
+  const lipLeftY = role === 'knight' ? -3.0 : role === 'mage' ? 1.0 : 0;
+  const lipRightY = role === 'knight' ? -3.5 : role === 'mage' ? -6.5 : 0;
+  const lipCenterSag = role === 'knight' ? 7.5 : role === 'mage' ? 5.0 : 1.0;
+  const lipWidthHalf = role === 'rogue' ? 30 : role === 'mage' ? 36 : 35;
+  const lowerThickness = role === 'mage' ? 19 : role === 'rogue' ? 11 : 15;
+
   // Soft tinted lower lip fullness
   ctx.fillStyle = palette.lipLower;
   ctx.beginPath();
-  ctx.moveTo(222, ly + lipLeftLift);
-  ctx.quadraticCurveTo(256, ly + 6, 291, ly + lipRightLift);
-  ctx.bezierCurveTo(278, ly + 17, 234, ly + 17, 222, ly + lipLeftLift);
+  ctx.moveTo(256 - lipWidthHalf, ly + lipLeftY);
+  ctx.quadraticCurveTo(256, ly + lipCenterSag, 256 + lipWidthHalf, ly + lipRightY);
+  ctx.bezierCurveTo(256 + lipWidthHalf * 0.58, ly + lowerThickness, 256 - lipWidthHalf * 0.58, ly + lowerThickness, 256 - lipWidthHalf, ly + lipLeftY);
   ctx.closePath();
   ctx.fill();
 
-  // Upper lip with crisp cupid's bow & confident lifted corners
+  // Upper lip with crisp cupid's bow
   ctx.fillStyle = palette.lipUpper;
   ctx.beginPath();
-  ctx.moveTo(220, ly + lipLeftLift);
-  ctx.quadraticCurveTo(240, ly - 9, 250, ly - 8);
-  ctx.lineTo(256, ly - 4);
-  ctx.lineTo(262, ly - 8);
-  ctx.quadraticCurveTo(273, ly - 9, 293, ly + lipRightLift);
-  ctx.quadraticCurveTo(256, ly + 6, 220, ly + lipLeftLift);
+  ctx.moveTo(256 - lipWidthHalf - 2, ly + lipLeftY);
+  ctx.quadraticCurveTo(240, ly - (role === 'rogue' ? 6 : 9), 250, ly - (role === 'rogue' ? 5 : 8));
+  ctx.lineTo(256, ly - 3);
+  ctx.lineTo(262, ly - (role === 'rogue' ? 5 : 8));
+  ctx.quadraticCurveTo(273, ly - (role === 'rogue' ? 6 : 9), 256 + lipWidthHalf + 2, ly + lipRightY);
+  ctx.quadraticCurveTo(256, ly + lipCenterSag, 256 - lipWidthHalf - 2, ly + lipLeftY);
   ctx.closePath();
   ctx.fill();
 
-  // Lip parting line & confident smile curve
+  // Lip parting line
   ctx.strokeStyle = palette.lipCrease;
   ctx.lineWidth = 2.3;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(219, ly + lipLeftLift);
-  ctx.quadraticCurveTo(256, ly + 6.5, 294, ly + lipRightLift - 1);
+  ctx.moveTo(256 - lipWidthHalf - 3, ly + lipLeftY);
+  ctx.quadraticCurveTo(256, ly + lipCenterSag + 0.5, 256 + lipWidthHalf + 3, ly + lipRightY - (role === 'mage' ? 1.5 : 0));
   ctx.stroke();
 
   // Lower lip glossy catchlight
   ctx.fillStyle = palette.lipHighlightRgba;
   ctx.beginPath();
-  ctx.ellipse(255, ly + 8.5, 11.5, 2.8, -0.05, 0, Math.PI * 2);
+  ctx.ellipse(255, ly + (role === 'rogue' ? 5.5 : 9.0), role === 'rogue' ? 8.5 : 12.0, role === 'mage' ? 3.2 : 2.6, -0.05, 0, Math.PI * 2);
   ctx.fill();
 
   const map = new THREE.CanvasTexture(colorCanvas);
