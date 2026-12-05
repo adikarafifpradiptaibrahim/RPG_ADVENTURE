@@ -8,7 +8,10 @@ import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
   attachFemaleShoulderJoint,
+  createCurvedHairSheetGeo,
   createKunoichiHairpins,
+  createStylizedFemaleHeadGeometry,
+  disableMeshShadows,
   getFemaleHeadMaterials,
   getFemaleSkinMaterial,
 } from './femaleAvatarPrimitives';
@@ -329,17 +332,28 @@ function attachHunterBackEquipment(
     matFletchWhite: THREE.Material;
     matFletchRed: THREE.Material;
   },
-  zShift: number = 0
+  zShift: number = 0,
+  isFemale: boolean = false
 ): void {
-  const backMountStrap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.036), mats.matLeather);
-  backMountStrap.position.set(0.01, 0.04, -0.184 + zShift);
-  backMountStrap.rotation.z = 0.65;
+  const strapScale = isFemale ? 0.58 : 1.0;
+  const backMountStrap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11 * strapScale, 0.055 * strapScale, 0.032),
+    mats.matLeather
+  );
+  backMountStrap.position.set(isFemale ? 0.0 : 0.01, 0.04, (isFemale ? -0.170 : -0.184) + zShift);
+  backMountStrap.rotation.z = isFemale ? 0.45 : 0.65;
   torsoGroup.add(backMountStrap);
 
   const quiverGroup = new THREE.Group();
   quiverGroup.name = 'Quiver';
-  quiverGroup.position.set(0.085, 0.045, -0.228 + zShift);
-  quiverGroup.rotation.set(0.02, 0, -0.52);
+  if (isFemale) {
+    quiverGroup.position.set(0.032, 0.035, -0.212 + zShift);
+    quiverGroup.rotation.set(0.02, 0, -0.34);
+    quiverGroup.scale.set(0.74, 0.76, 0.74);
+  } else {
+    quiverGroup.position.set(0.085, 0.045, -0.228 + zShift);
+    quiverGroup.rotation.set(0.02, 0, -0.52);
+  }
 
   const quiverBody = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.036, 0.48, 8), mats.matLeather);
   const quiverCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.052, 0.055, 8), mats.matDarkMetal);
@@ -370,11 +384,18 @@ function attachHunterBackEquipment(
 
   const backBowHolder = new THREE.Group();
   backBowHolder.name = 'BackBow';
-  backBowHolder.position.set(-0.02, 0.03, -0.312 + zShift);
-  backBowHolder.rotation.set(0, 0, 0.65);
+  const bowScale = isFemale ? 0.64 : 0.80;
+  backBowHolder.userData.bowScale = bowScale;
+  if (isFemale) {
+    backBowHolder.position.set(-0.015, 0.025, -0.268 + zShift);
+    backBowHolder.rotation.set(0, 0, 0.52);
+  } else {
+    backBowHolder.position.set(-0.02, 0.03, -0.312 + zShift);
+    backBowHolder.rotation.set(0, 0, 0.65);
+  }
 
   const backBowMesh = createSegmentedBow(mats.matWood, mats.matString);
-  backBowMesh.scale.set(0.80, 0.80, 0.80);
+  backBowMesh.scale.set(bowScale, bowScale, bowScale);
   backBowMesh.rotation.set(0, Math.PI / 2, 0);
   backBowHolder.add(backBowMesh);
   torsoGroup.add(backBowHolder);
@@ -420,16 +441,16 @@ function buildFemaleKunoichiModel(mats: {
     emissiveIntensity: 0.2,
   });
   const matHairBlack = new THREE.MeshStandardMaterial({
-    color: 0x1f2233,
+    color: 0x23263a,
     roughness: 0.55,
     metalness: 0.08,
-    flatShading: true,
+    side: THREE.DoubleSide,
   });
   const matHairCrimsonTip = new THREE.MeshStandardMaterial({
     color: 0xe11d48,
     roughness: 0.52,
     metalness: 0.06,
-    flatShading: true,
+    side: THREE.DoubleSide,
   });
   const matRubyGem = new THREE.MeshStandardMaterial({
     color: 0xf43f5e,
@@ -572,12 +593,15 @@ function buildFemaleKunoichiModel(mats: {
   const torsoGroup = new THREE.Group();
   torsoGroup.name = 'TorsoGroup';
   torsoGroup.position.set(0, 1.18, 0);
+  torsoGroup.userData.basePos = new THREE.Vector3(0, 1.18, 0);
+  torsoGroup.userData.defaultPos = torsoGroup.userData.basePos.clone();
   torsoGroup.rotation.set(0, 0, 0);
   torsoGroup.rotation.reorder('YXZ');
 
-  // Sleeveless slim upper shoulder skin V-panel
-  const neckChestSkin = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.15, 0.17), skinMat);
-  neckChestSkin.position.set(0, 0.20, 0.005);
+  // Sleeveless slim upper shoulder skin V-panel (shadow-immune)
+  const neckChestSkin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.16), skinMat);
+  neckChestSkin.position.set(0, 0.19, 0.005);
+  disableMeshShadows(neckChestSkin);
   torsoGroup.add(neckChestSkin);
 
   // Sculpted fitted wrap bodice + bust contour + slim waist taper
@@ -607,8 +631,8 @@ function buildFemaleKunoichiModel(mats: {
   vGoldEdgeR.rotation.set(-0.24, 0, 0.46);
   torsoGroup.add(vCollarL, vCollarR, vGoldEdgeL, vGoldEdgeR);
 
-  // Preserve Quiver & BackBow neatly on back torso
-  attachHunterBackEquipment(torsoGroup, mats, 0.035);
+  // Preserve Compact Female Quiver & BackBow cleanly centered on spine (0 armpit protrusion!)
+  attachHunterBackEquipment(torsoGroup, mats, 0.035, true);
 
   // Integrated slim crimson-gold choker collar hugging neck seamlessly
   const neckScarfRing = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.094, 0.045, 10), matCrimsonSilk);
@@ -637,89 +661,117 @@ function buildFemaleKunoichiModel(mats: {
   cloakGroup.add(scarfTrailMain, scarfTrailSub, scarfGoldEnd);
   root.add(cloakGroup);
 
-  // 5. Hoodless Maskless Head, Midnight-Charcoal Hair Cap & Curved High Kunoichi Ponytail
+  // 5. Hoodless Maskless Stylized Oval Head, Midnight-Charcoal Hair Cap & Curved Kunoichi Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'HunterHeadGroup';
-  headGroup.position.set(0, 1.48, 0);
-  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.48, 0);
+  headGroup.position.set(0, 1.44, 0);
+  headGroup.userData.basePos = new THREE.Vector3(0, 1.44, 0);
+  headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
   const headMaterials = getFemaleHeadMaterials('rogue');
-  const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.31, 0.295), headMaterials);
+  const headMesh = new THREE.Mesh(createStylizedFemaleHeadGeometry(), headMaterials);
   headMesh.name = 'HunterHead';
-  headMesh.position.set(0, 0.21, 0.01);
+  headMesh.scale.set(0.86, 0.86, 0.86);
+  headMesh.position.set(0, 0.238, 0.008);
   headGroup.add(headMesh);
 
   attachFemaleHeadDetails(headGroup, {
     headMesh,
-    headCenterY: 0.21,
-    headSize: [0.295, 0.31, 0.295],
+    headCenterY: 0.238,
+    headScale: 0.86,
     role: 'rogue',
     hairMat: matHairBlack,
     hairShadeMat: matHairBlack,
     includeNeck: true,
-    neckY: 0.015,
+    neckY: 0.008,
     asymmetricBangs: true,
   });
 
-  // Crimson Kunoichi Forehead Headband Tie ribbon
-  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.154, 0.156, 0.030, 10), matCrimsonSilk);
-  headbandRibbon.position.set(0, 0.345, 0.005);
-  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.034, 0.018), mats.matDarkMetal);
-  emblemGold.position.set(0, 0.345, 0.160);
+  // Curved Crimson Kunoichi Forehead Headband Tie ribbon hugging rounded crown
+  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.194, 0.198, 0.026, 16), matCrimsonSilk);
+  headbandRibbon.position.set(0, 0.342, 0.008);
+  headbandRibbon.scale.set(0.95, 1.0, 0.93);
+  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.030, 0.016), mats.matDarkMetal);
+  emblemGold.position.set(0, 0.342, 0.192);
+  disableMeshShadows(headbandRibbon);
+  disableMeshShadows(emblemGold);
   headGroup.add(headbandRibbon, emblemGold);
 
-  // Wide, Flat-Layered Cascading Kunoichi Ponytail (zero rigid beak cone)
+  // Curved Flowing Multi-Layer Kunoichi Ponytail with Crimson Tips & Kanzashi Pins
   const hairGroup = new THREE.Group();
   hairGroup.name = 'HunterFemalePonytail';
-  hairGroup.position.set(0, 0.33, -0.165);
+  hairGroup.position.set(0, 0.315, -0.175);
 
-  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.038, 8), matCrimsonSilk);
+  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.036, 10), matCrimsonSilk);
   const kanzashi = createKunoichiHairpins(matGoldTrim, matRubyGem);
   kanzashi.position.set(0, 0.018, 0);
 
-  const tailLayerTop = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.22, 0.052), matHairBlack);
-  tailLayerTop.position.set(0, -0.09, -0.055);
-  tailLayerTop.rotation.x = 0.34;
+  const tailTopGeo = createCurvedHairSheetGeo({
+    widthTop: 0.145,
+    widthBot: 0.185,
+    length: 0.24,
+    thickness: 0.056,
+    cupDepth: 0.032,
+    waveZ: 0.018,
+  });
+  const tailMidGeo = createCurvedHairSheetGeo({
+    widthTop: 0.175,
+    widthBot: 0.075,
+    length: 0.30,
+    thickness: 0.044,
+    cupDepth: 0.022,
+    waveZ: 0.020,
+  });
+  const tailSideGeo = createCurvedHairSheetGeo({
+    widthTop: 0.068,
+    widthBot: 0.024,
+    length: 0.25,
+    thickness: 0.036,
+    cupDepth: 0.015,
+    waveZ: 0.015,
+  });
 
-  const tailLayerMid = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.22, 0.044), matHairCrimsonTip);
-  tailLayerMid.position.set(0, -0.26, -0.105);
-  tailLayerMid.rotation.x = 0.16;
+  const tailLayerTop = new THREE.Mesh(tailTopGeo, matHairBlack);
+  tailLayerTop.position.set(0, -0.10, -0.052);
+  tailLayerTop.rotation.x = 0.32;
 
-  const tailLayerTip = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.18, 0.032), matHairCrimsonTip);
-  tailLayerTip.position.set(0, -0.41, -0.125);
-  tailLayerTip.rotation.x = 0.05;
+  const tailLayerTip = new THREE.Mesh(tailMidGeo, matHairCrimsonTip);
+  tailLayerTip.position.set(0, -0.32, -0.112);
+  tailLayerTip.rotation.x = 0.10;
 
-  const tailSideL = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.035), matHairBlack);
-  tailSideL.position.set(0.068, -0.15, -0.062);
-  tailSideL.rotation.set(0.24, 0, -0.12);
-  const tailSideR = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.035), matHairBlack);
-  tailSideR.position.set(-0.068, -0.15, -0.062);
-  tailSideR.rotation.set(0.24, 0, 0.12);
+  const tailSideL = new THREE.Mesh(tailSideGeo, matHairBlack);
+  tailSideL.position.set(0.072, -0.14, -0.056);
+  tailSideL.rotation.set(0.24, 0.12, -0.12);
+  const tailSideR = new THREE.Mesh(tailSideGeo, matHairBlack);
+  tailSideR.position.set(-0.072, -0.14, -0.056);
+  tailSideR.rotation.set(0.24, -0.12, 0.12);
 
-  hairGroup.add(hairTie, kanzashi, tailLayerTop, tailLayerMid, tailLayerTip, tailSideL, tailSideR);
+  hairGroup.add(hairTie, kanzashi, tailLayerTop, tailLayerTip, tailSideL, tailSideR);
   headGroup.add(hairGroup);
   root.add(headGroup);
 
   // 6. Slender Arms Seated Snug into Shoulders + Natural Elbow Bend & Visible Combat Gloves
   const buildKunoichiArm = (isLeft: boolean) => {
     const sign = isLeft ? -1 : 1;
-    const armX = 0.215 * sign;
+    const armX = 0.202 * sign;
     const armGroup = new THREE.Group();
     armGroup.name = isLeft ? 'LeftArm' : 'RightArm';
-    armGroup.position.set(armX, 1.37, 0.01);
-    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.37, 0.01);
+    armGroup.position.set(armX, 1.35, 0.01);
+    armGroup.userData.basePos = new THREE.Vector3(armX, 1.35, 0.01);
+    armGroup.userData.defaultPos = armGroup.userData.basePos.clone();
 
-    attachFemaleShoulderJoint(armGroup, skinMat, 0.68);
+    attachFemaleShoulderJoint(armGroup, skinMat, 0.80);
 
     const armPose = new THREE.Group();
     armPose.name = isLeft ? 'LeftArmPose' : 'RightArmPose';
-    armPose.rotation.z = isLeft ? -0.03 : 0.03;
+    armPose.rotation.z = isLeft ? -0.07 : 0.07;
     armPose.rotation.x = -0.08;
     armPose.rotation.y = 0;
 
     // Bare slim athletic upper arm + small sleek ninja shoulder band
-    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.23, 8), skinMat);
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.23, 8), skinMat);
     upperArm.position.set(0, -0.11, 0);
+    disableMeshShadows(upperArm);
     const armRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.057, 0.054, 0.03, 8), matCrimsonSilk);
     armRibbon.position.set(0, -0.07, 0);
 
@@ -732,6 +784,7 @@ function buildFemaleKunoichiModel(mats: {
     gloveHand.position.set(0, -0.405, 0.01);
     const bareFingers = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.065, 0.082), skinMat);
     bareFingers.position.set(0, -0.458, 0.012);
+    disableMeshShadows(bareFingers);
 
     armPose.add(upperArm, armRibbon, forearmSleeve, gloveCuffGold, gloveHand, bareFingers);
     const vambrace = createForearmVambrace(sign, matObsidianSuit, mats.matDarkMetal, matGoldTrim, mats.matCyanGlow);
@@ -944,6 +997,8 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const torsoGroup = new THREE.Group();
   torsoGroup.name = 'TorsoGroup';
   torsoGroup.position.set(0, 1.18, 0);
+  torsoGroup.userData.basePos = new THREE.Vector3(0, 1.18, 0);
+  torsoGroup.userData.defaultPos = torsoGroup.userData.basePos.clone();
   torsoGroup.rotation.set(0, 0, 0);
   torsoGroup.rotation.reorder('YXZ');
 
@@ -1058,6 +1113,8 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const headGroup = new THREE.Group();
   headGroup.name = 'HunterHeadGroup';
   headGroup.position.set(0, 1.50, 0);
+  headGroup.userData.basePos = new THREE.Vector3(0, 1.50, 0);
+  headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
   // Kerah kain berlapis melingkari bahu & leher (draped cowl)
   const cowlBase = new THREE.Mesh(new THREE.CylinderGeometry(0.242, 0.325, 0.135, 10), matHoodFold);
@@ -1230,7 +1287,8 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const leftArmGroup = new THREE.Group();
   leftArmGroup.name = 'LeftArm'; // Node ini dibiarkan netral untuk engine
   leftArmGroup.position.set(-0.325, 1.42, 0.02);
-  leftArmGroup.userData.defaultPos = new THREE.Vector3(-0.325, 1.42, 0.02);
+  leftArmGroup.userData.basePos = new THREE.Vector3(-0.325, 1.42, 0.02);
+  leftArmGroup.userData.defaultPos = leftArmGroup.userData.basePos.clone();
 
   const leftArmPose = new THREE.Group();
   leftArmPose.name = 'LeftArmPose';
@@ -1287,7 +1345,8 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const rightArmGroup = new THREE.Group();
   rightArmGroup.name = 'RightArm';
   rightArmGroup.position.set(0.325, 1.42, 0.02);
-  rightArmGroup.userData.defaultPos = new THREE.Vector3(0.325, 1.42, 0.02);
+  rightArmGroup.userData.basePos = new THREE.Vector3(0.325, 1.42, 0.02);
+  rightArmGroup.userData.defaultPos = rightArmGroup.userData.basePos.clone();
 
   const rightArmPose = new THREE.Group();
   rightArmPose.name = 'RightArmPose';
@@ -1569,25 +1628,38 @@ export function animateHunterWalk(
 ): void {
   if (!playerMesh) return;
 
+  const isFemale = playerMesh.gender === 'female';
+  const bodyBase = (playerMesh.body?.userData?.basePos || playerMesh.body?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const headBase = (playerMesh.head?.userData?.basePos || playerMesh.head?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const leftBase = (playerMesh.leftArm?.userData?.basePos || playerMesh.leftArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const rightBase = (playerMesh.rightArm?.userData?.basePos || playerMesh.rightArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+
+  const baseBodyY = bodyBase?.y ?? 1.18;
+  const baseBodyZ = bodyBase?.z ?? 0;
+  const baseHeadY = headBase?.y ?? (isFemale ? 1.44 : 1.50);
+  const baseHeadZ = headBase?.z ?? 0;
+  const leftAnchor = leftBase || new THREE.Vector3(isFemale ? -0.202 : -0.325, isFemale ? 1.35 : 1.42, isFemale ? 0.01 : 0.02);
+  const rightAnchor = rightBase || new THREE.Vector3(isFemale ? 0.202 : 0.325, isFemale ? 1.35 : 1.42, isFemale ? 0.01 : 0.02);
+
   if (isMoving) {
     if (isSprinting) {
       // ========================================================================
       // POSTUR & ANIMASI LARI CEPAT AGILE ASSASSIN (DYNAMIC FORWARD LEAN & ATHLETIC PUMP)
       // ========================================================================
-      // 1. Condong benar-benar ke DEPAN (+Z, ~20.6° / 0.36 rad) dengan jangkar pinggang rapat (z = +0.06)
+      // 1. Condong benar-benar ke DEPAN (+Z, ~20.6° / 0.36 rad) dengan offset relatif terhadap basePos
       if (playerMesh.body) {
         playerMesh.body.rotation.reorder('YXZ');
         playerMesh.body.rotation.x = THREE.MathUtils.lerp(playerMesh.body.rotation.x, 0.36, 0.25);
         playerMesh.body.rotation.z = THREE.MathUtils.lerp(playerMesh.body.rotation.z, 0, 0.25);
-        playerMesh.body.position.y = THREE.MathUtils.lerp(playerMesh.body.position.y, 1.16, 0.25);
-        playerMesh.body.position.z = THREE.MathUtils.lerp(playerMesh.body.position.z, 0.06, 0.25);
+        playerMesh.body.position.y = THREE.MathUtils.lerp(playerMesh.body.position.y, baseBodyY - 0.02, 0.25);
+        playerMesh.body.position.z = THREE.MathUtils.lerp(playerMesh.body.position.z, baseBodyZ + 0.06, 0.25);
       }
-      // 2. Kepala mengompensasi sedikit mendongak (-0.22 rad) agar mata cyan tetap menatap lurus tajam ke depan
+      // 2. Kepala mengompensasi sedikit mendongak (-0.22 rad) relatif dari headBase
       if (playerMesh.head) {
         playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.22, 0.25);
-        playerMesh.head.position.x = 0;
-        playerMesh.head.position.y = THREE.MathUtils.lerp(playerMesh.head.position.y, 1.47, 0.25);
-        playerMesh.head.position.z = THREE.MathUtils.lerp(playerMesh.head.position.z, 0.12, 0.25);
+        playerMesh.head.position.x = headBase?.x ?? 0;
+        playerMesh.head.position.y = THREE.MathUtils.lerp(playerMesh.head.position.y, baseHeadY - 0.02, 0.25);
+        playerMesh.head.position.z = THREE.MathUtils.lerp(playerMesh.head.position.z, baseHeadZ + 0.11, 0.25);
       }
       // 3. Stride langkah lebar cepat (±0.88 rad) dengan tekukan lutut atletis & pantulan vertikal (bobbing 0.06u)
       const legSwing = Math.sin(walkTime);
@@ -1597,25 +1669,22 @@ export function animateHunterWalk(
       if (playerMesh.leftKnee) playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.82 : 0.18;
       if (playerMesh.rightKnee) playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.82 : 0.18;
 
-      // 4. Ayunan lengan atletis natural (180° berlawanan dengan kaki, ayunan ±0.75 rad tanpa bias kaku ke belakang!)
-      // Catatan koordinat -Y: rotasi X NEGATIF memajukan lengan ke depan (+Z), rotasi X POSITIF mengayun ke belakang (-Z).
+      // 4. Ayunan lengan atletis natural (offset relatif dari basePos lengan!)
       if (!isAttacking) {
         const isBowCarry = hunterWeaponMode === 'bow';
         const targetLeftX = isBowCarry ? -0.34 - legSwing * 0.14 : -0.14 - legSwing * 0.75;
         const targetRightX = isBowCarry ? -0.14 + legSwing * 0.68 : -0.14 + legSwing * 0.75;
         if (playerMesh.leftArm) {
-          const leftAnchorX = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3 | undefined)?.x ?? -0.325;
           playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, targetLeftX, 0.35);
           playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, isBowCarry ? 0.16 : 0.10, 0.25);
           playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, isBowCarry ? -0.14 : -0.10, 0.25);
-          playerMesh.leftArm.position.set(leftAnchorX, 1.38, isBowCarry ? 0.14 : 0.13);
+          playerMesh.leftArm.position.set(leftAnchor.x, leftAnchor.y - 0.04, leftAnchor.z + (isBowCarry ? 0.12 : 0.11));
         }
         if (playerMesh.rightArm) {
-          const rightAnchorX = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3 | undefined)?.x ?? 0.325;
           playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, targetRightX, 0.35);
           playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, -0.10, 0.25);
           playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, 0.10, 0.25);
-          playerMesh.rightArm.position.set(rightAnchorX, 1.38, 0.13);
+          playerMesh.rightArm.position.set(rightAnchor.x, rightAnchor.y - 0.04, rightAnchor.z + 0.11);
         }
       }
 
@@ -1633,20 +1702,20 @@ export function animateHunterWalk(
       }
       playerMesh.group.position.y = playerPosY + sprintBob;
     } else {
-      // Normal moving walk (transisi mulus dengan lerp)
+      // Normal moving walk (transisi mulus dengan lerp relatif terhadap basePos)
       if (playerMesh.body) {
         playerMesh.body.rotation.x = THREE.MathUtils.lerp(playerMesh.body.rotation.x, 0, 0.25);
         playerMesh.body.rotation.z = THREE.MathUtils.lerp(playerMesh.body.rotation.z, 0, 0.25);
-        playerMesh.body.position.y = THREE.MathUtils.lerp(playerMesh.body.position.y, 1.18, 0.25);
-        playerMesh.body.position.z = THREE.MathUtils.lerp(playerMesh.body.position.z, 0, 0.25);
+        playerMesh.body.position.y = THREE.MathUtils.lerp(playerMesh.body.position.y, baseBodyY, 0.25);
+        playerMesh.body.position.z = THREE.MathUtils.lerp(playerMesh.body.position.z, baseBodyZ, 0.25);
       }
       if (playerMesh.head) {
         playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, 0, 0.25);
         playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.25);
         playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.25);
-        playerMesh.head.position.x = 0;
-        playerMesh.head.position.y = THREE.MathUtils.lerp(playerMesh.head.position.y, 1.50, 0.25);
-        playerMesh.head.position.z = THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.25);
+        playerMesh.head.position.x = headBase?.x ?? 0;
+        playerMesh.head.position.y = THREE.MathUtils.lerp(playerMesh.head.position.y, baseHeadY, 0.25);
+        playerMesh.head.position.z = THREE.MathUtils.lerp(playerMesh.head.position.z, baseHeadZ, 0.25);
       }
       const legSwing = Math.sin(walkTime);
       const armSwing = Math.cos(walkTime);
@@ -1658,18 +1727,16 @@ export function animateHunterWalk(
 
       if (!isAttacking) {
         if (playerMesh.leftArm) {
-          const leftAnchor = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(-0.325, 1.42, 0.02);
           playerMesh.leftArm.position.copy(leftAnchor);
           playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, -0.32 + armSwing * 0.42, 0.3);
           playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0, 0.25);
-          playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, 0, 0.25);
+          playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, isFemale ? -0.06 : 0, 0.25);
         }
         if (playerMesh.rightArm) {
-          const rightAnchor = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(0.325, 1.42, 0.02);
           playerMesh.rightArm.position.copy(rightAnchor);
           playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, -0.32 - armSwing * 0.42, 0.3);
           playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, 0, 0.25);
-          playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, 0, 0.25);
+          playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, isFemale ? 0.06 : 0, 0.25);
         }
       }
 
@@ -1686,20 +1753,20 @@ export function animateHunterWalk(
       playerMesh.group.position.y = playerPosY;
     }
   } else {
-    // Mode Diam (Idle Stance dengan transisi lerp halus)
+    // Mode Diam (Idle Stance dengan transisi lerp halus relatif terhadap basePos)
     if (playerMesh.body) {
       playerMesh.body.rotation.x = THREE.MathUtils.lerp(playerMesh.body.rotation.x, 0, 0.25);
       playerMesh.body.rotation.z = THREE.MathUtils.lerp(playerMesh.body.rotation.z, 0, 0.25);
-      playerMesh.body.position.y = THREE.MathUtils.lerp(playerMesh.body.position.y, 1.18, 0.25);
-      playerMesh.body.position.z = THREE.MathUtils.lerp(playerMesh.body.position.z, 0, 0.25);
+      playerMesh.body.position.y = THREE.MathUtils.lerp(playerMesh.body.position.y, baseBodyY, 0.25);
+      playerMesh.body.position.z = THREE.MathUtils.lerp(playerMesh.body.position.z, baseBodyZ, 0.25);
     }
     if (playerMesh.head) {
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, 0, 0.25);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.25);
       playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, 0.25);
-      playerMesh.head.position.x = 0;
-      playerMesh.head.position.y = THREE.MathUtils.lerp(playerMesh.head.position.y, 1.50, 0.25);
-      playerMesh.head.position.z = THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.25);
+      playerMesh.head.position.x = headBase?.x ?? 0;
+      playerMesh.head.position.y = THREE.MathUtils.lerp(playerMesh.head.position.y, baseHeadY, 0.25);
+      playerMesh.head.position.z = THREE.MathUtils.lerp(playerMesh.head.position.z, baseHeadZ, 0.25);
     }
     if (playerMesh.leftLeg) {
       playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(playerMesh.leftLeg.rotation.x, 0, 0.25);
@@ -1720,18 +1787,16 @@ export function animateHunterWalk(
 
     if (!isAttacking) {
       if (playerMesh.leftArm) {
-        const leftAnchor = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(-0.325, 1.42, 0.02);
         playerMesh.leftArm.position.copy(leftAnchor);
         playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, 0, 0.25);
         playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0, 0.25);
-        playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, 0, 0.25);
+        playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, isFemale ? -0.06 : 0, 0.25);
       }
       if (playerMesh.rightArm) {
-        const rightAnchor = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(0.325, 1.42, 0.02);
         playerMesh.rightArm.position.copy(rightAnchor);
         playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, 0, 0.25);
         playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, 0, 0.25);
-        playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, 0, 0.25);
+        playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, isFemale ? 0.06 : 0, 0.25);
       }
     }
     if (playerMesh.cape) {
@@ -1769,6 +1834,13 @@ export function animateHunterBowAim(
 ): void {
   if (!playerMesh) return;
 
+  const isFemale = playerMesh.gender === 'female';
+  const headBase = (playerMesh.head?.userData?.basePos || playerMesh.head?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const leftBase = (playerMesh.leftArm?.userData?.basePos || playerMesh.leftArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const rightBase = (playerMesh.rightArm?.userData?.basePos || playerMesh.rightArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const lAnchor = leftBase || new THREE.Vector3(isFemale ? -0.202 : -0.325, isFemale ? 1.35 : 1.42, isFemale ? 0.01 : 0.02);
+  const rAnchor = rightBase || new THREE.Vector3(isFemale ? 0.202 : 0.325, isFemale ? 1.35 : 1.42, isFemale ? 0.01 : 0.02);
+
   // 1. TORSO MENYAMPING (~0.55 rad / ~31.5°): Bahu kiri menunjuk target, kepala menoleh balik fokus ke musuh
   if (playerMesh.body) {
     playerMesh.body.rotation.reorder('YXZ');
@@ -1776,7 +1848,8 @@ export function animateHunterBowAim(
   }
   if (playerMesh.head) {
     playerMesh.head.rotation.set(0, -0.50, 0);
-    playerMesh.head.position.set(0, 1.50, 0);
+    if (headBase) playerMesh.head.position.copy(headBase);
+    else playerMesh.head.position.set(0, 1.50, 0);
   }
   if (playerMesh.group) {
     playerMesh.group.rotation.x = 0;
@@ -1801,7 +1874,7 @@ export function animateHunterBowAim(
 
   // 2. LENGAN KIRI: Lurus menjulur ke depan memegang gagang busur VERTIKAL (~12° natural cant)
   if (playerMesh.leftArm) {
-    playerMesh.leftArm.position.set(-0.27, 1.42, 0.16);
+    playerMesh.leftArm.position.set(lAnchor.x + 0.045, lAnchor.y, lAnchor.z + 0.14);
     playerMesh.leftArm.rotation.set(-Math.PI * 0.48 + drawJitter * 0.4, 0.10, -0.05);
   }
 
@@ -1814,7 +1887,7 @@ export function animateHunterBowAim(
 
   // 3. LENGAN KANAN: Terangkat setinggi bahu/pipi, menarik senar & ekor panah mundur
   if (playerMesh.rightArm) {
-    playerMesh.rightArm.position.set(0.28, 1.42, -0.10);
+    playerMesh.rightArm.position.set(rAnchor.x - 0.040, rAnchor.y, rAnchor.z - 0.12);
     playerMesh.rightArm.rotation.set(
       -Math.PI * 0.44 + drawJitter,
       -0.20 - chargeRatio * 0.36,
@@ -1891,6 +1964,13 @@ export function animateHunterSkyVolley(
   const isLaunchingArrow = progress < 0.48;
   const drawPull = isLaunchingArrow ? Math.min(1.0, progress / 0.32) : Math.max(0.2, 1.0 - (progress - 0.48) * 1.4);
 
+  const isFemale = playerMesh.gender === 'female';
+  const headBase = (playerMesh.head?.userData?.basePos || playerMesh.head?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const leftBase = (playerMesh.leftArm?.userData?.basePos || playerMesh.leftArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const rightBase = (playerMesh.rightArm?.userData?.basePos || playerMesh.rightArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const lAnchor = leftBase || new THREE.Vector3(isFemale ? -0.202 : -0.325, isFemale ? 1.35 : 1.42, isFemale ? 0.01 : 0.02);
+  const rAnchor = rightBase || new THREE.Vector3(isFemale ? 0.202 : 0.325, isFemale ? 1.35 : 1.42, isFemale ? 0.01 : 0.02);
+
   // Torso condong menyamping & sedikit mendongak ke belakang menatap langit
   if (playerMesh.body) {
     playerMesh.body.rotation.reorder('YXZ');
@@ -1898,7 +1978,7 @@ export function animateHunterSkyVolley(
   }
   if (playerMesh.head) {
     playerMesh.head.rotation.set(-0.46, -0.48, 0);
-    playerMesh.head.position.set(0, 1.49, -0.05);
+    playerMesh.head.position.set(headBase?.x ?? 0, (headBase?.y ?? 1.50) - 0.01, (headBase?.z ?? 0) - 0.05);
   }
   if (playerMesh.group) {
     playerMesh.group.rotation.x = 0;
@@ -1915,7 +1995,7 @@ export function animateHunterSkyVolley(
 
   // Lengan kiri mengangkat busur vertikal miring ~65° ke arah langit (-Math.PI * 0.86)
   if (playerMesh.leftArm) {
-    playerMesh.leftArm.position.set(-0.27, 1.46, 0.14);
+    playerMesh.leftArm.position.set(lAnchor.x + 0.045, lAnchor.y + 0.04, lAnchor.z + 0.12);
     playerMesh.leftArm.rotation.set(-Math.PI * 0.86, 0.08, -0.06);
   }
   const handBow = playerMesh.group?.getObjectByName('HandBow');
@@ -1926,7 +2006,7 @@ export function animateHunterSkyVolley(
 
   // Lengan kanan menarik tali mengarah ke langit lalu melepas suar panah
   if (playerMesh.rightArm) {
-    playerMesh.rightArm.position.set(0.28, 1.40, -0.10);
+    playerMesh.rightArm.position.set(rAnchor.x - 0.040, rAnchor.y - 0.02, rAnchor.z - 0.12);
     playerMesh.rightArm.rotation.set(
       -Math.PI * 0.78,
       -0.18 - drawPull * 0.30,
@@ -2054,7 +2134,8 @@ export function swapHunterWeapons(
     if (backBowHolder) {
       backBowHolder.clear();
       const backMesh = createWeaponMesh(bowStyle, bowEnh, { includeArrow: false });
-      backMesh.scale.set(0.8, 0.8, 0.8);
+      const bowScale = typeof backBowHolder.userData?.bowScale === 'number' ? backBowHolder.userData.bowScale : 0.8;
+      backMesh.scale.set(bowScale, bowScale, bowScale);
       backMesh.rotation.set(0, Math.PI / 2, 0);
       backBowHolder.add(backMesh);
     }

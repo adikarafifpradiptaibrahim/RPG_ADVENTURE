@@ -7,6 +7,9 @@ import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
   attachFemaleShoulderJoint,
+  createCurvedHairSheetGeo,
+  createStylizedFemaleHeadGeometry,
+  disableMeshShadows,
   getFemaleHeadMaterials,
 } from './femaleAvatarPrimitives';
 
@@ -458,8 +461,8 @@ interface FemaleValkyrieMaterialCache {
 }
 
 interface FemaleValkyrieGeometryCache {
-  headBoxGeo: THREE.BoxGeometry;
-  tiaraBandGeo: THREE.BoxGeometry;
+  headOvalGeo: THREE.BufferGeometry;
+  tiaraBandGeo: THREE.CylinderGeometry;
   tiaraPeakGeo: THREE.OctahedronGeometry;
   tiaraWingGeo: THREE.BoxGeometry;
   tiaraWingTipGeo: THREE.BoxGeometry;
@@ -475,8 +478,8 @@ interface FemaleValkyrieGeometryCache {
   frontTabardGeo: THREE.BoxGeometry;
   swallowtailCapeGeo: THREE.BufferGeometry;
   capeClaspGeo: THREE.OctahedronGeometry;
-  petalPauldronGeo: THREE.CylinderGeometry;
-  petalTrimGeo: THREE.BoxGeometry;
+  petalPauldronGeo: THREE.SphereGeometry;
+  petalTrimGeo: THREE.TorusGeometry;
   upperArmGeo: THREE.BoxGeometry;
   forearmGeo: THREE.BoxGeometry;
   cuffGoldGeo: THREE.BoxGeometry;
@@ -488,9 +491,9 @@ interface FemaleValkyrieGeometryCache {
   bootFootGeo: THREE.BoxGeometry;
   bootToeGeo: THREE.BoxGeometry;
   bootSoleGeo: THREE.BoxGeometry;
-  ponytailLockMainGeo: THREE.BoxGeometry;
-  ponytailLockSideGeo: THREE.BoxGeometry;
-  ponytailTipGeo: THREE.ConeGeometry;
+  ponytailLockMainGeo: THREE.BufferGeometry;
+  ponytailLockLowerGeo: THREE.BufferGeometry;
+  ponytailLockSideGeo: THREE.BufferGeometry;
   ponytailRibbonGeo: THREE.BoxGeometry;
 }
 
@@ -555,11 +558,11 @@ function getFemaleKnightMaterials(tier: number): FemaleValkyrieMaterialCache {
       }),
       blondeHairMat: new THREE.MeshLambertMaterial({
         color: 0xfde047,
-        flatShading: true,
+        side: THREE.DoubleSide,
       }),
       blondeShadeMat: new THREE.MeshLambertMaterial({
         color: 0xfacc15,
-        flatShading: true,
+        side: THREE.DoubleSide,
       }),
     };
   }
@@ -607,26 +610,32 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
     cuffGoldGeo.translate(0, -0.13, 0);
     const handGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
 
+    const petalPauldronGeo = new THREE.SphereGeometry(0.116, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.50);
+    petalPauldronGeo.scale(1.02, 0.88, 1.08);
+    const petalTrimGeo = new THREE.TorusGeometry(0.114, 0.013, 5, 12);
+    petalTrimGeo.rotateX(Math.PI / 2);
+    petalTrimGeo.scale(1.02, 1.08, 1.0);
+
     cachedFemaleKnightGeos = {
-      headBoxGeo: new THREE.BoxGeometry(0.35, 0.36, 0.34),
-      tiaraBandGeo: new THREE.BoxGeometry(0.365, 0.038, 0.355),
-      tiaraPeakGeo: new THREE.OctahedronGeometry(0.045, 0),
-      tiaraWingGeo: new THREE.BoxGeometry(0.022, 0.19, 0.16),
-      tiaraWingTipGeo: new THREE.BoxGeometry(0.018, 0.18, 0.11),
-      torsoCorsetGeo: new THREE.CylinderGeometry(0.215, 0.175, 0.31, 8),
-      waistCorsetGeo: new THREE.CylinderGeometry(0.185, 0.195, 0.21, 8),
+      headOvalGeo: createStylizedFemaleHeadGeometry(),
+      tiaraBandGeo: new THREE.CylinderGeometry(0.214, 0.218, 0.032, 16),
+      tiaraPeakGeo: new THREE.OctahedronGeometry(0.042, 0),
+      tiaraWingGeo: new THREE.BoxGeometry(0.020, 0.18, 0.14),
+      tiaraWingTipGeo: new THREE.BoxGeometry(0.016, 0.16, 0.10),
+      torsoCorsetGeo: new THREE.CylinderGeometry(0.215, 0.175, 0.31, 10),
+      waistCorsetGeo: new THREE.CylinderGeometry(0.185, 0.195, 0.21, 10),
       vNeckTrimGeo: new THREE.BoxGeometry(0.035, 0.18, 0.03),
       chestGemGeo: new THREE.OctahedronGeometry(0.046, 0),
-      beltGeo: new THREE.CylinderGeometry(0.205, 0.215, 0.075, 8),
+      beltGeo: new THREE.CylinderGeometry(0.205, 0.215, 0.075, 10),
       beltBuckleGeo: new THREE.BoxGeometry(0.11, 0.095, 0.05),
-      skirtBaseGeo: new THREE.CylinderGeometry(0.19, 0.34, 0.35, 8),
-      skirtGoldHemGeo: new THREE.CylinderGeometry(0.325, 0.345, 0.038, 8),
+      skirtBaseGeo: new THREE.CylinderGeometry(0.19, 0.34, 0.35, 10),
+      skirtGoldHemGeo: new THREE.CylinderGeometry(0.325, 0.345, 0.038, 10),
       tassetFlapGeo: new THREE.BoxGeometry(0.035, 0.29, 0.23),
       frontTabardGeo: new THREE.BoxGeometry(0.14, 0.34, 0.032),
       swallowtailCapeGeo,
       capeClaspGeo: new THREE.OctahedronGeometry(0.045, 0),
-      petalPauldronGeo: new THREE.CylinderGeometry(0.12, 0.18, 0.16, 6),
-      petalTrimGeo: new THREE.BoxGeometry(0.17, 0.035, 0.20),
+      petalPauldronGeo,
+      petalTrimGeo,
       upperArmGeo,
       forearmGeo,
       cuffGoldGeo,
@@ -638,10 +647,31 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
       bootFootGeo,
       bootToeGeo,
       bootSoleGeo,
-      ponytailLockMainGeo: new THREE.BoxGeometry(0.18, 0.36, 0.11),
-      ponytailLockSideGeo: new THREE.BoxGeometry(0.11, 0.32, 0.085),
-      ponytailTipGeo: new THREE.ConeGeometry(0.088, 0.28, 6),
-      ponytailRibbonGeo: new THREE.BoxGeometry(0.038, 0.28, 0.024),
+      ponytailLockMainGeo: createCurvedHairSheetGeo({
+        widthTop: 0.17,
+        widthBot: 0.22,
+        length: 0.34,
+        thickness: 0.074,
+        cupDepth: 0.036,
+        waveZ: 0.024,
+      }),
+      ponytailLockLowerGeo: createCurvedHairSheetGeo({
+        widthTop: 0.21,
+        widthBot: 0.075,
+        length: 0.36,
+        thickness: 0.054,
+        cupDepth: 0.026,
+        waveZ: 0.022,
+      }),
+      ponytailLockSideGeo: createCurvedHairSheetGeo({
+        widthTop: 0.095,
+        widthBot: 0.034,
+        length: 0.34,
+        thickness: 0.046,
+        cupDepth: 0.018,
+        waveZ: 0.016,
+      }),
+      ponytailRibbonGeo: new THREE.BoxGeometry(0.036, 0.26, 0.020),
     };
   }
   return cachedFemaleKnightGeos;
@@ -781,6 +811,8 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   // 1. Torso: Sculpted Angled Pearl-White Valkyrie Cuirass & Slim Maroon Corset Waist (scale = 1,1,1)
   const body = new THREE.Mesh(fGeos.torsoCorsetGeo, fMats.pearlPlateMat);
   body.position.set(0, 1.48, 0);
+  body.userData.basePos = new THREE.Vector3(0, 1.48, 0);
+  body.userData.defaultPos = body.userData.basePos.clone();
   body.scale.set(1.08, 1.0, 0.72);
   body.castShadow = true;
   group.add(body);
@@ -855,124 +887,123 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   cape.add(claspL, claspR);
   group.add(cape);
 
-  // 4. Helmetless Valkyrie Head, Winged Golden Circlet & Animated Blonde Ponytail
+  // 4. Helmetless Valkyrie Stylized Oval Head, Winged Circlet & Flowing Blonde Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'ValkyrieHeadGroup';
   headGroup.position.set(0, 1.89, 0);
-  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.89, 0);
+  headGroup.userData.basePos = new THREE.Vector3(0, 1.89, 0);
+  headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
   const headMaterials = getFemaleHeadMaterials('knight');
-  const headMesh = new THREE.Mesh(fGeos.headBoxGeo, headMaterials);
+  const headMesh = new THREE.Mesh(fGeos.headOvalGeo, headMaterials);
   headMesh.name = 'KnightHead';
   headGroup.add(headMesh);
 
   attachFemaleHeadDetails(headGroup, {
     headMesh,
     headCenterY: 0,
-    headSize: [0.35, 0.36, 0.34],
     role: 'knight',
     hairMat: fMats.blondeHairMat,
     hairShadeMat: fMats.blondeShadeMat,
     includeNeck: true,
-    neckY: -0.185,
+    neckY: -0.24,
   });
 
-  // Golden-Silver Valkyrie Winged Circlet / Tiara (0 helmet occlusion!)
+  // Curved Golden-Silver Valkyrie Winged Circlet / Tiara (hugs rounded skull cleanly, 0 face shadow)
   const tiaraGroup = new THREE.Group();
-  tiaraGroup.position.set(0, 0.12, 0.01);
+  tiaraGroup.position.set(0, 0.132, 0.004);
   const tiaraBand = new THREE.Mesh(fGeos.tiaraBandGeo, fMats.valkyrieGoldMat);
+  tiaraBand.scale.set(0.96, 1.0, 0.94);
   const tiaraPeak = new THREE.Mesh(fGeos.tiaraPeakGeo, fMats.sapphireGemMat);
-  tiaraPeak.position.set(0, 0.025, 0.185);
+  tiaraPeak.position.set(0, 0.024, 0.205);
   tiaraPeak.scale.set(0.9, 1.15, 0.55);
 
   const makeWingFin = (sign: 1 | -1) => {
     const finGroup = new THREE.Group();
-    finGroup.position.set(sign * 0.19, 0.035, -0.015);
-    finGroup.rotation.set(-0.30, sign * 0.42, -sign * 0.34);
+    finGroup.position.set(sign * 0.202, 0.025, -0.015);
+    finGroup.rotation.set(-0.28, sign * 0.36, -sign * 0.32);
     const upperBlade = new THREE.Mesh(fGeos.tiaraWingGeo, fMats.valkyrieGoldMat);
-    upperBlade.position.set(0, 0.095, -0.04);
+    upperBlade.position.set(0, 0.085, -0.038);
     const lowerBlade = new THREE.Mesh(fGeos.tiaraWingTipGeo, fMats.silverTrimMat);
-    lowerBlade.position.set(sign * 0.008, 0.025, -0.075);
+    lowerBlade.position.set(sign * 0.008, 0.022, -0.070);
     lowerBlade.rotation.x = -0.26;
     finGroup.add(upperBlade, lowerBlade);
     return finGroup;
   };
   tiaraGroup.add(tiaraBand, tiaraPeak, makeWingFin(1), makeWingFin(-1));
+  disableMeshShadows(tiaraGroup);
   headGroup.add(tiaraGroup);
 
-  // Softly Curved Layered Blonde High Ponytail (replaces rigid arrow-cone tip)
+  // Smooth Curved Layered Blonde High Ponytail (replaces rigid blocky locks)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'ValkyriePonytail';
-  hairGroup.position.set(0, 0.07, -0.19);
+  hairGroup.position.set(0, 0.06, -0.215);
   const hairClasp = new THREE.Mesh(fGeos.tiaraPeakGeo, fMats.valkyrieGoldMat);
-  hairClasp.scale.set(1.35, 1.05, 1.0);
+  hairClasp.scale.set(1.3, 1.0, 0.9);
   const ribbonL = new THREE.Mesh(fGeos.ponytailRibbonGeo, fMats.maroonClothMat);
-  ribbonL.position.set(0.045, -0.13, -0.025);
+  ribbonL.position.set(0.042, -0.12, -0.022);
   ribbonL.rotation.set(0.18, 0, -0.22);
   const ribbonR = new THREE.Mesh(fGeos.ponytailRibbonGeo, fMats.maroonClothMat);
-  ribbonR.position.set(-0.045, -0.13, -0.025);
+  ribbonR.position.set(-0.042, -0.12, -0.022);
   ribbonR.rotation.set(0.18, 0, 0.22);
 
   const tailMain = new THREE.Mesh(fGeos.ponytailLockMainGeo, fMats.blondeHairMat);
-  tailMain.position.set(0, -0.17, -0.075);
+  tailMain.position.set(0, -0.16, -0.065);
   tailMain.rotation.x = 0.24;
-  tailMain.castShadow = true;
+  tailMain.receiveShadow = false;
+  tailMain.userData.noReceiveShadow = true;
 
   const tailLeft = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeShadeMat);
-  tailLeft.position.set(0.088, -0.21, -0.06);
-  tailLeft.rotation.set(0.20, 0, -0.12);
+  tailLeft.position.set(0.088, -0.19, -0.052);
+  tailLeft.rotation.set(0.20, 0.12, -0.12);
 
   const tailRight = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeShadeMat);
-  tailRight.position.set(-0.088, -0.21, -0.06);
-  tailRight.rotation.set(0.20, 0, 0.12);
+  tailRight.position.set(-0.088, -0.19, -0.052);
+  tailRight.rotation.set(0.20, -0.12, 0.12);
 
-  const tailLowerWave = new THREE.Mesh(fGeos.ponytailLockMainGeo, fMats.blondeHairMat);
-  tailLowerWave.position.set(0, -0.39, -0.12);
-  tailLowerWave.rotation.x = 0.08;
-  tailLowerWave.scale.set(0.86, 0.88, 0.72);
+  const tailLowerWave = new THREE.Mesh(fGeos.ponytailLockLowerGeo, fMats.blondeHairMat);
+  tailLowerWave.position.set(0, -0.43, -0.125);
+  tailLowerWave.rotation.x = 0.06;
+  tailLowerWave.receiveShadow = false;
+  tailLowerWave.userData.noReceiveShadow = true;
 
-  const tailTip = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeHairMat);
-  tailTip.position.set(0, -0.55, -0.135);
-  tailTip.rotation.x = -0.04;
-  tailTip.scale.set(1.05, 0.65, 0.62);
-
-  hairGroup.add(hairClasp, ribbonL, ribbonR, tailMain, tailLeft, tailRight, tailLowerWave, tailTip);
+  hairGroup.add(hairClasp, ribbonL, ribbonR, tailMain, tailLeft, tailRight, tailLowerWave);
   headGroup.add(hairGroup);
   group.add(headGroup);
 
-  // 5. Petite Petal Wing Pauldrons & Slender Arms (~0.77x male shoulder span)
-  const pauldronScale = tier >= 4 ? 1.22 : tier >= 2 ? 1.10 : 1.0;
+  // 5. Sleek Curved Valkyrie Pauldrons & Tightly Attached Female Arms
+  const pauldronScale = tier >= 4 ? 1.18 : tier >= 2 ? 1.08 : 1.0;
   const buildFemalePauldron = (isLeft: boolean): THREE.Group => {
     const sign = isLeft ? 1 : -1;
     const pGroup = new THREE.Group();
-    pGroup.position.set(0.315 * sign, 1.65, 0);
-    pGroup.rotation.z = -0.22 * sign;
+    pGroup.position.set(0.258 * sign, 1.615, 0);
+    pGroup.rotation.z = -0.46 * sign;
     pGroup.scale.set(pauldronScale, pauldronScale, pauldronScale);
 
-    const petal = new THREE.Mesh(fGeos.petalPauldronGeo, fMats.pearlPlateMat);
-    petal.castShadow = true;
+    const dome = new THREE.Mesh(fGeos.petalPauldronGeo, fMats.pearlPlateMat);
+    dome.castShadow = true;
     const goldEdge = new THREE.Mesh(fGeos.petalTrimGeo, fMats.valkyrieGoldMat);
-    goldEdge.position.set(0, -0.075, 0);
-    pGroup.add(petal, goldEdge);
+    pGroup.add(dome, goldEdge);
     return pGroup;
   };
   group.add(buildFemalePauldron(true), buildFemalePauldron(false));
 
   const buildFemaleArm = (isLeft: boolean) => {
     const sign = isLeft ? 1 : -1;
-    const armX = 0.315 * sign;
+    const armX = 0.268 * sign;
     const armGroup = new THREE.Group();
-    armGroup.position.set(armX, 1.60, 0);
-    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.60, 0);
+    armGroup.position.set(armX, 1.595, 0);
+    armGroup.userData.basePos = new THREE.Vector3(armX, 1.595, 0);
+    armGroup.userData.defaultPos = armGroup.userData.basePos.clone();
 
-    attachFemaleShoulderJoint(armGroup, fMats.sapphireClothMat, 0.94);
+    attachFemaleShoulderJoint(armGroup, fMats.sapphireClothMat, 0.96);
 
     const upper = new THREE.Mesh(fGeos.upperArmGeo, fMats.sapphireClothMat);
     upper.castShadow = true;
     armGroup.add(upper);
 
     const forearmGroup = new THREE.Group();
-    forearmGroup.position.set(0, -0.43, 0);
+    forearmGroup.position.set(0, -0.42, 0);
     const gauntlet = new THREE.Mesh(fGeos.forearmGeo, fMats.pearlPlateMat);
     gauntlet.castShadow = true;
     const cuff = new THREE.Mesh(fGeos.cuffGoldGeo, fMats.valkyrieGoldMat);
@@ -1116,6 +1147,8 @@ export function createHeroicKnightMesh(tier: number = 1, gender: GenderType = 'm
   // Chestplate biru kerajaan (#1953A6)
   const body = new THREE.Mesh(geos.torsoChestGeo, mats.royalBlueMat);
   body.position.y = 1.48;
+  body.userData.basePos = new THREE.Vector3(0, 1.48, 0);
+  body.userData.defaultPos = body.userData.basePos.clone();
   body.castShadow = true;
   group.add(body);
 
@@ -1151,6 +1184,8 @@ export function createHeroicKnightMesh(tier: number = 1, gender: GenderType = 'm
 
   const head = new THREE.Mesh(geos.headGeo, mats.skinMat);
   head.position.y = 1.93;
+  head.userData.basePos = new THREE.Vector3(0, 1.93, 0);
+  head.userData.defaultPos = head.userData.basePos.clone();
   head.castShadow = true;
   group.add(head);
 
@@ -1320,8 +1355,10 @@ export function createHeroicKnightMesh(tier: number = 1, gender: GenderType = 'm
 
   // KOREKSI ANATOMI LENGAN (Requirement 1):
   // Simpan nilai default posisi bahu ke userData agar tidak pernah tertelan ke titik tengah dada
-  leftArm.userData.defaultPos = new THREE.Vector3(0.46, 1.68, 0);
-  rightArm.userData.defaultPos = new THREE.Vector3(-0.46, 1.68, 0);
+  leftArm.userData.basePos = new THREE.Vector3(0.46, 1.68, 0);
+  leftArm.userData.defaultPos = leftArm.userData.basePos.clone();
+  rightArm.userData.basePos = new THREE.Vector3(-0.46, 1.68, 0);
+  rightArm.userData.defaultPos = rightArm.userData.basePos.clone();
 
   // --------------------------------------------------------------------------
   // 5. Right Hand: Broadsword (Child langsung dari rightHandGroup)
@@ -1494,19 +1531,22 @@ export function animateKnightWalk(
 
   // 2. Arm Swing: HANYA jika TIDAK sedang dalam status isAttacking atau isChargingAttack (Requirement 2.2)
   if (!isAttacking) {
-    // Pastikan posisi bahu tetap di defaultPos (0.46, 1.68, 0) & (-0.46, 1.68, 0) saat walk
-    playerMesh.leftArm.position.copy(playerMesh.leftArm.userData.defaultPos || new THREE.Vector3(0.46, 1.68, 0));
-    playerMesh.rightArm.position.copy(playerMesh.rightArm.userData.defaultPos || new THREE.Vector3(-0.46, 1.68, 0));
+    // Pastikan posisi bahu tetap di basePos/defaultPos saat walk
+    const leftBase = (playerMesh.leftArm.userData.basePos || playerMesh.leftArm.userData.defaultPos) as THREE.Vector3 | undefined;
+    const rightBase = (playerMesh.rightArm.userData.basePos || playerMesh.rightArm.userData.defaultPos) as THREE.Vector3 | undefined;
+    playerMesh.leftArm.position.copy(leftBase || new THREE.Vector3(0.46, 1.68, 0));
+    playerMesh.rightArm.position.copy(rightBase || new THREE.Vector3(-0.46, 1.68, 0));
 
+    const isFemale = playerMesh.gender === 'female';
     const targetLeftArmX = -Math.sin(walkTime) * 0.25;
     const targetRightArmX = Math.sin(walkTime) * 0.4;
     playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, targetLeftArmX, 0.2);
     playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0.25, 0.2);
-    playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, 0.18, 0.2);
+    playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, isFemale ? 0.10 : 0.18, 0.2);
 
     playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, targetRightArmX, 0.2);
     playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, -0.10, 0.2);
-    playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, -0.20, 0.2);
+    playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, isFemale ? -0.11 : -0.20, 0.2);
 
     playerMesh.weapon.position.set(0, -0.04, 0.04);
     playerMesh.weapon.rotation.set(2.35, 0, 0.15);
@@ -1650,8 +1690,8 @@ export function animateKnightCombatPose(
   const easeOutQuad = 1 - (1 - t) * (1 - t);
 
   // Kunci posisi bahu default (Requirement 1 & 4)
-  const leftBase = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3) || new THREE.Vector3(0.46, 1.68, 0);
-  const rightBase = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3) || new THREE.Vector3(-0.46, 1.68, 0);
+  const leftBase = ((playerMesh.leftArm.userData.basePos || playerMesh.leftArm.userData.defaultPos) as THREE.Vector3) || new THREE.Vector3(0.46, 1.68, 0);
+  const rightBase = ((playerMesh.rightArm.userData.basePos || playerMesh.rightArm.userData.defaultPos) as THREE.Vector3) || new THREE.Vector3(-0.46, 1.68, 0);
   playerMesh.leftArm.position.copy(leftBase);
   playerMesh.rightArm.position.copy(rightBase);
   playerMesh.group.rotation.x = 0;

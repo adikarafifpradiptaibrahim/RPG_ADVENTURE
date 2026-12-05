@@ -60,7 +60,7 @@ import {
   animateWeaponEnhanceAuras,
 } from './models';
 export { USE_LEGACY_KNIGHT, USE_LEGACY_MAGE, USE_LEGACY_HUNTER };
-import { setPlayerSwimWeaponsHidden } from './swimAnimation';
+import { getBoneBasePos, setPlayerSwimWeaponsHidden } from './swimAnimation';
 import type { WaterQualityTier, WaterType } from './waterSystem';
 import { buildWorld, buildWorldAsync, WorldObjects, WorldCheckpoint, getTerrainHeight as getProceduralTerrainHeight } from './world';
 import { InteriorPortalDef, InteriorRoomInfoPayload } from './interiorSystem';
@@ -2805,7 +2805,7 @@ export class GameEngine {
             mesh.userData?.isFence === true ||
             (isLowOrMedium && (isInstanced || mesh.userData?.isFarFoliage === true));
           mesh.castShadow = shadowsEnabled && !skipCast;
-          mesh.receiveShadow = shadowsEnabled;
+          mesh.receiveShadow = shadowsEnabled && mesh.userData?.noReceiveShadow !== true;
           if (isMobile && !mesh.userData?.pooledVfx && !mesh.name?.includes('Aim') && !mesh.name?.includes('Eagle')) {
             mesh.frustumCulled = true;
           }
@@ -10160,15 +10160,21 @@ export class GameEngine {
       if (vortex) vortex.visible = false;
 
       if (this.playerMesh.leftArm) {
-        this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+        this.playerMesh.leftArm.position.copy(getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02));
         this.playerMesh.leftArm.rotation.set(0, 0, 0);
       }
       if (this.playerMesh.rightArm) {
-        this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+        this.playerMesh.rightArm.position.copy(getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02));
         this.playerMesh.rightArm.rotation.set(0, 0, 0);
       }
-      if (this.playerMesh.body) this.playerMesh.body.rotation.set(0, 0, 0);
-      if (this.playerMesh.head) this.playerMesh.head.rotation.set(0, 0, 0);
+      if (this.playerMesh.body) {
+        this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.18, 0));
+        this.playerMesh.body.rotation.set(0, 0, 0);
+      }
+      if (this.playerMesh.head) {
+        this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 1.50, 0));
+        this.playerMesh.head.rotation.set(0, 0, 0);
+      }
 
       this.syncHunterWeaponModel();
     }
@@ -15415,14 +15421,20 @@ export class GameEngine {
     this.callbacks.onWeaponDrawnChange?.(this.isWeaponDrawn);
 
     if (!nextDrawn && this.playerMesh) {
-      if (this.playerMesh.body) this.playerMesh.body.rotation.set(0, 0, 0);
-      if (this.playerMesh.head) this.playerMesh.head.rotation.set(0, 0, 0);
+      if (this.playerMesh.body) {
+        this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.18, 0));
+        this.playerMesh.body.rotation.set(0, 0, 0);
+      }
+      if (this.playerMesh.head) {
+        this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 1.50, 0));
+        this.playerMesh.head.rotation.set(0, 0, 0);
+      }
       if (this.playerMesh.leftArm) {
-        this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+        this.playerMesh.leftArm.position.copy(getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02));
         this.playerMesh.leftArm.rotation.set(0, 0, 0);
       }
       if (this.playerMesh.rightArm) {
-        this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+        this.playerMesh.rightArm.position.copy(getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02));
         this.playerMesh.rightArm.rotation.set(0, 0, 0);
       }
     }
@@ -18138,8 +18150,11 @@ export class GameEngine {
             const sprintBob = Math.abs(Math.sin(this.walkCycle)) * 0.06;
             this.playerMesh.group.position.y = this.playerPos.y + sprintBob;
 
-            // 2. Ayunan lengan atletis natural (±0.75 rad, 180° berlawanan kaki, tanpa bias kaku ke belakang!)
-            // Catatan koordinat -Y: X negatif mengangkat lengan ke depan (+Z), X positif ke belakang (-Z).
+            // 2. Ayunan lengan atletis natural (±0.75 rad, 180° berlawanan kaki, relatif dari basePos!)
+            const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
+            const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
+            const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
+            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
             if (!this.isAttacking) {
               const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
               const targetLeftArmX = isBowCarry ? -0.34 - legSwing * 0.14 : -0.14 - legSwing * 0.75;
@@ -18147,30 +18162,30 @@ export class GameEngine {
               this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.x, targetLeftArmX, 0.35);
               this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.16 : 0.10, lerpFactor);
               this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.14 : -0.10, lerpFactor);
-              this.playerMesh.leftArm.position.set(-0.325, 1.38, isBowCarry ? 0.14 : 0.13);
+              this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y - 0.04, rLeftBase.z + (isBowCarry ? 0.12 : 0.11));
 
               this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, targetRightArmX, 0.35);
               this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, -0.10, lerpFactor);
               this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, 0.10, lerpFactor);
-              this.playerMesh.rightArm.position.set(0.325, 1.38, 0.13);
+              this.playerMesh.rightArm.position.set(rRightBase.x, rRightBase.y - 0.04, rRightBase.z + 0.11);
             }
 
-            // 3. Torso benar-benar condong ke DEPAN (+Z ~20.6° / 0.36 rad) & kepala mendongak (-0.22 rad) agar mata cyan lurus ke depan
+            // 3. Torso benar-benar condong ke DEPAN (+Z ~20.6° / 0.36 rad) & kepala mendongak (-0.22 rad) relatif dari basePos
             if (this.playerMesh.body) {
               this.playerMesh.body.rotation.reorder('YXZ');
               this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0.36, lerpFactor);
               this.playerMesh.body.position.set(
-                0,
-                THREE.MathUtils.lerp(this.playerMesh.body.position.y, 1.16, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.body.position.z, 0.06, lerpFactor)
+                rBodyBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.body.position.y, rBodyBase.y - 0.02, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.body.position.z, rBodyBase.z + 0.06, lerpFactor)
               );
             }
             if (this.playerMesh.head) {
               this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, -0.22, lerpFactor);
               this.playerMesh.head.position.set(
-                0,
-                THREE.MathUtils.lerp(this.playerMesh.head.position.y, 1.47, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.head.position.z, 0.12, lerpFactor)
+                rHeadBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y - 0.02, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z + 0.11, lerpFactor)
               );
             }
 
@@ -18200,36 +18215,42 @@ export class GameEngine {
               this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.4 : 0;
             }
 
+            const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
+            const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
+            const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
+            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
+            const isFemale = this.playerMesh.gender === 'female';
+
             if (!this.isAttacking) {
               const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
-              this.playerMesh.leftArm.position.set(-0.325, 1.42, isBowCarry ? 0.05 : 0.02);
-              this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+              this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y, rLeftBase.z + (isBowCarry ? 0.03 : 0));
+              this.playerMesh.rightArm.position.copy(rRightBase);
               this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
                 this.playerMesh.leftArm.rotation.x,
                 isBowCarry ? -0.22 + armSwing * 0.12 : -0.32 + armSwing * 0.42,
                 0.3
               );
               this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, lerpFactor);
-              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.15 : 0, lerpFactor);
+              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.15 : isFemale ? -0.06 : 0, lerpFactor);
               this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, -0.32 - armSwing * 0.42, 0.3);
               this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, 0, lerpFactor);
-              this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, 0, lerpFactor);
+              this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, isFemale ? 0.06 : 0, lerpFactor);
             }
 
             if (this.playerMesh.body) {
               this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, lerpFactor);
               this.playerMesh.body.position.set(
-                0,
-                THREE.MathUtils.lerp(this.playerMesh.body.position.y, 1.18, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.body.position.z, 0, lerpFactor)
+                rBodyBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.body.position.y, rBodyBase.y, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.body.position.z, rBodyBase.z, lerpFactor)
               );
             }
             if (this.playerMesh.head) {
               this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, lerpFactor), 0, 0);
               this.playerMesh.head.position.set(
-                0,
-                THREE.MathUtils.lerp(this.playerMesh.head.position.y, 1.50, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.head.position.z, 0, lerpFactor)
+                rHeadBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z, lerpFactor)
               );
             }
             if (this.playerMesh.cape) {
@@ -18273,11 +18294,15 @@ export class GameEngine {
         }
 
         if (!this.isAttacking && !this.isChargingAttack) {
-          // Lengan Kiri (Perisai): Tergenggam mantap di samping pinggang/dada luar
-          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, 0.15);
-          this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+          const isFemale = this.playerMesh.gender === 'female';
+          const leftBase = getBoneBasePos(this.playerMesh.leftArm, 0.46, 1.68, 0);
+          const rightBase = getBoneBasePos(this.playerMesh.rightArm, -0.46, 1.68, 0);
 
-          // Lengan Kanan (Pedang): Rileks di samping pinggang (Requirement 2)
+          // Lengan Kiri (Perisai): Tergenggam mantap di samping pinggang/dada luar
+          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, isFemale ? 0.10 : 0.15);
+          this.playerMesh.leftArm.position.copy(leftBase);
+
+          // Lengan Kanan (Pedang): Rileks di samping pinggang
           this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
             this.playerMesh.rightArm.rotation.x,
             -0.28 + breathe * 0.1,
@@ -18290,11 +18315,10 @@ export class GameEngine {
           );
           this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(
             this.playerMesh.rightArm.rotation.z,
-            -0.22,
+            isFemale ? -0.11 : -0.22,
             0.15
           );
-          this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
-          this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+          this.playerMesh.rightArm.position.copy(rightBase);
           this.playerMesh.weapon.position.set(0, -0.04, 0.04);
           this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
         }
@@ -18338,18 +18362,22 @@ export class GameEngine {
           this.hunterAfterimageSpawnTimer = 0;
           this.sprintStreakTimer = 0;
           const idleLerp = Math.min(1, delta * 12.0);
+          const isFemale = this.playerMesh.gender === 'female';
+          const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
+          const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
+          const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
           if (this.playerMesh.leftArm) {
-            this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+            this.playerMesh.leftArm.position.copy(rLeftBase);
           }
           if (this.playerMesh.rightArm) {
-            this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+            this.playerMesh.rightArm.position.copy(rRightBase);
           }
           if (this.playerMesh.head) {
             this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, idleLerp), 0, 0);
             this.playerMesh.head.position.set(
-              0,
-              THREE.MathUtils.lerp(this.playerMesh.head.position.y, 1.50, idleLerp),
-              THREE.MathUtils.lerp(this.playerMesh.head.position.z, 0, idleLerp)
+              rHeadBase.x,
+              THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y, idleLerp),
+              THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z, idleLerp)
             );
           }
           if (this.playerMesh.body) {
@@ -18377,24 +18405,24 @@ export class GameEngine {
             const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
             const isQuickDraw = this.weaponDrawTransitionTimer > 0;
             if (this.playerMesh.leftArm) {
-              this.playerMesh.leftArm.position.set(-0.325, 1.42, isBowCarry ? 0.05 : 0.02);
+              this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y, rLeftBase.z + (isBowCarry ? 0.03 : 0));
               this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
                 this.playerMesh.leftArm.rotation.x,
                 isQuickDraw ? -0.45 : isBowCarry ? -0.22 : 0,
                 0.28
               );
               this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, 0.25);
-              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.16 : 0, 0.25);
+              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.16 : isFemale ? -0.06 : 0, 0.25);
             }
             if (this.playerMesh.rightArm) {
-              this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+              this.playerMesh.rightArm.position.copy(rRightBase);
               this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
                 this.playerMesh.rightArm.rotation.x,
                 isQuickDraw ? 0.42 : 0,
                 0.28
               );
               this.playerMesh.rightArm.rotation.y = 0;
-              this.playerMesh.rightArm.rotation.z = 0;
+              this.playerMesh.rightArm.rotation.z = isFemale ? 0.06 : 0;
             }
           }
 
@@ -18459,27 +18487,29 @@ export class GameEngine {
           this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, targetBodyLeanX, lockLerp);
           this.playerMesh.body.rotation.z = 0; // KUNCI MUTLAK: DILARANG MIRING
           if (this.charClass === 'rogue') {
+            const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
             this.playerMesh.body.position.set(
-              0,
-              THREE.MathUtils.lerp(this.playerMesh.body.position.y, isHunterSprint ? 1.16 : 1.18, lockLerp),
-              THREE.MathUtils.lerp(this.playerMesh.body.position.z, isHunterSprint ? 0.06 : 0, lockLerp)
+              rBodyBase.x,
+              THREE.MathUtils.lerp(this.playerMesh.body.position.y, isHunterSprint ? rBodyBase.y - 0.02 : rBodyBase.y, lockLerp),
+              THREE.MathUtils.lerp(this.playerMesh.body.position.z, isHunterSprint ? rBodyBase.z + 0.06 : rBodyBase.z, lockLerp)
             );
           }
         }
         if (this.playerMesh.head) {
           if (this.charClass === 'rogue') {
+            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
             this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(
               this.playerMesh.head.rotation.x,
               isHunterSprint ? -0.22 : 0,
               lockLerp
             );
             this.playerMesh.head.position.set(
-              0,
-              THREE.MathUtils.lerp(this.playerMesh.head.position.y, isHunterSprint ? 1.47 : 1.50, lockLerp),
-              THREE.MathUtils.lerp(this.playerMesh.head.position.z, isHunterSprint ? 0.12 : 0, lockLerp)
+              rHeadBase.x,
+              THREE.MathUtils.lerp(this.playerMesh.head.position.y, isHunterSprint ? rHeadBase.y - 0.02 : rHeadBase.y, lockLerp),
+              THREE.MathUtils.lerp(this.playerMesh.head.position.z, isHunterSprint ? rHeadBase.z + 0.11 : rHeadBase.z, lockLerp)
             );
           } else if (this.charClass === 'mage') {
-            this.playerMesh.head.position.set(0, 2.08, 0);
+            this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 2.08, 0));
           }
         }
       }
@@ -18509,6 +18539,9 @@ export class GameEngine {
     if (!this.isSwimming && this.charClass === 'warrior' && this.isChargingAttack) {
       this.chargeTimer += delta;
 
+      const wLeftBase = getBoneBasePos(this.playerMesh.leftArm, 0.46, 1.68, 0);
+      const wRightBase = getBoneBasePos(this.playerMesh.rightArm, -0.46, 1.68, 0);
+
       if (this.chargeTimer < 1.0) {
         // Detik 0.0 - 1.0 (Mengangkat): Lengan kanan mengayunkan pedang melengkung dari depan-bawah, naik vertikal ke atas kepala, lalu bertumpu ke belakang kepala
         const p = this.chargeTimer / 1.0;
@@ -18518,7 +18551,7 @@ export class GameEngine {
           THREE.MathUtils.lerp(-0.10, 0.10, ease),
           THREE.MathUtils.lerp(-0.20, -0.20, ease)
         );
-        this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+        this.playerMesh.rightArm.position.copy(wRightBase);
         this.playerMesh.weapon.position.set(0, -0.04, 0.04);
         this.playerMesh.weapon.rotation.set(
           THREE.MathUtils.lerp(2.35, 1.57, ease),
@@ -18526,17 +18559,17 @@ export class GameEngine {
           THREE.MathUtils.lerp(0.15, 0, ease)
         );
         this.playerMesh.leftArm.rotation.set(-0.25, 0.20, 0.18);
-        this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+        this.playerMesh.leftArm.position.copy(wLeftBase);
         this.playerMesh.body.rotation.set(0, 0, 0);
         setKnightBladeGlow(this.playerMesh, 0.3 * ease, 0xffd700);
       } else if (this.chargeTimer <= 5.0) {
         // Detik 1.0 - 5.0 (Menahan & Penyerapan Energi): Mengonsumsi 10 stamina/detik saat ditahan
         this.playerMesh.rightArm.rotation.set(-2.85, 0.10, -0.20);
-        this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+        this.playerMesh.rightArm.position.copy(wRightBase);
         this.playerMesh.weapon.position.set(0, -0.04, 0.04);
         this.playerMesh.weapon.rotation.set(1.57, 0, 0);
         this.playerMesh.leftArm.rotation.set(-0.25, 0.20, 0.18);
-        this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+        this.playerMesh.leftArm.position.copy(wLeftBase);
         this.playerMesh.body.rotation.set(0, 0, 0);
 
         this.chargeDrainAccum += delta * 10;
@@ -18562,11 +18595,11 @@ export class GameEngine {
       } else {
         // Detik > 5.0: Karakter tetap mempertahankan pose siap tebas (tidak mengonsumsi stamina tambahan, tidak menambah damage lagi)
         this.playerMesh.rightArm.rotation.set(-2.85, 0.10, -0.20);
-        this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+        this.playerMesh.rightArm.position.copy(wRightBase);
         this.playerMesh.weapon.position.set(0, -0.04, 0.04);
         this.playerMesh.weapon.rotation.set(1.57, 0, 0);
         this.playerMesh.leftArm.rotation.set(-0.25, 0.20, 0.18);
-        this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+        this.playerMesh.leftArm.position.copy(wLeftBase);
         this.playerMesh.body.rotation.set(0, 0, 0);
         setKnightBladeGlow(this.playerMesh, 2.6, 0xffd700);
       }
@@ -18699,31 +18732,39 @@ export class GameEngine {
         this.isAttacking = false;
         this.attackType = null;
         if (this.charClass === 'warrior' && this.playerMesh) {
+          const isFemale = this.playerMesh.gender === 'female';
           this.playerMesh.body.rotation.set(0, 0, 0);
-          this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
-          this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
-          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, 0.15);
-          this.playerMesh.rightArm.rotation.set(-0.28, -0.15, -0.22);
+          this.playerMesh.leftArm.position.copy(getBoneBasePos(this.playerMesh.leftArm, 0.46, 1.68, 0));
+          this.playerMesh.rightArm.position.copy(getBoneBasePos(this.playerMesh.rightArm, -0.46, 1.68, 0));
+          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, isFemale ? 0.10 : 0.15);
+          this.playerMesh.rightArm.rotation.set(-0.28, -0.15, isFemale ? -0.11 : -0.22);
           this.playerMesh.weapon.position.set(0, -0.04, 0.04);
           this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
           resetKnightBladeGlow(this.playerMesh);
         } else if (this.charClass === 'mage' && this.playerMesh?.body) {
           this.playerMesh.body.rotation.set(0, 0, 0);
-          this.playerMesh.body.position.y = 1.35;
-          this.playerMesh.weapon.rotation.set(0.32, 0.10, 0.05);
+          this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.35, 0));
+          const weaponDefaultRotZ = typeof this.playerMesh.weapon.userData?.defaultRotZ === 'number' ? this.playerMesh.weapon.userData.defaultRotZ : 0.05;
+          this.playerMesh.weapon.rotation.set(0.32, 0.10, weaponDefaultRotZ);
           if (this.playerMesh.grimoire) {
-            this.playerMesh.grimoire.position.set(-0.08, 0.08, 0.02);
-            this.playerMesh.grimoire.rotation.set(0.20, 0, 0);
+            const grimoireDefaultX = typeof this.playerMesh.grimoire.userData?.defaultX === 'number' ? this.playerMesh.grimoire.userData.defaultX : 0.42;
+            this.playerMesh.grimoire.position.set(grimoireDefaultX, 1.25, 0.05);
+            this.playerMesh.grimoire.rotation.set(0.18, 0.10, -0.05);
           }
           this.playerMesh.leftArm.rotation.set(0, 0, 0);
           this.playerMesh.rightArm.rotation.set(0, 0, 0);
         } else if (this.charClass === 'rogue' && this.playerMesh?.body && this.bowCombatStanceTimer <= 0 && !this.isAimingBow && !this.isHoldingBowAttack) {
+          const isFemale = this.playerMesh.gender === 'female';
+          this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.18, 0));
           this.playerMesh.body.rotation.set(0, 0, 0);
-          this.playerMesh.head?.rotation.set(0, 0, 0);
-          this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
-          this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
-          this.playerMesh.leftArm.rotation.set(0, 0, 0);
-          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+          if (this.playerMesh.head) {
+            this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 1.50, 0));
+            this.playerMesh.head.rotation.set(0, 0, 0);
+          }
+          this.playerMesh.leftArm.position.copy(getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02));
+          this.playerMesh.rightArm.position.copy(getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02));
+          this.playerMesh.leftArm.rotation.set(0, 0, isFemale ? -0.06 : 0);
+          this.playerMesh.rightArm.rotation.set(0, 0, isFemale ? 0.06 : 0);
         } else if (this.playerMesh) {
           this.playerMesh.leftArm.rotation.set(0, 0, 0);
           this.playerMesh.rightArm.rotation.set(0, 0, 0);
@@ -20183,8 +20224,8 @@ export class GameEngine {
         this.knightPreview.body.position.y = 1.48; // Constant, no vertical bobbing
         this.knightPreview.body.rotation.set(0, 0, 0);
         this.knightPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
-        this.knightPreview.rightArm.rotation.set(-0.28 + breathe * 0.06, -0.15, -0.22);
-        this.knightPreview.leftArm.rotation.set(-0.30, 0.20, 0.15);
+        this.knightPreview.rightArm.rotation.set(-0.28 + breathe * 0.06, -0.15, this.previewGender === 'female' ? -0.11 : -0.22);
+        this.knightPreview.leftArm.rotation.set(-0.30, 0.20, this.previewGender === 'female' ? 0.10 : 0.15);
         if (this.knightPreview.hairGroup) {
           this.knightPreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.1) * 0.035;
         }
@@ -20193,8 +20234,12 @@ export class GameEngine {
         this.magePreview.body.position.y = 1.35; // Constant, no vertical bobbing
         this.magePreview.body.rotation.set(0, 0, 0);
         this.magePreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
-        this.magePreview.rightArm.rotation.set(-0.20 + breathe * 0.05, -0.10, -0.15);
+        this.magePreview.rightArm.rotation.set(-0.20 + breathe * 0.05, -0.10, this.previewGender === 'female' ? -0.06 : -0.15);
         this.magePreview.leftArm.rotation.set(0.06, 0.10, 0.12);
+        if (this.magePreview.weapon) {
+          const weaponDefaultRotZ = typeof this.magePreview.weapon.userData?.defaultRotZ === 'number' ? this.magePreview.weapon.userData.defaultRotZ : 0.05;
+          this.magePreview.weapon.rotation.set(0.30, 0.08, weaponDefaultRotZ);
+        }
         if (this.magePreview.hairGroup) {
           this.magePreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.0 + 0.8) * 0.035;
         }
@@ -20214,8 +20259,8 @@ export class GameEngine {
         this.assassinPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
         if (this.previewGender === 'female') {
           // Relaxed elegant arms beside hips for Shadow Kunoichi
-          this.assassinPreview.rightArm.rotation.set(0.05 + breathe * 0.04, 0, 0.10);
-          this.assassinPreview.leftArm.rotation.set(0.05 - breathe * 0.04, 0, -0.10);
+          this.assassinPreview.rightArm.rotation.set(0.05 + breathe * 0.04, 0, 0.06);
+          this.assassinPreview.leftArm.rotation.set(0.05 - breathe * 0.04, 0, -0.06);
         } else {
           this.assassinPreview.rightArm.rotation.set(-0.30 + breathe * 0.05, 0, -0.25);
           this.assassinPreview.leftArm.rotation.set(-0.30 - breathe * 0.05, 0, 0.25);
@@ -20484,15 +20529,23 @@ export class GameEngine {
         !this.isAimingArrowVolley &&
         !this.arrowVolleyAimState.isCharging
       ) {
-        if (this.playerMesh?.body) this.playerMesh.body.rotation.set(0, 0, 0);
-        if (this.playerMesh?.head) this.playerMesh.head.rotation.set(0, 0, 0);
+        if (this.playerMesh?.body) {
+          this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.18, 0));
+          this.playerMesh.body.rotation.set(0, 0, 0);
+        }
+        if (this.playerMesh?.head) {
+          this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 1.50, 0));
+          this.playerMesh.head.rotation.set(0, 0, 0);
+        }
         if (this.playerMesh?.leftArm) {
-          this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
-          this.playerMesh.leftArm.rotation.set(0, 0, 0);
+          const isFemale = this.playerMesh.gender === 'female';
+          this.playerMesh.leftArm.position.copy(getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02));
+          this.playerMesh.leftArm.rotation.set(0, 0, isFemale ? -0.06 : 0);
         }
         if (this.playerMesh?.rightArm) {
-          this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
-          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+          const isFemale = this.playerMesh.gender === 'female';
+          this.playerMesh.rightArm.position.copy(getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02));
+          this.playerMesh.rightArm.rotation.set(0, 0, isFemale ? 0.06 : 0);
         }
         this.syncHunterWeaponModel();
       }

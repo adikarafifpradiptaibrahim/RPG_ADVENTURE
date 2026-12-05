@@ -264,9 +264,9 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
   });
 
   // Hilt + Pommel
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.029, 0.24, 8), matGrip);
-  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.044, 0), matGuard);
-  pommel.position.y = -0.14;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 0.27, 8), matGrip);
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), matGuard);
+  pommel.position.y = -0.155;
   root.add(grip, pommel);
 
   const isGreatsword =
@@ -276,44 +276,50 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
     visualStyle === 'knight_celestial_runeblade';
 
   // Crossguard
-  const guardWidth = isGreatsword ? 0.32 : 0.24;
-  const crossguard = new THREE.Mesh(new THREE.BoxGeometry(guardWidth, 0.048, 0.068), matGuard);
-  crossguard.position.y = 0.12;
+  const guardWidth = isGreatsword ? 0.44 : 0.38;
+  const crossguard = new THREE.Mesh(new THREE.BoxGeometry(guardWidth, 0.072, 0.086), matGuard);
+  crossguard.position.y = 0.13;
   root.add(crossguard);
 
-  const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), matAccent);
-  coreGem.position.set(0, 0.12, 0.036);
+  const coreGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), matAccent);
+  coreGem.position.set(0, 0.13, 0.046);
+  coreGem.scale.set(1.0, 1.0, 0.55);
   coreGem.userData.isSwordBlade = true;
   root.add(coreGem);
 
   // Guard wings for high-tier blades
   if (isGreatsword || visualStyle === 'knight_valkragor') {
     [-1, 1].forEach((side) => {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.036, 0.045), matAccent);
-      wing.position.set(side * (guardWidth * 0.56), 0.145, 0);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.042, 0.052), matAccent);
+      wing.position.set(side * (guardWidth * 0.54), 0.16, 0);
       wing.rotation.z = side * 0.42;
       root.add(wing);
     });
   }
 
-  // Blade body
-  const bladeLength = isGreatsword ? 0.88 : 0.68;
+  // Heroic Broadsword Proportions matching Knight character scale (starter sword never looks short/tiny)
+  const bladeLength = isGreatsword ? 1.24 : 1.06;
   const bladeWidth =
-    visualStyle === 'knight_obsidian_greatsword' ? 0.135 : isGreatsword ? 0.105 : 0.08;
+    visualStyle === 'knight_obsidian_greatsword' ? 0.16 : isGreatsword ? 0.135 : 0.12;
 
-  const bladeCore = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth * 0.62, bladeLength, 0.028), matBlade);
-  bladeCore.position.y = 0.14 + bladeLength * 0.5;
+  const bladeCore = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth * 0.62, bladeLength, 0.038), matBlade);
+  bladeCore.name = 'Blade';
+  bladeCore.position.y = 0.15 + bladeLength * 0.5;
+  bladeCore.userData.isBlade = true;
   bladeCore.userData.isSwordBlade = true;
   bladeCore.userData.baseEmissiveIntensity = matBlade.emissiveIntensity;
 
-  const bladeEdge = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth, bladeLength * 0.94, 0.013), matEdge);
-  bladeEdge.position.y = 0.14 + bladeLength * 0.48;
+  const bladeEdge = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth, bladeLength * 0.96, 0.018), matEdge);
+  bladeEdge.position.y = 0.15 + bladeLength * 0.49;
   bladeEdge.userData.isSwordBlade = true;
   bladeEdge.userData.baseEmissiveIntensity = matEdge.emissiveIntensity;
 
-  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(bladeWidth * 0.55, 0.18, 4), matEdge);
-  bladeTip.position.y = 0.14 + bladeLength + 0.07;
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(bladeWidth * 0.707, 0.22, 4), matEdge);
+  bladeTip.name = 'BladeTip';
+  bladeTip.position.y = 0.15 + bladeLength + 0.09;
   bladeTip.rotation.y = Math.PI / 4;
+  bladeTip.scale.set(1.0, 1.0, 0.28);
+  bladeTip.userData.isBlade = true;
   bladeTip.userData.isSwordBlade = true;
   bladeTip.userData.baseEmissiveIntensity = matEdge.emissiveIntensity;
 
@@ -323,8 +329,8 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
   if (visualStyle === 'knight_obsidian_greatsword') {
     // Magma vein glowing spine + notched obsidian teeth
     for (let i = 0; i < 3; i++) {
-      const vein = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth * 1.12, 0.06, 0.034), matAccent);
-      vein.position.y = 0.34 + i * 0.22;
+      const vein = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth * 1.12, 0.075, 0.042), matAccent);
+      vein.position.y = 0.42 + i * (bladeLength * 0.26);
       vein.rotation.z = i % 2 === 0 ? 0.25 : -0.25;
       vein.userData.isSwordBlade = true;
       root.add(vein);
@@ -332,17 +338,17 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
   } else if (visualStyle === 'knight_ignis_emberblade') {
     // Flaming dragon serrated teeth along both edges
     for (let i = 0; i < 4; i++) {
-      const flameTooth = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.09, 4), matAccent);
+      const flameTooth = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.11, 4), matAccent);
       const side = i % 2 === 0 ? 1 : -1;
-      flameTooth.position.set(side * (bladeWidth * 0.62), 0.3 + i * 0.18, 0);
+      flameTooth.position.set(side * (bladeWidth * 0.62), 0.36 + i * (bladeLength * 0.21), 0);
       flameTooth.rotation.z = -side * 0.65;
       flameTooth.userData.isSwordBlade = true;
       root.add(flameTooth);
     }
   } else if (visualStyle === 'knight_celestial_runeblade') {
     // Floating sacred sun-halo above crossguard
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.013, 6, 16), matAccent);
-    halo.position.y = 0.26;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.015, 6, 16), matAccent);
+    halo.position.y = 0.29;
     halo.userData.isSwordBlade = true;
     root.add(halo);
   }
@@ -351,8 +357,8 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
     root,
     enhancementLevel,
     getAuraColorForStyle(visualStyle),
-    0.16 + bladeLength * 0.52,
-    [0.09, bladeLength * 0.96, 0.5]
+    0.17 + bladeLength * 0.52,
+    [0.11, bladeLength * 0.96, 0.5]
   );
 
   return root;

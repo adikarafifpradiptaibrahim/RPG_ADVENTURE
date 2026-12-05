@@ -45,6 +45,20 @@ export function setPlayerSwimWeaponsHidden(
 }
 
 /**
+ * Reads the locked resting anchor position of a character bone (`basePos` or `defaultPos`),
+ * falling back cleanly to legacy male coordinates if unset.
+ */
+export function getBoneBasePos(
+  obj: THREE.Object3D | null | undefined,
+  fallbackX: number,
+  fallbackY: number,
+  fallbackZ: number
+): THREE.Vector3 {
+  const stored = (obj?.userData?.basePos || obj?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  return stored ? stored : new THREE.Vector3(fallbackX, fallbackY, fallbackZ);
+}
+
+/**
  * Shared procedural 3D swimming & water-treading animator across all character classes.
  */
 export function applyUnifiedSwimPose(
@@ -61,13 +75,17 @@ export function applyUnifiedSwimPose(
 ): void {
   if (!playerMesh || !playerMesh.group) return;
 
-  const leftDefault = playerMesh.leftArm?.userData?.defaultPos as THREE.Vector3 | undefined;
-  const rightDefault = playerMesh.rightArm?.userData?.defaultPos as THREE.Vector3 | undefined;
-  const headDefault = playerMesh.head?.userData?.defaultPos as THREE.Vector3 | undefined;
+  const leftDefault = (playerMesh.leftArm?.userData?.basePos || playerMesh.leftArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const rightDefault = (playerMesh.rightArm?.userData?.basePos || playerMesh.rightArm?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const headDefault = (playerMesh.head?.userData?.basePos || playerMesh.head?.userData?.defaultPos) as THREE.Vector3 | undefined;
+  const bodyDefault = (playerMesh.body?.userData?.basePos || playerMesh.body?.userData?.defaultPos) as THREE.Vector3 | undefined;
 
   const [laX, laY, laZ] = leftDefault ? [leftDefault.x, leftDefault.y, leftDefault.z] : profile.leftArmAnchor;
   const [raX, raY, raZ] = rightDefault ? [rightDefault.x, rightDefault.y, rightDefault.z] : profile.rightArmAnchor;
+  const headDefaultX = headDefault ? headDefault.x : 0;
   const headDefaultY = headDefault ? headDefault.y : profile.headDefaultY;
+  const headDefaultZ = headDefault ? headDefault.z : 0;
+  const bodyDefaultY = bodyDefault ? bodyDefault.y : profile.bodyDefaultY;
   const zSign = profile.armZOutwardSign;
 
   if (playerMesh.leftArm) {
@@ -82,7 +100,7 @@ export function applyUnifiedSwimPose(
     playerMesh.body.rotation.z = THREE.MathUtils.lerp(playerMesh.body.rotation.z, 0, 0.2);
     playerMesh.body.position.set(
       0,
-      THREE.MathUtils.lerp(playerMesh.body.position.y, profile.bodyDefaultY, 0.2),
+      THREE.MathUtils.lerp(playerMesh.body.position.y, bodyDefaultY, 0.2),
       THREE.MathUtils.lerp(playerMesh.body.position.z, 0, 0.2)
     );
   }
@@ -120,9 +138,9 @@ export function applyUnifiedSwimPose(
     // 2. Head tilted back so character looks forward with face comfortably above water
     if (playerMesh.head) {
       playerMesh.head.position.set(
-        0,
+        headDefaultX,
         THREE.MathUtils.lerp(playerMesh.head.position.y, headDefaultY, 0.25),
-        THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.25)
+        THREE.MathUtils.lerp(playerMesh.head.position.z, headDefaultZ, 0.25)
       );
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.92, 0.34);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.25);
@@ -228,9 +246,9 @@ export function applyUnifiedSwimPose(
 
     if (playerMesh.head) {
       playerMesh.head.position.set(
-        0,
+        headDefaultX,
         THREE.MathUtils.lerp(playerMesh.head.position.y, headDefaultY, 0.2),
-        THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.2)
+        THREE.MathUtils.lerp(playerMesh.head.position.z, headDefaultZ, 0.2)
       );
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -targetIdlePitch * 0.72, 0.18);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, 0.18);
