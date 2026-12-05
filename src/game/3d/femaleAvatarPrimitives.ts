@@ -822,8 +822,8 @@ export function getFemaleSkinMaterial(role: FemaleFaceRole): THREE.MeshLambertMa
     const palette = FEMALE_FACE_PALETTES[role];
     mat = new THREE.MeshLambertMaterial({
       color: palette.skinHex,
-      emissive: new THREE.Color(0x3a2219),
-      emissiveIntensity: 0.22,
+      emissive: new THREE.Color(palette.skinHex),
+      emissiveIntensity: 0.28,
     });
     cachedSkinMaterials[role] = mat;
   }
@@ -832,7 +832,7 @@ export function getFemaleSkinMaterial(role: FemaleFaceRole): THREE.MeshLambertMa
 
 /**
  * Shared 6-slot material array for sculpted oval-V BoxGeometry female heads
- * (index 4 is +Z front face; 0..3 & 5 use matching bright cream-peach skin).
+ * (index 4 is +Z front face using emissiveMap so eyes/lips stay crisp in shadows).
  */
 export function getFemaleHeadMaterials(role: FemaleFaceRole): THREE.Material[] {
   let mats = cachedHeadMaterialArrays[role];
@@ -842,8 +842,9 @@ export function getFemaleHeadMaterials(role: FemaleFaceRole): THREE.Material[] {
     const frontFaceMat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
       map,
-      emissive: new THREE.Color(0x3a2219),
-      emissiveIntensity: 0.22,
+      emissiveMap: map,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.36,
     });
     mats = [skinMat, skinMat, skinMat, skinMat, frontFaceMat, skinMat];
     cachedHeadMaterialArrays[role] = mats;

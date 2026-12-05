@@ -1104,8 +1104,11 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   const grip = new THREE.Mesh(mGeos.gripGeo, fMats.maroonClothMat);
   const pommel = new THREE.Mesh(mGeos.pommelGeo, fMats.valkyrieGoldMat);
   weapon.add(blade, bladeTip, fuller, crossguard, grip, pommel);
-  weapon.position.set(0, -0.04, 0.04);
-  weapon.rotation.set(2.35, 0, 0.15);
+  weapon.position.set(-0.025, -0.055, 0.055);
+  weapon.rotation.set(2.70, 0.12, 0.18);
+  weapon.scale.set(0.82, 0.85, 0.84);
+  weapon.userData.defaultPos = weapon.position.clone();
+  weapon.userData.defaultRot = weapon.rotation.clone();
   rightHand.add(weapon);
 
   // 7. Left Forearm Royal Valkyrie Shield
@@ -1609,8 +1612,14 @@ export function animateKnightWalk(
     playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, -0.10, 0.2);
     playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, isFemale ? -0.11 : -0.20, 0.2);
 
-    playerMesh.weapon.position.set(0, -0.04, 0.04);
-    playerMesh.weapon.rotation.set(2.35, 0, 0.15);
+    const wPos = playerMesh.weapon.userData?.defaultPos as THREE.Vector3 | undefined;
+    const wRot = playerMesh.weapon.userData?.defaultRot as THREE.Euler | undefined;
+    playerMesh.weapon.position.copy(wPos || new THREE.Vector3(0, -0.04, 0.04));
+    if (wRot) {
+      playerMesh.weapon.rotation.copy(wRot);
+    } else {
+      playerMesh.weapon.rotation.set(2.35, 0, 0.15);
+    }
   }
 
   // 3. Hip Sway & Body Bobbing alami + Rambut High Ponytail bergoyang lembut

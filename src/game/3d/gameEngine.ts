@@ -18342,8 +18342,14 @@ export class GameEngine {
             0.15
           );
           this.playerMesh.rightArm.position.copy(rightBase);
-          this.playerMesh.weapon.position.set(0, -0.04, 0.04);
-          this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
+          const wDefaultPos = this.playerMesh.weapon.userData?.defaultPos as THREE.Vector3 | undefined;
+          const wDefaultRot = this.playerMesh.weapon.userData?.defaultRot as THREE.Euler | undefined;
+          this.playerMesh.weapon.position.copy(wDefaultPos || new THREE.Vector3(0, -0.04, 0.04));
+          if (wDefaultRot) {
+            this.playerMesh.weapon.rotation.copy(wDefaultRot);
+          } else {
+            this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
+          }
         }
       } else if (this.charClass === 'mage') {
         // Heroic Blocky Low-Poly Mage Idle State (Subtle Breathing & Relaxed Staff/Grimoire Pose)
