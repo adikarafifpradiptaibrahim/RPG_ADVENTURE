@@ -3,6 +3,7 @@ import { PlayerMeshObjects } from './models';
 import { CharacterClass, GenderType } from '../../types/game';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 import { createWeaponMesh } from './weaponModels';
+import { getCachedOrBuildPbrTexture } from './pbrMaterials';
 
 export type { PlayerMeshObjects };
 export const USE_LEGACY_HUNTER = false;
@@ -11,90 +12,91 @@ export function createLegacyHunterMesh(tier: number = 1, gender: GenderType = 'm
 }
 export { createHeroicMageMesh, buildMageModel } from './MageModel';
 
-// 1. TEKSTUR WAJAH KANVAS DETERMINISTIK (CACHED SINGLETON - 0% MEMORY OVERHEAD)
-let cachedRogueFaceTexture: THREE.CanvasTexture | null = null;
+// 1. TEKSTUR WAJAH KANVAS DETERMINISTIK (CACHED SINGLETON + INDEXEDDB BLOB/IMAGEBITMAP)
+let cachedRogueFaceTexture: THREE.Texture | null = null;
 let cachedRogueFaceMaterial: THREE.MeshBasicMaterial | null = null;
 
-function getRogueFaceTexture(): THREE.CanvasTexture {
+function getRogueFaceTexture(): THREE.Texture {
   if (cachedRogueFaceTexture) return cachedRogueFaceTexture;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
+  cachedRogueFaceTexture = getCachedOrBuildPbrTexture({
+    key: 'rogue_face_128x128',
+    width: 128,
+    height: 128,
+    draw: (_canvas, ctx) => {
+      // Bayangan gelap bagian dalam tudung Assassin
+      ctx.fillStyle = '#0f1217';
+      ctx.fillRect(0, 0, 128, 128);
 
-  // Bayangan gelap bagian dalam tudung Assassin
-  ctx.fillStyle = '#0f1217';
-  ctx.fillRect(0, 0, 128, 128);
+      // Celah kulit gelap di bawah bayangan paruh tudung (menutup penuh hingga tepi kain samping)
+      ctx.fillStyle = '#6e4e3a';
+      ctx.fillRect(0, 38, 128, 28);
 
-  // Celah kulit gelap di bawah bayangan paruh tudung (menutup penuh hingga tepi kain samping)
-  ctx.fillStyle = '#6e4e3a';
-  ctx.fillRect(0, 38, 128, 28);
+      // Bayangan tepi kiri-kanan & dahi dari dalam tudung agar tidak ada celah terang di pipi
+      const browShadow = ctx.createLinearGradient(0, 36, 0, 56);
+      browShadow.addColorStop(0, 'rgba(15, 18, 23, 0.94)');
+      browShadow.addColorStop(1, 'rgba(15, 18, 23, 0.12)');
+      ctx.fillStyle = browShadow;
+      ctx.fillRect(0, 36, 128, 22);
 
-  // Bayangan tepi kiri-kanan & dahi dari dalam tudung agar tidak ada celah terang di pipi
-  const browShadow = ctx.createLinearGradient(0, 36, 0, 56);
-  browShadow.addColorStop(0, 'rgba(15, 18, 23, 0.94)');
-  browShadow.addColorStop(1, 'rgba(15, 18, 23, 0.12)');
-  ctx.fillStyle = browShadow;
-  ctx.fillRect(0, 36, 128, 22);
+      ctx.fillStyle = '#0f1217';
+      ctx.fillRect(0, 36, 14, 30);
+      ctx.fillRect(114, 36, 14, 30);
 
-  ctx.fillStyle = '#0f1217';
-  ctx.fillRect(0, 36, 14, 30);
-  ctx.fillRect(114, 36, 14, 30);
+      // Masker kain gelap rapi (#2c333d) menutup hidung & mulut tanpa celah
+      ctx.fillStyle = '#2c333d';
+      ctx.fillRect(0, 62, 128, 66);
 
-  // Masker kain gelap rapi (#2c333d) menutup hidung & mulut tanpa celah
-  ctx.fillStyle = '#2c333d';
-  ctx.fillRect(0, 62, 128, 66);
+      // Batang masker segitiga menutup rapi pangkal hidung
+      ctx.fillStyle = '#2c333d';
+      ctx.beginPath();
+      ctx.moveTo(40, 64);
+      ctx.lineTo(64, 48);
+      ctx.lineTo(88, 64);
+      ctx.closePath();
+      ctx.fill();
 
-  // Batang masker segitiga menutup rapi pangkal hidung
-  ctx.fillStyle = '#2c333d';
-  ctx.beginPath();
-  ctx.moveTo(40, 64);
-  ctx.lineTo(64, 48);
-  ctx.lineTo(88, 64);
-  ctx.closePath();
-  ctx.fill();
+      ctx.strokeStyle = '#3f4856';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 63);
+      ctx.lineTo(42, 63);
+      ctx.lineTo(64, 49);
+      ctx.lineTo(86, 63);
+      ctx.lineTo(128, 63);
+      ctx.stroke();
 
-  ctx.strokeStyle = '#3f4856';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 63);
-  ctx.lineTo(42, 63);
-  ctx.lineTo(64, 49);
-  ctx.lineTo(86, 63);
-  ctx.lineTo(128, 63);
-  ctx.stroke();
+      // Sepasang Mata Cyan (#00e5ff) tajam & simetris
+      ctx.save();
+      ctx.fillStyle = '#00e5ff';
+      ctx.shadowColor = '#00e5ff';
+      ctx.shadowBlur = 10;
 
-  // Sepasang Mata Cyan (#00e5ff) tajam & simetris
-  ctx.save();
-  ctx.fillStyle = '#00e5ff';
-  ctx.shadowColor = '#00e5ff';
-  ctx.shadowBlur = 10;
+      // Mata kiri menyudut tegas
+      ctx.beginPath();
+      ctx.moveTo(24, 46);
+      ctx.lineTo(50, 50);
+      ctx.lineTo(48, 56);
+      ctx.lineTo(25, 53);
+      ctx.closePath();
+      ctx.fill();
 
-  // Mata kiri menyudut tegas
-  ctx.beginPath();
-  ctx.moveTo(24, 46);
-  ctx.lineTo(50, 50);
-  ctx.lineTo(48, 56);
-  ctx.lineTo(25, 53);
-  ctx.closePath();
-  ctx.fill();
-
-  // Mata kanan simetris
-  ctx.beginPath();
-  ctx.moveTo(104, 46);
-  ctx.lineTo(78, 50);
-  ctx.lineTo(80, 56);
-  ctx.lineTo(103, 53);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  cachedRogueFaceTexture = texture;
-  return texture;
+      // Mata kanan simetris
+      ctx.beginPath();
+      ctx.moveTo(104, 46);
+      ctx.lineTo(78, 50);
+      ctx.lineTo(80, 56);
+      ctx.lineTo(103, 53);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    },
+    configure: (texture) => {
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.NearestFilter;
+    },
+  });
+  return cachedRogueFaceTexture;
 }
 
 function getRogueFaceMaterial(): THREE.MeshBasicMaterial {

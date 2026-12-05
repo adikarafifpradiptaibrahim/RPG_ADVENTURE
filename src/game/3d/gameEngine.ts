@@ -93,7 +93,12 @@ import {
   subscribeDevTestingSettings,
 } from '../storage/devTestingManager';
 import { RemotePlayerData } from '../multiplayer';
-import { GraphicsSettings, isMobileRenderDevice, loadGraphicsSettings } from '../graphicsSettings';
+import {
+  GraphicsSettings,
+  isMobileRenderDevice,
+  loadGraphicsSettings,
+  computeLockedWebGLPixelRatio,
+} from '../graphicsSettings';
 import {
   ANCIENT_TITAN_BOSS_CONFIG,
   IGNIS_DRAGON_BOSS_CONFIG,
@@ -174,7 +179,9 @@ import {
 import { DayNightSystem, getSharedDayNightSystem } from './dayNightSystem';
 import { yieldToMainThread, yieldIfBudgetExceeded, yieldToChrome, cooperativeYield, yieldIfNeeded, hardYield } from './frameBudget';
 import { getDeviceProfile } from '../utils/deviceProfiler';
-import { SmoothLoadScheduler } from '../utils/asyncLoader';
+import { SmoothLoadScheduler, yieldToMain } from '../utils/asyncLoader';
+import { warmRegisteredPbrTexturesAsync } from './pbrMaterials';
+import type { InteriorRoom } from './interiorSystem';
 import {
   isWorldCacheEnabled,
   loadModularWorldCache,
@@ -1564,7 +1571,7 @@ export class GameEngine {
         this.playerMesh.group.visible = false;
       }
       if (this.renderer) {
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
+        this.renderer.setPixelRatio(Math.min(1.0, computeLockedWebGLPixelRatio(this.graphicsSettings)));
         this.renderer.shadowMap.enabled = false;
         this.renderer.shadowMap.autoUpdate = false;
         this.renderer.clear();
@@ -1582,7 +1589,7 @@ export class GameEngine {
         this.playerMesh.group.visible = false;
       }
       if (this.renderer) {
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
+        this.renderer.setPixelRatio(Math.min(1.0, computeLockedWebGLPixelRatio(this.graphicsSettings)));
         this.renderer.shadowMap.enabled = false;
         this.renderer.shadowMap.autoUpdate = false;
       }
@@ -1990,16 +1997,7 @@ export class GameEngine {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    const isMobInit = isMobileRenderDevice();
-    const initDpr =
-      isMobInit
-        ? Math.min(window.devicePixelRatio || 1, this.graphicsSettings.renderScale || 1.0)
-        : this.graphicsSettings.preset === 'low'
-          ? 0.8
-          : this.graphicsSettings.preset === 'medium'
-            ? 1.0
-            : Math.max(0.75, Math.min(2.0, this.graphicsSettings.renderScale || 1.0));
-    this.renderer.setPixelRatio(initDpr);
+    this.renderer.setPixelRatio(computeLockedWebGLPixelRatio(this.graphicsSettings));
     this.renderer.shadowMap.enabled = this.graphicsSettings.shadows;
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.lastShadowMapType = THREE.BasicShadowMap;
@@ -2224,14 +2222,19 @@ export class GameEngine {
     let modularCache: ModularWorldCacheLoadResult | null = null;
     let cachedWorld: WorldCachePayload | null = null;
 
+    onProgress?.(10, 'Memuat Tekstur PBR Ter-Bake...');
+    await warmRegisteredPbrTexturesAsync();
+
     if (useCache) {
-      onProgress?.(12, 'Memeriksa Modular Smart Cache Browser...');
+      onProgress?.(12, 'Memeriksa Snapshot Biner IndexedDB...');
       modularCache = await loadModularWorldCache(terrainGridSpec);
       cachedWorld = modularCache.payload;
       if (modularCache.hitCount > 0) {
         onProgress?.(
           15,
-          `Memuat dunia dari Cache Browser (${modularCache.hitCount}/3 modul cocok)...`
+          modularCache.terrain
+            ? 'Memuat Data Biner Daratan dari Cache Lokal...'
+            : `Memuat dunia dari Cache Browser (${modularCache.hitCount}/3 modul cocok)...`
         );
       }
     }
@@ -2239,7 +2242,7 @@ export class GameEngine {
     if (!modularCache?.terrain) {
       // Tahap 1: 15% Membangun Geometri & Heightmap Benua Eldoria
       onProgress?.(15, 'Membangun Geometri & Heightmap Benua Eldoria...');
-      await yieldToMainThread();
+      await yieldToMain();
     }
 
     // 1. Build 3D World (terrain, ocean, structures, colliders, lights, props) with time-sliced async / cache fast-path
@@ -2383,11 +2386,12 @@ export class GameEngine {
     this.applyGraphicsSettings(this.graphicsSettings);
     await cooperativeYield(6);
 
-    // Tahap 6: 86% Mengompilasi Shader GPU Global (renderer.compile / compileAsync)
-    onProgress?.(86, 'Mengompilasi Shader GPU Global (86%)...');
+    // Tahap 6: 86% Mengompilasi Shader GPU Global + Warmup Material Interior (0 shader compile saat masuk pintu!)
+    onProgress?.(86, 'Memanaskan Shader GPU & Material Interior (86%)...');
     await cooperativeYield(6);
 
     if (this.renderer && this.scene && this.camera) {
+      this.world?.interiorManager?.setWarmupShaderMeshesVisible(true);
       try {
         if (typeof (this.renderer as any).compileAsync === 'function') {
           await (this.renderer as any).compileAsync(this.scene, this.camera);
@@ -2396,6 +2400,8 @@ export class GameEngine {
         }
       } catch (e) {
         console.warn('[Engine] Shader compilation warning:', e);
+      } finally {
+        this.world?.interiorManager?.setWarmupShaderMeshesVisible(false);
       }
     }
     await cooperativeYield(6);
@@ -2471,6 +2477,14 @@ export class GameEngine {
     const posAttr = terrainGeo?.attributes?.position?.array as Float32Array | undefined;
     const colAttr = terrainGeo?.attributes?.color?.array as Float32Array | undefined;
     const normAttr = terrainGeo?.attributes?.normal?.array as Float32Array | undefined;
+    const uvAttr = terrainGeo?.attributes?.uv?.array as Float32Array | undefined;
+    const rawIdx = terrainGeo?.index?.array;
+    const idxArray =
+      rawIdx instanceof Uint32Array
+        ? rawIdx
+        : rawIdx
+          ? new Uint32Array(rawIdx)
+          : undefined;
     const heightLookup = getMeshGroundHeights();
     if (!posAttr || !colAttr || !normAttr || !heightLookup) {
       return null;
@@ -2481,6 +2495,8 @@ export class GameEngine {
       terrainPositions: posAttr,
       terrainColors: colAttr,
       terrainNormals: normAttr,
+      terrainUvs: uvAttr,
+      terrainIndices: idxArray,
       heightLookupGrid: heightLookup,
       propMatrices: this.worldEnvironment?.propMatrices,
       spatialHeightGrid: spatial.isBuilt ? spatial.heightGrid : undefined,
@@ -2515,6 +2531,10 @@ export class GameEngine {
           terrainPositions: new Float32Array(snapshot.terrainPositions),
           terrainColors: new Float32Array(snapshot.terrainColors),
           terrainNormals: new Float32Array(snapshot.terrainNormals),
+          terrainUvs: snapshot.terrainUvs ? new Float32Array(snapshot.terrainUvs) : undefined,
+          terrainIndices: snapshot.terrainIndices
+            ? new Uint32Array(snapshot.terrainIndices)
+            : undefined,
           heightLookupGrid: new Float32Array(snapshot.heightLookupGrid),
           spatialHeightGrid: snapshot.spatialHeightGrid
             ? new Float32Array(snapshot.spatialHeightGrid)
@@ -2648,29 +2668,8 @@ export class GameEngine {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 
     // 1. Resolution / Pixel Ratio Scaling
-    // PC Low = 0.8, PC Medium = strictly 1.0 (ignore Windows Display Scaling 125%/150%), High/Ultra up to 1.5-2.0
-    if (isMobile) {
-      let targetRatio = Math.min(dpr, 1.0);
-      if (settings.preset === 'low') targetRatio = Math.min(dpr, 0.75);
-      else if (settings.preset === 'high') targetRatio = Math.min(dpr, 1.4);
-      else if (settings.preset === 'medium') targetRatio = Math.min(dpr, 1.0);
-      else targetRatio = Math.max(0.6, Math.min(1.4, settings.renderScale || 1.0));
-      this.renderer.setPixelRatio(Math.max(0.55, targetRatio));
-    } else {
-      let targetPcDpr = 1.0;
-      if (settings.preset === 'low') {
-        targetPcDpr = 0.8;
-      } else if (settings.preset === 'medium') {
-        targetPcDpr = 1.0;
-      } else if (settings.preset === 'high') {
-        targetPcDpr = Math.max(1.0, Math.min(1.5, settings.renderScale || 1.5));
-      } else if (settings.preset === 'ultra') {
-        targetPcDpr = Math.max(1.0, Math.min(2.0, settings.renderScale || 2.0));
-      } else {
-        targetPcDpr = Math.max(0.75, Math.min(2.0, settings.renderScale || 1.0));
-      }
-      this.renderer.setPixelRatio(targetPcDpr);
-    }
+    // Strictly lock DPR on Low (0.8) & Medium (1.0) ignoring browser zoom (110-125%) & Windows Display Scaling
+    this.renderer.setPixelRatio(computeLockedWebGLPixelRatio(settings, isMobile));
 
     // 2. Real-Time Shadow Resolution & Filtering Profile
     const shadowsEnabled =
@@ -4406,46 +4405,10 @@ export class GameEngine {
     });
 
     // Spawn Mage Tower Level 2 Indoor Energy Training Dummies (Immortal Combat Practice)
-    const mtDummySpawns = this.world?.interiorManager?.rooms.get('mage_tower_interior')?.trainingDummySpawns ?? [];
-    mtDummySpawns.forEach((ds) => {
-      const dummyGroup = createTrainingDummyMesh();
-      dummyGroup.position.set(ds.x, ds.y, ds.z);
-      dummyGroup.rotation.y = Math.PI;
-      dummyGroup.visible = false;
-      this.scene.add(dummyGroup);
-      this.enemies.push({
-        data: {
-          id: ds.id,
-          name: ds.name,
-          nameId: ds.nameId,
-          type: 'golem',
-          level: 1,
-          hp: 99999,
-          maxHp: 99999,
-          attack: 0,
-          defense: 0,
-          expReward: 0,
-          goldReward: 0,
-          speed: 0,
-          attackRange: 0,
-          detectRange: 0,
-          position: [ds.x, ds.y, ds.z],
-          isDead: false,
-          dropItems: [],
-        },
-        mesh: dummyGroup,
-        parts: { torso: dummyGroup },
-        baseY: ds.y,
-        attackCooldown: 0,
-        walkCycle: 0,
-        spawnPos: new THREE.Vector3(ds.x, ds.y, ds.z),
-        leashRadius: 0,
-        isReturning: false,
-        deathTimer: 0,
-        isIndoorDummy: true,
-        interiorId: 'mage_tower_interior',
-      });
-    });
+    const mtRoom = this.world?.interiorManager?.rooms.get('mage_tower_interior');
+    if (mtRoom) {
+      this.ensureIndoorDummiesSpawnedForRoom(mtRoom);
+    }
 
     // Initialize territory origin points and leash parameters for all monsters
     this.enemies.forEach((e) => {
@@ -6055,7 +6018,7 @@ export class GameEngine {
       this.activeExteriorReturnPos = null;
     }
 
-    const tSwap = setTimeout(() => {
+    const tSwap = setTimeout(async () => {
       if (!this.world?.interiorManager) {
         this.isTransitioningInterior = false;
         this.callbacks.onInteriorFadeChange?.(false);
@@ -6063,7 +6026,22 @@ export class GameEngine {
       }
 
       const wasExterior = this.world.interiorManager.activeRoom === null;
-      const room = this.world.interiorManager.setActiveRoom(portal.targetRoomId);
+      let builtRoom: InteriorRoom | null = null;
+      if (portal.targetRoomId) {
+        const wasAlreadyBuilt = this.world.interiorManager.rooms.has(portal.targetRoomId);
+        builtRoom = await this.world.interiorManager.ensureRoomBuiltAsync(portal.targetRoomId);
+        if (builtRoom && !wasAlreadyBuilt) {
+          this.ensureIndoorDummiesSpawnedForRoom(builtRoom);
+          this.npcSystem?.syncQuestIndicators(
+            this.cachedNpcQuests,
+            this.cachedPlayerLevel,
+            this.world.interiorManager.rooms.values()
+          );
+        }
+      }
+      const room = builtRoom
+        ? this.world.interiorManager.setActiveRoom(portal.targetRoomId)
+        : this.world.interiorManager.setActiveRoom(null);
       if (this.world.exteriorWorldGroup) {
         this.world.exteriorWorldGroup.visible = room === null;
       }
@@ -6925,10 +6903,66 @@ export class GameEngine {
     this.cameraDistance = clampCameraDistance(this.cameraDistance + deltaZoom);
   }
 
+  private spawnedDummyIds = new Set<string>();
+
+  private ensureIndoorDummiesSpawnedForRoom(room: InteriorRoom): void {
+    const dummySpawns = room.trainingDummySpawns ?? [];
+    if (dummySpawns.length === 0) return;
+
+    for (const ds of dummySpawns) {
+      if (this.spawnedDummyIds.has(ds.id)) continue;
+      this.spawnedDummyIds.add(ds.id);
+
+      const dummyGroup = createTrainingDummyMesh();
+      dummyGroup.position.set(ds.x, ds.y, ds.z);
+      dummyGroup.rotation.y = Math.PI;
+      dummyGroup.visible = false;
+      this.scene.add(dummyGroup);
+      this.enemies.push({
+        data: {
+          id: ds.id,
+          name: ds.name,
+          nameId: ds.nameId,
+          type: 'golem',
+          level: 1,
+          hp: 99999,
+          maxHp: 99999,
+          attack: 0,
+          defense: 0,
+          expReward: 0,
+          goldReward: 0,
+          speed: 0,
+          attackRange: 0,
+          detectRange: 0,
+          position: [ds.x, ds.y, ds.z],
+          isDead: false,
+          dropItems: [],
+        },
+        mesh: dummyGroup,
+        parts: { torso: dummyGroup },
+        baseY: ds.y,
+        attackCooldown: 0,
+        walkCycle: 0,
+        spawnPos: new THREE.Vector3(ds.x, ds.y, ds.z),
+        leashRadius: 0,
+        isReturning: false,
+        deathTimer: 0,
+        isIndoorDummy: true,
+        interiorId: room.id,
+      });
+    }
+  }
+
   private handleResize = () => {
     if (!this.container) return;
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
+    // Re-lock DPR on browser zoom changes (110%-125%) so Low/Medium never multiply GPU fillrate
+    const lockedRatio =
+      this.menuMode === 'gameplay'
+        ? computeLockedWebGLPixelRatio(this.graphicsSettings)
+        : Math.min(1.0, computeLockedWebGLPixelRatio(this.graphicsSettings));
+    this.renderer.setPixelRatio(lockedRatio);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);

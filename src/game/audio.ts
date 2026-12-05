@@ -12,6 +12,7 @@ import starfallImpactSfxUrl from '../assets/sfx/mage/starfall/meteor_fall.wav';
 import meteorBoomSfxUrl from '../assets/sfx/mage/starfall/Meteor_Boom.wav';
 import cahayaSpellSfxUrl from '../assets/sfx/mage/cahaya/casting_spell.wav';
 import blinkMagicSfxUrl from '../assets/sfx/mage/blink/blink_magic.wav';
+import { cachedFetchAsset, getCachedAssetObjectUrl } from './storage/assetPreloader';
 
 export {
   whereTheRiverBendsUrl,
@@ -831,7 +832,7 @@ export class SoundManager {
     try {
       this.initContext();
       if (!this.ctx) return;
-      const response = await fetch(arcaneBeamSfxUrl);
+      const response = await cachedFetchAsset(arcaneBeamSfxUrl);
       const arrayBuffer = await response.arrayBuffer();
       if (this.ctx) {
         this.arcaneBeamBuffer = await this.ctx.decodeAudioData(arrayBuffer);
@@ -851,8 +852,8 @@ export class SoundManager {
       if (!this.ctx) return;
 
       const [castRes, impactRes] = await Promise.all([
-        !this.starfallCastingBuffer ? fetch(starfallCastingSfxUrl) : Promise.resolve(null),
-        !this.starfallImpactBuffer ? fetch(starfallImpactSfxUrl) : Promise.resolve(null),
+        !this.starfallCastingBuffer ? cachedFetchAsset(starfallCastingSfxUrl) : Promise.resolve(null),
+        !this.starfallImpactBuffer ? cachedFetchAsset(starfallImpactSfxUrl) : Promise.resolve(null),
       ]);
 
       if (castRes && this.ctx) {
@@ -877,7 +878,7 @@ export class SoundManager {
     try {
       this.initContext();
       if (!this.ctx) return;
-      const response = await fetch(cahayaSpellSfxUrl);
+      const response = await cachedFetchAsset(cahayaSpellSfxUrl);
       const arrayBuffer = await response.arrayBuffer();
       if (this.ctx) {
         this.cahayaSpellBuffer = await this.ctx.decodeAudioData(arrayBuffer);
@@ -895,7 +896,7 @@ export class SoundManager {
     try {
       this.initContext();
       if (!this.ctx) return;
-      const response = await fetch(blinkMagicSfxUrl);
+      const response = await cachedFetchAsset(blinkMagicSfxUrl);
       const arrayBuffer = await response.arrayBuffer();
       if (this.ctx) {
         this.blinkMagicBuffer = await this.ctx.decodeAudioData(arrayBuffer);
@@ -913,7 +914,7 @@ export class SoundManager {
     try {
       this.initContext();
       if (!this.ctx) return;
-      const response = await fetch(meteorBoomSfxUrl);
+      const response = await cachedFetchAsset(meteorBoomSfxUrl);
       const arrayBuffer = await response.arrayBuffer();
       if (this.ctx) {
         this.meteorBoomBuffer = await this.ctx.decodeAudioData(arrayBuffer);
@@ -927,7 +928,7 @@ export class SoundManager {
 
   /**
    * Pre-decodes all Mage skill audio buffers into AudioBuffer memory ahead of time
-   * to eliminate audio decoding latency and disk I/O freezes during skill casting.
+   * and binds idle BGM audio elements to local Cache API ObjectURLs.
    */
   public async preloadMageAudioBuffers(): Promise<void> {
     this.initContext();
@@ -937,7 +938,28 @@ export class SoundManager {
       this.loadCahayaSpellBuffer(),
       this.loadBlinkMagicBuffer(),
       this.loadMeteorBoomAudioBuffer(),
+      this.bindCachedAudioElements(),
     ]);
+  }
+
+  public async bindCachedAudioElements(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const pairs: Array<[HTMLAudioElement | null, string]> = [
+      [this.menuAudio, whereTheRiverBendsUrl],
+      [this.overworldAudio, theQuietArchiveUrl],
+      [this.titanAudio, titanBossBgmUrl],
+      [this.wormAudio, ironMawWormBgmUrl],
+      [this.dragonAudio, basaltDragonBgmUrl],
+    ];
+    await Promise.allSettled(
+      pairs.map(async ([audioEl, rawUrl]) => {
+        if (!audioEl || !audioEl.paused || audioEl.src.startsWith('blob:')) return;
+        const localUrl = await getCachedAssetObjectUrl(rawUrl);
+        if (localUrl !== rawUrl && audioEl.paused) {
+          audioEl.src = localUrl;
+        }
+      })
+    );
   }
 
   // Helper for generating organic noise bursts (whooshes, blade friction, gas hiss, explosions)

@@ -15,6 +15,11 @@
  */
 
 import * as THREE from 'three';
+import {
+  getCachedOrBuildPbrTexture,
+  registerBakedPbrTextureRecipe,
+  ProceduralTextureRecipe,
+} from './pbrMaterials';
 import { createKnightGLBMesh, getUseCustomKnightGLB } from './assetLoader';
 
 // ============================================================================
@@ -115,13 +120,12 @@ export interface UnifiedCharacter {
  * Generates a seamless procedural tangent-space normal map containing
  * realistic fine scratches, brushed directional micro-grooves, and armor dents.
  */
-export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return new THREE.CanvasTexture(canvas);
-
+function buildArmorScratchNormalCanvas(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  width = 512,
+  height = 512
+): void {
   // Flat tangent normal is (128, 128, 255) -> (0, 0, 1) in normalized coords
   ctx.fillStyle = 'rgb(128, 128, 255)';
   ctx.fillRect(0, 0, width, height);
@@ -129,7 +133,7 @@ export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
 
-  // Add subtle surface noise
+  // Deterministic pseudo-noise for uniform cacheable texture output
   for (let i = 0; i < data.length; i += 4) {
     const noise = (Math.random() - 0.5) * 14;
     data[i] = Math.max(0, Math.min(255, 128 + noise));
@@ -137,7 +141,6 @@ export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.
     data[i + 2] = 255;
   }
 
-  // Draw sharp metallic scratch lines across multiple random vectors
   const numScratches = 160;
   for (let s = 0; s < numScratches; s++) {
     const x0 = Math.random() * width;
@@ -147,7 +150,6 @@ export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.
     const x1 = x0 + Math.cos(angle) * length;
     const y1 = y0 + Math.sin(angle) * length;
 
-    // Normal scratch profile: one edge elevated, one edge depressed
     const steps = Math.floor(length * 1.5);
     for (let st = 0; st < steps; st++) {
       const t = st / steps;
@@ -158,13 +160,11 @@ export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.
         const nx = -Math.sin(angle);
         const ny = Math.cos(angle);
 
-        // Scratch groove center
         const idx = (py * width + px) * 4;
         data[idx] = Math.max(0, Math.min(255, 128 + nx * 75));
         data[idx + 1] = Math.max(0, Math.min(255, 128 + ny * 75));
         data[idx + 2] = 210;
 
-        // Bevel highlight edge
         const bpx = Math.floor(px + nx * 1.2);
         const bpy = Math.floor(py + ny * 1.2);
         if (bpx >= 0 && bpx < width && bpy >= 0 && bpy < height) {
@@ -178,26 +178,29 @@ export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.
   }
 
   ctx.putImageData(imgData, 0, 0);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 2);
-  return texture;
 }
 
-/**
- * Generates an emissive glow map featuring celestial and arcane rune glyphs,
- * constellation lines, and border tracery for Mage robes and crystals.
- */
-export function generateRobeRunesEmissiveMap(width = 512, height = 512): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return new THREE.CanvasTexture(canvas);
+export function generateArmorScratchNormalMap(width = 512, height = 512): THREE.Texture {
+  const recipe: ProceduralTextureRecipe = {
+    key: `armor_scratch_normal_${width}x${height}`,
+    width,
+    height,
+    draw: (c, ctx) => buildArmorScratchNormalCanvas(c, ctx, width, height),
+    configure: (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+    },
+  };
+  return getCachedOrBuildPbrTexture(recipe);
+}
 
-  // Black background (0 emissive)
+function buildRobeRunesEmissiveCanvas(
+  _canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  width = 512,
+  height = 512
+): void {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, width, height);
 
@@ -207,7 +210,6 @@ export function generateRobeRunesEmissiveMap(width = 512, height = 512): THREE.C
   ctx.shadowColor = '#a855f7';
   ctx.shadowBlur = 12;
 
-  // Border runic ribbons
   ctx.beginPath();
   ctx.moveTo(20, 20);
   ctx.lineTo(width - 20, 20);
@@ -215,7 +217,6 @@ export function generateRobeRunesEmissiveMap(width = 512, height = 512): THREE.C
   ctx.lineTo(width - 20, height - 20);
   ctx.stroke();
 
-  // Draw ancient geometric rune shapes
   const runeCenters = [
     [width * 0.25, height * 0.3],
     [width * 0.75, height * 0.3],
@@ -227,13 +228,10 @@ export function generateRobeRunesEmissiveMap(width = 512, height = 512): THREE.C
   runeCenters.forEach(([cx, cy], index) => {
     ctx.save();
     ctx.translate(cx, cy);
-
-    // Inner circle
     ctx.beginPath();
     ctx.arc(0, 0, 24, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Runic geometry: interlocking triangle or diamond
     ctx.beginPath();
     if (index % 2 === 0) {
       for (let i = 0; i < 3; i++) {
@@ -249,153 +247,241 @@ export function generateRobeRunesEmissiveMap(width = 512, height = 512): THREE.C
     }
     ctx.stroke();
 
-    // Arcane center dot
     ctx.beginPath();
     ctx.arc(0, 0, 6, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.restore();
   });
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  return texture;
 }
 
-/**
- * Generates dark pebbled leather texture with micro-grain specular variance
- * and fine organic texture for the Assassin's armor.
- */
-export function generateLeatherTexture(width = 512, height = 512): {
-  diffuse: THREE.CanvasTexture;
-  normal: THREE.CanvasTexture;
-} {
-  const diffCanvas = document.createElement('canvas');
-  diffCanvas.width = width;
-  diffCanvas.height = height;
-  const dCtx = diffCanvas.getContext('2d')!;
+export function generateRobeRunesEmissiveMap(width = 512, height = 512): THREE.Texture {
+  const recipe: ProceduralTextureRecipe = {
+    key: `robe_runes_emissive_${width}x${height}`,
+    width,
+    height,
+    draw: (c, ctx) => buildRobeRunesEmissiveCanvas(c, ctx, width, height),
+    configure: (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+    },
+  };
+  return getCachedOrBuildPbrTexture(recipe);
+}
 
-  const normCanvas = document.createElement('canvas');
-  normCanvas.width = width;
-  normCanvas.height = height;
-  const nCtx = normCanvas.getContext('2d')!;
-
+function buildLeatherDiffuseCanvas(
+  _c: HTMLCanvasElement,
+  dCtx: CanvasRenderingContext2D,
+  width = 512,
+  height = 512
+): void {
   dCtx.fillStyle = '#18181b';
   dCtx.fillRect(0, 0, width, height);
-
-  nCtx.fillStyle = 'rgb(128, 128, 255)';
-  nCtx.fillRect(0, 0, width, height);
-
   const dImg = dCtx.getImageData(0, 0, width, height);
-  const nImg = nCtx.getImageData(0, 0, width, height);
-
-  // Micro-pebble cellular leather grain
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
-
       const pX = (x % 16) - 8;
       const pY = (y % 16) - 8;
       const cellDist = Math.sqrt(pX * pX + pY * pY);
       const grain = Math.sin(cellDist * 0.8) * 12 + (Math.random() - 0.5) * 8;
-
-      // Dark matte leather diffuse
       const baseCol = 24 + grain * 0.4;
       dImg.data[idx] = Math.max(12, Math.min(38, baseCol));
       dImg.data[idx + 1] = Math.max(12, Math.min(42, baseCol * 1.05));
       dImg.data[idx + 2] = Math.max(16, Math.min(48, baseCol * 1.15));
+    }
+  }
+  dCtx.putImageData(dImg, 0, 0);
+}
 
-      // Gentle pebbled normal bump
-      const bumpX = (pX / 8) * 35;
-      const bumpY = (pY / 8) * 35;
-      nImg.data[idx] = Math.max(0, Math.min(255, 128 + bumpX));
-      nImg.data[idx + 1] = Math.max(0, Math.min(255, 128 + bumpY));
+function buildLeatherNormalCanvas(
+  _c: HTMLCanvasElement,
+  nCtx: CanvasRenderingContext2D,
+  width = 512,
+  height = 512
+): void {
+  nCtx.fillStyle = 'rgb(128, 128, 255)';
+  nCtx.fillRect(0, 0, width, height);
+  const nImg = nCtx.getImageData(0, 0, width, height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const pX = (x % 16) - 8;
+      const pY = (y % 16) - 8;
+      nImg.data[idx] = Math.max(0, Math.min(255, 128 + (pX / 8) * 35));
+      nImg.data[idx + 1] = Math.max(0, Math.min(255, 128 + (pY / 8) * 35));
       nImg.data[idx + 2] = 235;
     }
   }
-
-  dCtx.putImageData(dImg, 0, 0);
   nCtx.putImageData(nImg, 0, 0);
-
-  const diffTex = new THREE.CanvasTexture(diffCanvas);
-  diffTex.wrapS = THREE.RepeatWrapping;
-  diffTex.wrapT = THREE.RepeatWrapping;
-  diffTex.repeat.set(4, 4);
-
-  const normTex = new THREE.CanvasTexture(normCanvas);
-  normTex.wrapS = THREE.RepeatWrapping;
-  normTex.wrapT = THREE.RepeatWrapping;
-  normTex.repeat.set(4, 4);
-
-  return { diffuse: diffTex, normal: normTex };
 }
 
-/**
- * Generates rustic woven cloth diffuse texture with built-in Ambient Occlusion (AO)
- * shading in creases and folds for Village NPC garments.
- */
-export function generateClothAOTexture(width = 512, height = 512): {
-  diffuse: THREE.CanvasTexture;
-  ao: THREE.CanvasTexture;
+export function generateLeatherTexture(width = 512, height = 512): {
+  diffuse: THREE.Texture;
+  normal: THREE.Texture;
 } {
-  const diffCanvas = document.createElement('canvas');
-  diffCanvas.width = width;
-  diffCanvas.height = height;
-  const dCtx = diffCanvas.getContext('2d')!;
+  const diffuse = getCachedOrBuildPbrTexture({
+    key: `leather_diffuse_${width}x${height}`,
+    width,
+    height,
+    draw: (c, ctx) => buildLeatherDiffuseCanvas(c, ctx, width, height),
+    configure: (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 4);
+    },
+  });
+  const normal = getCachedOrBuildPbrTexture({
+    key: `leather_normal_${width}x${height}`,
+    width,
+    height,
+    draw: (c, ctx) => buildLeatherNormalCanvas(c, ctx, width, height),
+    configure: (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 4);
+    },
+  });
+  return { diffuse, normal };
+}
 
-  const aoCanvas = document.createElement('canvas');
-  aoCanvas.width = width;
-  aoCanvas.height = height;
-  const aCtx = aoCanvas.getContext('2d')!;
-
-  dCtx.fillStyle = '#854d0e'; // Warm rustic tan
+function buildClothDiffuseCanvas(
+  _c: HTMLCanvasElement,
+  dCtx: CanvasRenderingContext2D,
+  width = 512,
+  height = 512
+): void {
+  dCtx.fillStyle = '#854d0e';
   dCtx.fillRect(0, 0, width, height);
-
-  aCtx.fillStyle = '#ffffff';
-  aCtx.fillRect(0, 0, width, height);
-
   const dImg = dCtx.getImageData(0, 0, width, height);
-  const aImg = aCtx.getImageData(0, 0, width, height);
-
-  // Organic cross-weave threads & vertical fold AO shading
   for (let y = 0; y < height; y++) {
     const foldShadow = 0.85 + Math.sin(y * 0.08) * 0.15;
-
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
-
-      // Cross-stitch weave pattern
       const weave = (x % 4 === 0 || y % 4 === 0 ? 0.88 : 1.05) + (Math.random() - 0.5) * 0.08;
       const combinedShade = weave * foldShadow;
-
-      // Warm earth cloth
       dImg.data[idx] = Math.max(0, Math.min(255, 140 * combinedShade));
       dImg.data[idx + 1] = Math.max(0, Math.min(255, 100 * combinedShade));
       dImg.data[idx + 2] = Math.max(0, Math.min(255, 65 * combinedShade));
+    }
+  }
+  dCtx.putImageData(dImg, 0, 0);
+}
 
-      // Ambient Occlusion channel (White = unoccluded, darker in folds)
-      const aoVal = Math.floor(Math.max(120, Math.min(255, 255 * foldShadow)));
+function buildClothAOCanvas(
+  _c: HTMLCanvasElement,
+  aCtx: CanvasRenderingContext2D,
+  width = 512,
+  height = 512
+): void {
+  aCtx.fillStyle = '#ffffff';
+  aCtx.fillRect(0, 0, width, height);
+  const aImg = aCtx.getImageData(0, 0, width, height);
+  for (let y = 0; y < height; y++) {
+    const foldShadow = 0.85 + Math.sin(y * 0.08) * 0.15;
+    const aoVal = Math.floor(Math.max(120, Math.min(255, 255 * foldShadow)));
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
       aImg.data[idx] = aoVal;
       aImg.data[idx + 1] = aoVal;
       aImg.data[idx + 2] = aoVal;
     }
   }
-
-  dCtx.putImageData(dImg, 0, 0);
   aCtx.putImageData(aImg, 0, 0);
-
-  const diffTex = new THREE.CanvasTexture(diffCanvas);
-  diffTex.wrapS = THREE.RepeatWrapping;
-  diffTex.wrapT = THREE.RepeatWrapping;
-  diffTex.repeat.set(3, 3);
-
-  const aoTex = new THREE.CanvasTexture(aoCanvas);
-  aoTex.wrapS = THREE.RepeatWrapping;
-  aoTex.wrapT = THREE.RepeatWrapping;
-
-  return { diffuse: diffTex, ao: aoTex };
 }
+
+export function generateClothAOTexture(width = 512, height = 512): {
+  diffuse: THREE.Texture;
+  ao: THREE.Texture;
+} {
+  const diffuse = getCachedOrBuildPbrTexture({
+    key: `cloth_diffuse_${width}x${height}`,
+    width,
+    height,
+    draw: (c, ctx) => buildClothDiffuseCanvas(c, ctx, width, height),
+    configure: (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+    },
+  });
+  const ao = getCachedOrBuildPbrTexture({
+    key: `cloth_ao_${width}x${height}`,
+    width,
+    height,
+    draw: (c, ctx) => buildClothAOCanvas(c, ctx, width, height),
+    configure: (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+    },
+  });
+  return { diffuse, ao };
+}
+
+// Register default 512x512 recipes up front so `warmRegisteredPbrTexturesAsync` can decode IndexedDB Blobs early
+registerBakedPbrTextureRecipe({
+  key: 'armor_scratch_normal_512x512',
+  width: 512,
+  height: 512,
+  draw: (c, ctx) => buildArmorScratchNormalCanvas(c, ctx, 512, 512),
+  configure: (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+  },
+});
+registerBakedPbrTextureRecipe({
+  key: 'robe_runes_emissive_512x512',
+  width: 512,
+  height: 512,
+  draw: (c, ctx) => buildRobeRunesEmissiveCanvas(c, ctx, 512, 512),
+  configure: (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  },
+});
+registerBakedPbrTextureRecipe({
+  key: 'leather_diffuse_512x512',
+  width: 512,
+  height: 512,
+  draw: (c, ctx) => buildLeatherDiffuseCanvas(c, ctx, 512, 512),
+  configure: (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4);
+  },
+});
+registerBakedPbrTextureRecipe({
+  key: 'leather_normal_512x512',
+  width: 512,
+  height: 512,
+  draw: (c, ctx) => buildLeatherNormalCanvas(c, ctx, 512, 512),
+  configure: (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4);
+  },
+});
+registerBakedPbrTextureRecipe({
+  key: 'cloth_diffuse_512x512',
+  width: 512,
+  height: 512,
+  draw: (c, ctx) => buildClothDiffuseCanvas(c, ctx, 512, 512),
+  configure: (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
+  },
+});
+registerBakedPbrTextureRecipe({
+  key: 'cloth_ao_512x512',
+  width: 512,
+  height: 512,
+  draw: (c, ctx) => buildClothAOCanvas(c, ctx, 512, 512),
+  configure: (tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  },
+});
 
 // ============================================================================
 // 3. SHARED PBR SHADER PIPELINE & MANAGER
@@ -422,10 +508,10 @@ export class CharacterShaderManager {
   };
 
   // Cached PBR Textures
-  public scratchNormalMap: THREE.CanvasTexture;
-  public robeRunesMap: THREE.CanvasTexture;
-  public leatherTextures: { diffuse: THREE.CanvasTexture; normal: THREE.CanvasTexture };
-  public clothTextures: { diffuse: THREE.CanvasTexture; ao: THREE.CanvasTexture };
+  public scratchNormalMap: THREE.Texture;
+  public robeRunesMap: THREE.Texture;
+  public leatherTextures: { diffuse: THREE.Texture; normal: THREE.Texture };
+  public clothTextures: { diffuse: THREE.Texture; ao: THREE.Texture };
 
   // Material Registry
   private materialRegistry: Map<string, THREE.MeshStandardMaterial> = new Map();
@@ -795,7 +881,9 @@ export class CharacterShaderManager {
 // ============================================================================
 
 export class CharacterEquipmentFactory {
-  private static shaderManager = CharacterShaderManager.getInstance();
+  private static get shaderManager(): CharacterShaderManager {
+    return CharacterShaderManager.getInstance();
+  }
 
   /**
    * Knight's Broadsword:

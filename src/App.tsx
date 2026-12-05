@@ -18,6 +18,7 @@ import { MultiplayerChat } from './components/MultiplayerChat';
 import { VirtualJoystick } from './components/TouchControls';
 import { CameraControls } from './components/CameraControls';
 import { soundManager } from './game/audio';
+import { preloadAllGameAssets } from './game/storage/assetPreloader';
 import { multiplayerClient, RemotePlayerData, ChatMessage } from './game/multiplayer';
 import { GraphicsSettings, loadGraphicsSettings } from './game/graphicsSettings';
 import { getSavedControlMode } from './components/VirtualJoystick';
@@ -222,7 +223,9 @@ export default function App() {
   const [isLoadingGameplay, setIsLoadingGameplay] = useState(false);
   const [isLoadingFadeOut, setIsLoadingFadeOut] = useState(false);
   const [loadingProgress, setLoadingProgress] = useState(0);
-  const [loadingMessage, setLoadingMessage] = useState('Memuat Dunia & Mengompilasi Shader...');
+  const [loadingMessage, setLoadingMessage] = useState('Memeriksa Data Game Lokal...');
+  const [initialLoadProgress, setInitialLoadProgress] = useState<number | undefined>(0);
+  const [initialLoadSubMessage, setInitialLoadSubMessage] = useState<string | undefined>(undefined);
 
   // Graphics Settings State
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -1191,10 +1194,27 @@ export default function App() {
       engine.setMenuMode('main_menu');
     }
 
-    // Asynchronous Staggered Loading (Anti-Freeze Main Thread)
+    // Asynchronous Staggered Loading + Browser Cache API Asset Preloading (Anti-Freeze)
     let isCancelled = false;
     const runStaggeredInit = async () => {
-      // Step 1: Pre-decode all Mage skill SFX audio buffers into AudioBuffer memory
+      // Step 0: Unduh / Verifikasi Aset Statis ke Cache API (`eldoria-assets-v1`, 1x per perangkat)
+      await preloadAllGameAssets({
+        onProgress: (p) => {
+          if (isCancelled) return;
+          setInitialLoadProgress(p.percent);
+          setLoadingMessage(p.statusText);
+          setInitialLoadSubMessage(
+            p.fromCache
+              ? `Cache API Lokal (${p.totalFiles} berkas • 0% kuota internet)`
+              : p.currentFile
+                ? `Berkas (${p.loadedFiles}/${p.totalFiles}): ${p.currentFile}`
+                : undefined
+          );
+        },
+      });
+      if (isCancelled) return;
+
+      // Step 1: Pre-decode all Mage skill SFX audio buffers from local cache into AudioBuffer memory
       await soundManager.preloadMageAudioBuffers();
       if (isCancelled) return;
 
@@ -2138,8 +2158,9 @@ export default function App() {
       <LoadingScreen
         isLoading={isInitialLoading || isLoadingGameplay}
         isFadingOut={isLoadingFadeOut}
-        progress={isInitialLoading ? undefined : loadingProgress}
-        message={isInitialLoading ? "Menyiapkan Dunia & Mengompilasi Shader Tiga Dimensi..." : loadingMessage}
+        progress={isInitialLoading ? initialLoadProgress : loadingProgress}
+        message={loadingMessage}
+        subMessage={isInitialLoading ? initialLoadSubMessage : undefined}
       />
 
       {/* Primary In-Game HUD Overlay (strictly unmounted during Loading, Menu, RoleSelect, & Portrait lock) */}

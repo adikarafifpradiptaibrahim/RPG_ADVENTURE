@@ -102,8 +102,9 @@ import { checkFrameBudget, yieldIfBudgetExceeded, yieldToChrome, cooperativeYiel
 import { SpatialLookupGrid } from './spatialGrid';
 import { BRIDGE_CONFIGS, isStrictLandForProps, WATER_LEVEL, distToSegment, getDistanceToNearestRoad } from './worldData';
 import { getLandmarkLayout } from './worldLayoutConfig';
-import { SmoothLoadScheduler } from '../utils/asyncLoader';
+import { SmoothLoadScheduler, yieldToMain } from '../utils/asyncLoader';
 import type { WorldCachePayload } from '../storage/worldCacheManager';
+import { getCachedOrBuildPbrTexture } from './pbrMaterials';
 import {
   TERRAIN_GRID,
   setMeshGroundHeights,
@@ -119,7 +120,7 @@ import {
 import { createNpcModel, NpcArchetype, NpcRegionTheme } from './npcModels';
 import { EXTERIOR_NPC_ROSTER, NpcBehaviorType, NpcWorkActivity } from '../data/npcs';
 import { WaterSystem } from './waterSystem';
-import { mergeStaticMeshesInGroup } from './meshMergeUtils';
+import { mergeStaticMeshesInGroupAsync } from './meshMergeUtils';
 
 export interface WorldZoneGroup {
   id: string;
@@ -423,53 +424,89 @@ export async function buildWorldAsync(
   dirLight.shadow.bias = -0.001;
   scene.add(dirLight);
 
-  // Expanded World Terrain specifications (Span: X[-1250..650], Z[-650..1150])
-  const terrainGeo = new THREE.PlaneGeometry(
-    TERRAIN_GRID.width,
-    TERRAIN_GRID.depth,
-    TERRAIN_GRID.segmentsX,
-    TERRAIN_GRID.segmentsZ
-  );
-  terrainGeo.rotateX(-Math.PI / 2);
-
-  const posAttr = terrainGeo.attributes.position;
-  const vertexCount = posAttr.count;
+  const expectedVertexCount = TERRAIN_GRID.gridW * TERRAIN_GRID.gridH;
 
   const canRestoreCachedTerrain =
     Boolean(cachedTerrain) &&
-    cachedTerrain!.terrainPositions.length === vertexCount * 3 &&
-    cachedTerrain!.terrainColors.length === vertexCount * 3 &&
-    cachedTerrain!.terrainNormals.length === vertexCount * 3 &&
-    cachedTerrain!.heightLookupGrid.length === vertexCount;
+    cachedTerrain!.terrainPositions?.length === expectedVertexCount * 3 &&
+    cachedTerrain!.terrainColors?.length === expectedVertexCount * 3 &&
+    cachedTerrain!.terrainNormals?.length === expectedVertexCount * 3 &&
+    cachedTerrain!.heightLookupGrid?.length === expectedVertexCount;
+
+  let terrainGeo: THREE.BufferGeometry;
 
   if (canRestoreCachedTerrain && cachedTerrain) {
-    // FAST PATH: Bulk-assign typed arrays langsung ke BufferAttribute tanpa sleep per tahap
-    onProgress?.(20, 'Memuat dunia dari Cache Browser (Mode Cepat)...');
+    // FAST PATH: Bangun BufferGeometry langsung dari binary buffers IndexedDB tanpa PlaneGeometry/Simplex Noise!
+    onProgress?.(20, 'Memuat Data Biner Daratan dari Cache Lokal...');
 
-    (posAttr.array as Float32Array).set(cachedTerrain.terrainPositions);
-    posAttr.needsUpdate = true;
+    if (
+      cachedTerrain.terrainUvs &&
+      cachedTerrain.terrainUvs.length === expectedVertexCount * 2 &&
+      cachedTerrain.terrainIndices &&
+      cachedTerrain.terrainIndices.length > 0
+    ) {
+      terrainGeo = new THREE.BufferGeometry();
+      terrainGeo.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(cachedTerrain.terrainPositions), 3)
+      );
+      terrainGeo.setAttribute(
+        'normal',
+        new THREE.BufferAttribute(new Float32Array(cachedTerrain.terrainNormals), 3)
+      );
+      terrainGeo.setAttribute(
+        'color',
+        new THREE.BufferAttribute(new Float32Array(cachedTerrain.terrainColors), 3)
+      );
+      terrainGeo.setAttribute(
+        'uv',
+        new THREE.BufferAttribute(new Float32Array(cachedTerrain.terrainUvs), 2)
+      );
+      terrainGeo.setIndex(
+        new THREE.BufferAttribute(new Uint32Array(cachedTerrain.terrainIndices), 1)
+      );
+      terrainGeo.computeBoundingSphere();
+    } else {
+      const planeGeo = new THREE.PlaneGeometry(
+        TERRAIN_GRID.width,
+        TERRAIN_GRID.depth,
+        TERRAIN_GRID.segmentsX,
+        TERRAIN_GRID.segmentsZ
+      );
+      planeGeo.rotateX(-Math.PI / 2);
+      const posAttr = planeGeo.attributes.position;
+      (posAttr.array as Float32Array).set(cachedTerrain.terrainPositions!);
+      posAttr.needsUpdate = true;
+      planeGeo.setAttribute(
+        'color',
+        new THREE.Float32BufferAttribute(new Float32Array(cachedTerrain.terrainColors!), 3)
+      );
+      planeGeo.setAttribute(
+        'normal',
+        new THREE.Float32BufferAttribute(new Float32Array(cachedTerrain.terrainNormals!), 3)
+      );
+      planeGeo.computeBoundingSphere();
+      terrainGeo = planeGeo;
+    }
 
-    terrainGeo.setAttribute(
-      'color',
-      new THREE.Float32BufferAttribute(new Float32Array(cachedTerrain.terrainColors), 3)
-    );
-    terrainGeo.setAttribute(
-      'normal',
-      new THREE.Float32BufferAttribute(new Float32Array(cachedTerrain.terrainNormals), 3)
-    );
-    terrainGeo.computeBoundingSphere();
     setMeshGroundHeights(cachedTerrain.heightLookupGrid);
 
-    onProgress?.(25, 'Memuat dunia dari Cache Browser (Mode Cepat)...');
-    await new Promise<void>((resolve) => {
-      if (typeof requestAnimationFrame !== 'undefined') {
-        requestAnimationFrame(() => resolve());
-      } else {
-        setTimeout(resolve, 0);
-      }
-    });
+    onProgress?.(25, 'Menyiapkan Permukaan & Spatial Grid Daratan...');
+    await yieldToMain();
   } else {
-    // 1. Initial procedural heights sampling (Pure time-sliced <= 6ms budget)
+    // Expanded World Terrain specifications (Span: X[-1250..650], Z[-650..1150])
+    const planeGeo = new THREE.PlaneGeometry(
+      TERRAIN_GRID.width,
+      TERRAIN_GRID.depth,
+      TERRAIN_GRID.segmentsX,
+      TERRAIN_GRID.segmentsZ
+    );
+    planeGeo.rotateX(-Math.PI / 2);
+
+    const posAttr = planeGeo.attributes.position;
+    const vertexCount = posAttr.count;
+
+    // 1. Initial procedural heights sampling (Time-sliced every 12ms)
     onProgress?.(15, 'Membangun Geometri & Heightmap Benua Eldoria (15%)...');
     const rawHeights = new Float32Array(vertexCount);
     const gridW = TERRAIN_GRID.gridW;
@@ -483,15 +520,15 @@ export async function buildWorldAsync(
         const vz = posAttr.getZ(idx) + TERRAIN_GRID.centerZ;
         rawHeights[idx] = getProceduralContinentHeight(vx, vz);
       }
-      if (performance.now() - tLast >= 6) {
+      if (performance.now() - tLast >= 12) {
         const pct = Math.round(15 + (gz / gridH) * 5);
         onProgress?.(pct, `Membangun Geometri & Heightmap (${pct}%)...`);
-        await hardYield();
+        await yieldToMain();
         tLast = performance.now();
       }
     }
 
-    // 2. Slope clamping and 3x3 smoothing filter (Pure time-sliced <= 6ms budget)
+    // 2. Slope clamping and 3x3 smoothing filter (Time-sliced every 12ms)
     onProgress?.(20, 'Menghaluskan Kontur Elevasi & Palung Sungai (20%)...');
     const smoothedHeights = new Float32Array(rawHeights);
     const maxSlopeDelta = 2.1;
@@ -526,17 +563,17 @@ export async function buildWorldAsync(
           }
           smoothedHeights[idx] = cur;
         }
-        if (performance.now() - tLast >= 6) {
-          const pct = Math.round(20 + ((pass * gridH + gz) / (2 * gridH)) * 5);
+        if (performance.now() - tLast >= 12) {
+          const pct = Math.round(20 + ((pass * gridH + gz) / (3 * gridH)) * 5);
           onProgress?.(pct, `Menghaluskan Kontur Elevasi (${pct}%)...`);
-          await hardYield();
+          await yieldToMain();
           tLast = performance.now();
         }
       }
     }
 
-    // 3. Vertex colors generated seamlessly (Pure time-sliced <= 6ms budget)
-    onProgress?.(25, 'Mewarnai Biome Terrain (25%)...');
+    // 3. Vertex colors generated seamlessly (Time-sliced every 12ms)
+    onProgress?.(25, 'Mewarnai Bioma Daratan (25%)...');
     const colors = new Float32Array(vertexCount * 3);
     tLast = performance.now();
 
@@ -553,18 +590,20 @@ export async function buildWorldAsync(
         colors[idx * 3 + 1] = col[1] / 255;
         colors[idx * 3 + 2] = col[2] / 255;
       }
-      if (performance.now() - tLast >= 6) {
+      if (performance.now() - tLast >= 12) {
         const pct = Math.round(25 + (gz / gridH) * 5);
-        onProgress?.(pct, `Mewarnai Biome Terrain (${pct}%)...`);
-        await hardYield();
+        onProgress?.(pct, `Mewarnai Bioma Daratan (${pct}%)...`);
+        await yieldToMain();
         tLast = performance.now();
       }
     }
 
     posAttr.needsUpdate = true;
-    terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    terrainGeo.computeVertexNormals();
-    terrainGeo.computeBoundingSphere();
+    planeGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    await yieldToMain();
+    planeGeo.computeVertexNormals();
+    planeGeo.computeBoundingSphere();
+    terrainGeo = planeGeo;
 
     setMeshGroundHeights(smoothedHeights);
   }
@@ -3217,50 +3256,50 @@ export async function buildDragonCaldera(
   });
 
   // D. Danau Lahar Lebar Mengelilingi Seluruh Pulau Arena (innerR = 52.5, outerR = 90.0)
-  // Pola tekstur prosedural magma + retakan kerak hitam tipis (0 PointLight)
+  // Tekstur magma prosedural di-bake ke Blob/ImageBitmap IndexedDB via pbrMaterials
   let lavaSurfaceMat: THREE.MeshStandardMaterial | undefined;
   let lavaEmbers: THREE.Points | undefined;
   {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#ea580c';
-      ctx.fillRect(0, 0, 256, 256);
+    const lavaTex = getCachedOrBuildPbrTexture({
+      key: 'lava_surface_256x256',
+      width: 256,
+      height: 256,
+      draw: (_c, ctx) => {
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(0, 0, 256, 256);
 
-      // Pendar magma kuning-oranye menyala
-      for (let i = 0; i < 48; i++) {
-        const x = (i * 53) % 256;
-        const y = (i * 97) % 256;
-        const r = 18 + (i % 4) * 10;
-        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-        g.addColorStop(0, '#fde047');
-        g.addColorStop(0.45, '#f97316');
-        g.addColorStop(1, 'rgba(234, 88, 12, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+        for (let i = 0; i < 48; i++) {
+          const x = (i * 53) % 256;
+          const y = (i * 97) % 256;
+          const r = 18 + (i % 4) * 10;
+          const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+          g.addColorStop(0, '#fde047');
+          g.addColorStop(0.45, '#f97316');
+          g.addColorStop(1, 'rgba(234, 88, 12, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-      // Garis-garis tipis kerak obsidian gelap di atas aliran lahar
-      ctx.strokeStyle = '#1c110d';
-      ctx.lineWidth = 3.2;
-      for (let k = 0; k < 28; k++) {
-        const sx = (k * 41) % 256;
-        const sy = (k * 73) % 256;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + ((k % 3) - 1) * 32 + 18, sy + ((k % 2) * 2 - 1) * 24);
-        ctx.lineTo(sx + ((k % 3) - 1) * 14 + 34, sy + 36);
-        ctx.stroke();
-      }
-    }
-    const lavaTex = new THREE.CanvasTexture(canvas);
-    lavaTex.wrapS = THREE.RepeatWrapping;
-    lavaTex.wrapT = THREE.RepeatWrapping;
-    lavaTex.repeat.set(8, 3);
+        ctx.strokeStyle = '#1c110d';
+        ctx.lineWidth = 3.2;
+        for (let k = 0; k < 28; k++) {
+          const sx = (k * 41) % 256;
+          const sy = (k * 73) % 256;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + ((k % 3) - 1) * 32 + 18, sy + ((k % 2) * 2 - 1) * 24);
+          ctx.lineTo(sx + ((k % 3) - 1) * 14 + 34, sy + 36);
+          ctx.stroke();
+        }
+      },
+      configure: (tex) => {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(8, 3);
+      },
+    });
 
     lavaSurfaceMat = new THREE.MeshStandardMaterial({
       color: 0xf97316,
@@ -4324,7 +4363,9 @@ async function populateWorldEntities(
 
   const interiorManager = new InteriorManager(trueScene, scene, entranceConfigs);
 
-  // Merge static walls, buildings, & pillars per material in each major city zone to slash draw calls
+  // Merge static walls, buildings, & pillars per material in each major city zone with time-slicing (12-14ms)
+  onProgress?.(60, 'Menggabungkan Geometri Kota & Benteng...');
+  await yieldToMain();
   const mergeExclude: THREE.Object3D[] = [
     ...animatedProps.map((ap) => ap.mesh),
     ...floatingCrystals,
@@ -4341,7 +4382,8 @@ async function populateWorldEntities(
     kalderaGroup,
     castleRuinsGroup,
   ]) {
-    mergeStaticMeshesInGroup(zg, { excludeObjects: mergeExclude, namePrefix: zg.name });
+    await mergeStaticMeshesInGroupAsync(zg, { excludeObjects: mergeExclude, namePrefix: zg.name }, 12);
+    await yieldToMain();
   }
 
   const zoneGroups: WorldZoneGroup[] = [

@@ -174,6 +174,41 @@ export function getActiveGraphicsProfileKey(isMobile = isMobileRenderDevice()): 
   return isMobile ? MOBILE_GRAPHICS_STORAGE_KEY : PC_GRAPHICS_STORAGE_KEY;
 }
 
+/**
+ * Locks the WebGL canvas pixelRatio for Low & Medium presets so browser zoom
+ * (110%-125%) or OS Display Scaling never multiplies GPU fillrate across Chrome accounts.
+ */
+export function computeLockedWebGLPixelRatio(
+  settings: GraphicsSettings,
+  isMobile = isMobileRenderDevice()
+): number {
+  const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const zoomNormalizedCap = rawDpr > 1.05 ? 1.0 : Math.max(0.75, rawDpr);
+
+  if (isMobile) {
+    if (settings.preset === 'low') return 0.75;
+    if (settings.preset === 'medium') return Math.min(1.0, zoomNormalizedCap);
+    if (settings.preset === 'high') return Math.min(Math.max(1.0, rawDpr), 1.4);
+    const customScale = settings.renderScale || 1.0;
+    return Math.max(0.6, Math.min(1.4, customScale <= 1.05 ? Math.min(customScale, zoomNormalizedCap) : customScale));
+  }
+
+  if (settings.preset === 'low') {
+    return 0.8;
+  }
+  if (settings.preset === 'medium') {
+    return Math.min(1.0, 1.0 / (rawDpr > 1.05 ? 1.0 : 1.0));
+  }
+  if (settings.preset === 'high') {
+    return Math.max(1.0, Math.min(1.5, settings.renderScale || 1.5));
+  }
+  if (settings.preset === 'ultra') {
+    return Math.max(1.0, Math.min(2.0, settings.renderScale || 2.0));
+  }
+  const customPc = settings.renderScale || 1.0;
+  return customPc <= 1.05 ? Math.max(0.75, Math.min(1.0, customPc)) : Math.min(2.0, customPc);
+}
+
 export function getGraphicsPresetForDevice(
   preset: 'low' | 'medium' | 'high' | 'ultra',
   isMobile = isMobileRenderDevice()

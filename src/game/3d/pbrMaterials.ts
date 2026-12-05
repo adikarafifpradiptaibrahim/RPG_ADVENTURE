@@ -1,4 +1,196 @@
 import * as THREE from 'three';
+import {
+  loadBakedPbrTextureBlob,
+  saveBakedPbrTextureBlob,
+} from '../storage/worldCacheManager';
+import { yieldToBrowser } from '../utils/asyncLoader';
+
+/**
+ * Baked Procedural PBR Texture Cache (Blob in IndexedDB + ImageBitmap in GPU/Memory)
+ * Eliminates expensive per-pixel Canvas2D loops across repeated sessions.
+ */
+export interface ProceduralTextureRecipe {
+  key: string;
+  width: number;
+  height: number;
+  draw: (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) => void;
+  configure?: (tex: THREE.Texture) => void;
+}
+
+const bakedTextureMemoryCache = new Map<string, THREE.Texture>();
+const registeredTextureRecipes = new Map<string, ProceduralTextureRecipe>();
+const inflightTextureLoads = new Map<string, Promise<THREE.Texture>>();
+
+function canvasToBlobAsync(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function decodeBlobToTextureSource(
+  blob: Blob
+): Promise<ImageBitmap | HTMLImageElement | null> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob);
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
+  if (typeof Image === 'undefined' || typeof URL === 'undefined') return null;
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
+export function registerBakedPbrTextureRecipe(recipe: ProceduralTextureRecipe): void {
+  registeredTextureRecipes.set(recipe.key, recipe);
+}
+
+/**
+ * Loads a procedural PBR texture from IndexedDB Blob -> ImageBitmap cache if present,
+ * or bakes it once on canvas and stores the compressed PNG Blob asynchronously.
+ */
+export async function loadOrBakePbrTextureAsync(
+  recipe: ProceduralTextureRecipe
+): Promise<THREE.Texture> {
+  registerBakedPbrTextureRecipe(recipe);
+
+  const memHit = bakedTextureMemoryCache.get(recipe.key);
+  if (memHit) return memHit;
+
+  const existingInflight = inflightTextureLoads.get(recipe.key);
+  if (existingInflight) return existingInflight;
+
+  const work = (async (): Promise<THREE.Texture> => {
+    try {
+      const cachedBlob = await loadBakedPbrTextureBlob(recipe.key);
+      if (cachedBlob) {
+        const source = await decodeBlobToTextureSource(cachedBlob);
+        if (source) {
+          const tex = new THREE.Texture(source);
+          recipe.configure?.(tex);
+          tex.needsUpdate = true;
+          bakedTextureMemoryCache.set(recipe.key, tex);
+          return tex;
+        }
+      }
+    } catch {
+      // Fall back to fresh procedural generation
+    }
+
+    await yieldToBrowser();
+
+    if (typeof document === 'undefined') {
+      const fallbackTex = new THREE.Texture();
+      recipe.configure?.(fallbackTex);
+      bakedTextureMemoryCache.set(recipe.key, fallbackTex);
+      return fallbackTex;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = recipe.width;
+    canvas.height = recipe.height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      recipe.draw(canvas, ctx);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    recipe.configure?.(tex);
+    tex.needsUpdate = true;
+    bakedTextureMemoryCache.set(recipe.key, tex);
+
+    // Persist PNG Blob in IndexedDB asynchronously so next refresh uses ImageBitmap directly
+    void canvasToBlobAsync(canvas).then((blob) => {
+      if (blob) {
+        void saveBakedPbrTextureBlob(recipe.key, blob);
+      }
+    });
+
+    return tex;
+  })();
+
+  inflightTextureLoads.set(recipe.key, work);
+  try {
+    return await work;
+  } finally {
+    inflightTextureLoads.delete(recipe.key);
+  }
+}
+
+/**
+ * Synchronous accessor used by model/material constructors:
+ * - Returns warmed ImageBitmap texture instantly in 0ms when `warmBakedPbrTexturesAsync` already ran.
+ * - On cold sync call, bakes once on canvas and persists the Blob to IndexedDB in background.
+ */
+export function getCachedOrBuildPbrTexture(recipe: ProceduralTextureRecipe): THREE.Texture {
+  registerBakedPbrTextureRecipe(recipe);
+
+  const cached = bakedTextureMemoryCache.get(recipe.key);
+  if (cached) return cached;
+
+  if (typeof document === 'undefined') {
+    const tex = new THREE.Texture();
+    recipe.configure?.(tex);
+    bakedTextureMemoryCache.set(recipe.key, tex);
+    return tex;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = recipe.width;
+  canvas.height = recipe.height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    recipe.draw(canvas, ctx);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  recipe.configure?.(tex);
+  tex.needsUpdate = true;
+  bakedTextureMemoryCache.set(recipe.key, tex);
+
+  // Save Blob to IndexedDB in background without blocking main thread
+  void canvasToBlobAsync(canvas).then((blob) => {
+    if (blob) {
+      void saveBakedPbrTextureBlob(recipe.key, blob);
+    }
+  });
+
+  return tex;
+}
+
+/**
+ * Warms all registered procedural PBR textures from IndexedDB Blobs (or bakes & yields on cold run).
+ */
+export async function warmRegisteredPbrTexturesAsync(): Promise<void> {
+  const recipes = Array.from(registeredTextureRecipes.values());
+  for (const recipe of recipes) {
+    await loadOrBakePbrTextureAsync(recipe);
+    await yieldToBrowser();
+  }
+}
+
+export function clearBakedPbrMemoryCache(): void {
+  for (const tex of bakedTextureMemoryCache.values()) {
+    tex.dispose();
+  }
+  bakedTextureMemoryCache.clear();
+}
 
 /**
  * PBR Materials Pipeline & Enhancement System

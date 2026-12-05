@@ -13,9 +13,122 @@ import {
 import { createNpcModel, NpcArchetype } from './npcModels';
 import { NpcWorkActivity } from '../data/npcs';
 import { soundManager } from '../audio';
+import { yieldToMain } from '../utils/asyncLoader';
 const _interiorRaycaster = new THREE.Raycaster();
 const _interiorRayOrigin = new THREE.Vector3();
 const _interiorDownVec = new THREE.Vector3(0, -1, 0);
+
+// ============================================================================
+// CENTRAL SHARED INTERIOR MATERIAL PALETTE (0% SHADER COMPILATION ON ENTRY)
+// ============================================================================
+
+const sharedStdMatPool = new Map<string, THREE.MeshStandardMaterial>();
+const sharedLamMatPool = new Map<string, THREE.MeshLambertMaterial>();
+const sharedBasicMatPool = new Map<string, THREE.MeshBasicMaterial>();
+
+function sharedInteriorStdMat(opts: {
+  color: number;
+  roughness?: number;
+  metalness?: number;
+  flatShading?: boolean;
+  side?: THREE.Side;
+  transparent?: boolean;
+  opacity?: number;
+  emissive?: number;
+  emissiveIntensity?: number;
+}): THREE.MeshStandardMaterial {
+  const r = opts.roughness ?? 0.7;
+  const m = opts.metalness ?? 0.0;
+  const fs = Boolean(opts.flatShading);
+  const side = opts.side ?? THREE.FrontSide;
+  const tr = Boolean(opts.transparent);
+  const op = opts.opacity ?? 1.0;
+  const em = opts.emissive ?? -1;
+  const ei = opts.emissiveIntensity ?? 0;
+  const key = `std:${opts.color.toString(16)}:${r.toFixed(2)}:${m.toFixed(2)}:${fs ? 1 : 0}:${side}:${tr ? 1 : 0}:${op.toFixed(2)}:${em}:${ei.toFixed(2)}`;
+  let mat = sharedStdMatPool.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: opts.color,
+      roughness: r,
+      metalness: m,
+      flatShading: fs,
+      side,
+      transparent: tr,
+      opacity: op,
+      ...(em >= 0 ? { emissive: em, emissiveIntensity: ei || 1 } : {}),
+    });
+    sharedStdMatPool.set(key, mat);
+  }
+  return mat;
+}
+
+function sharedInteriorLamMat(opts: {
+  color: number;
+  flatShading?: boolean;
+  side?: THREE.Side;
+}): THREE.MeshLambertMaterial {
+  const fs = Boolean(opts.flatShading);
+  const side = opts.side ?? THREE.FrontSide;
+  const key = `lam:${opts.color.toString(16)}:${fs ? 1 : 0}:${side}`;
+  let mat = sharedLamMatPool.get(key);
+  if (!mat) {
+    mat = new THREE.MeshLambertMaterial({
+      color: opts.color,
+      flatShading: fs,
+      side,
+    });
+    sharedLamMatPool.set(key, mat);
+  }
+  return mat;
+}
+
+function sharedInteriorBasicMat(opts: {
+  color: number;
+  side?: THREE.Side;
+  transparent?: boolean;
+  opacity?: number;
+  depthWrite?: boolean;
+}): THREE.MeshBasicMaterial {
+  const side = opts.side ?? THREE.FrontSide;
+  const tr = Boolean(opts.transparent);
+  const op = opts.opacity ?? 1.0;
+  const dw = opts.depthWrite ?? true;
+  const key = `bas:${opts.color.toString(16)}:${side}:${tr ? 1 : 0}:${op.toFixed(2)}:${dw ? 1 : 0}`;
+  let mat = sharedBasicMatPool.get(key);
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      color: opts.color,
+      side,
+      transparent: tr,
+      opacity: op,
+      depthWrite: dw,
+    });
+    sharedBasicMatPool.set(key, mat);
+  }
+  return mat;
+}
+
+/**
+ * Canonical shader-permutation material set compiled during initial LoadingScreen
+ * so entering Mage Tower or any Palace compiles 0 new WebGL shader programs.
+ */
+export function getInteriorShaderWarmupMaterials(): THREE.Material[] {
+  return [
+    sharedInteriorStdMat({ color: 0x475569, roughness: 0.8, metalness: 0.1, flatShading: true }),
+    sharedInteriorStdMat({ color: 0xf8fafc, roughness: 0.25, metalness: 0.1, flatShading: false }),
+    sharedInteriorStdMat({ color: 0x2a3252, roughness: 0.75, side: THREE.DoubleSide }),
+    sharedInteriorStdMat({ color: 0x38bdf8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.38 }),
+    sharedInteriorStdMat({ color: 0x0284c7, roughness: 0.25, emissive: 0x0369a1, emissiveIntensity: 0.45 }),
+    sharedInteriorLamMat({ color: 0x5d3b24, flatShading: true }),
+    sharedInteriorLamMat({ color: 0xfef3c7, flatShading: false }),
+    sharedInteriorLamMat({ color: 0x991b1b, side: THREE.DoubleSide }),
+    sharedInteriorBasicMat({ color: 0x38bdf8 }),
+    sharedInteriorBasicMat({ color: 0x263869, side: THREE.DoubleSide }),
+    sharedInteriorBasicMat({ color: 0x0f172a, side: THREE.BackSide }),
+    sharedInteriorBasicMat({ color: 0xfbbf24, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+  ];
+}
 
 export interface Transform {
   x: number;
@@ -741,9 +854,9 @@ function createWallTorchMesh(ironMat: THREE.Material): THREE.Group {
   sconce.rotation.x = 0.35;
   const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.14, 0.22, 8), ironMat);
   bowl.position.set(0, 0.34, 0.12);
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 6), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 6), sharedInteriorBasicMat({ color: 0xf97316 }));
   flame.position.set(0, 0.68, 0.12);
-  const core = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.35, 5), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.35, 5), sharedInteriorBasicMat({ color: 0xfef08a }));
   core.position.set(0, 0.62, 0.12);
   g.add(sconce, bowl, flame, core);
   return g;
@@ -751,8 +864,8 @@ function createWallTorchMesh(ironMat: THREE.Material): THREE.Group {
 
 function createCanopyBedMesh(woodMat: THREE.Material, drapeColor: number, trimMat: THREE.Material): THREE.Group {
   const g = new THREE.Group();
-  const fabric = new THREE.MeshLambertMaterial({ color: drapeColor, side: THREE.DoubleSide });
-  const sheet = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
+  const fabric = sharedInteriorLamMat({ color: drapeColor, side: THREE.DoubleSide });
+  const sheet = sharedInteriorLamMat({ color: 0xfef3c7 });
   const frame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.55, 4.4), woodMat);
   frame.position.y = 0.28;
   const mattress = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.45, 4.0), sheet);
@@ -803,13 +916,13 @@ function createStudyDeskMesh(woodMat: THREE.Material, trimMat: THREE.Material): 
     leg.position.set(lx, 0.52, lz);
     g.add(leg);
   }
-  const book = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.42), new THREE.MeshLambertMaterial({ color: 0x991b1b }));
+  const book = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 0.42), sharedInteriorLamMat({ color: 0x991b1b }));
   book.position.set(-0.4, 1.2, 0.1);
   const globeStand = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.25, 8), trimMat);
   globeStand.position.set(0.95, 1.25, -0.2);
   const globeBall = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), trimMat);
   globeBall.position.set(0.95, 1.6, -0.2);
-  const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.28, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+  const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.28, 6), sharedInteriorBasicMat({ color: 0xfef08a }));
   candle.position.set(-1.1, 1.28, -0.35);
   g.add(book, globeStand, globeBall, candle);
   return g;
@@ -817,7 +930,7 @@ function createStudyDeskMesh(woodMat: THREE.Material, trimMat: THREE.Material): 
 
 function createChairMesh(woodMat: THREE.Material, cushionColor: number): THREE.Group {
   const g = new THREE.Group();
-  const cush = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.16, 0.65), new THREE.MeshLambertMaterial({ color: cushionColor }));
+  const cush = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.16, 0.65), sharedInteriorLamMat({ color: cushionColor }));
   cush.position.y = 0.56;
   const seat = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.12, 0.72), woodMat);
   seat.position.y = 0.44;
@@ -852,10 +965,10 @@ function createPalmPlanterMesh(potMat: THREE.Material): THREE.Group {
   const g = new THREE.Group();
   const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.54, 0.95, 10), potMat);
   pot.position.y = 0.48;
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 2.8, 7), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 2.8, 7), sharedInteriorLamMat({ color: 0x78350f }));
   trunk.position.y = 2.1;
   g.add(pot, trunk);
-  const frondMat = new THREE.MeshLambertMaterial({ color: 0x15803d, side: THREE.DoubleSide });
+  const frondMat = sharedInteriorLamMat({ color: 0x15803d, side: THREE.DoubleSide });
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     const frond = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.75, 4), frondMat);
@@ -870,7 +983,7 @@ function createPalmPlanterMesh(potMat: THREE.Material): THREE.Group {
 function createChandelierGroup(radius: number, goldMat: THREE.Material, glowColor = 0xfef08a): THREE.Group {
   const ch = new THREE.Group();
   ch.userData.nonWalkable = true;
-  const glowMat = new THREE.MeshBasicMaterial({ color: glowColor });
+  const glowMat = sharedInteriorBasicMat({ color: glowColor });
   const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), goldMat);
   chain.position.y = -1.1;
   const ring1 = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.08, 8, 22), goldMat);
@@ -897,12 +1010,12 @@ function createCarpetMesh(width: number, depth: number, mainHex: number, trimHex
   rug.userData.nonWalkable = true;
   const border = new THREE.Mesh(
     new THREE.BoxGeometry(width + 0.22, 0.025, depth + 0.22),
-    new THREE.MeshLambertMaterial({ color: trimHex, flatShading: true })
+    sharedInteriorLamMat({ color: trimHex, flatShading: true })
   );
   border.position.y = 0.012;
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(width, 0.032, depth),
-    new THREE.MeshLambertMaterial({ color: mainHex, flatShading: true })
+    sharedInteriorLamMat({ color: mainHex, flatShading: true })
   );
   body.position.y = 0.018;
   rug.add(border, body);
@@ -912,8 +1025,8 @@ function createCarpetMesh(width: number, depth: number, mainHex: number, trimHex
 function createChestProp(id: string, x: number, y: number, z: number, origin: Transform, colliders: WorldCollider[]): InteriorChestData {
   const group = new THREE.Group();
   group.position.set(x, y, z);
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x6d4c41, flatShading: true });
-  const goldMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24, flatShading: true });
+  const woodMat = sharedInteriorLamMat({ color: 0x6d4c41, flatShading: true });
+  const goldMat = sharedInteriorLamMat({ color: 0xfbbf24, flatShading: true });
 
   const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 0.8), woodMat);
   base.position.y = 0.3;
@@ -957,16 +1070,16 @@ function createFireplaceNoLight(matStone: THREE.Material, matWood: THREE.Materia
   breast.position.set(0, 2.6, 0);
   const hearth = new THREE.Mesh(
     new THREE.BoxGeometry(1.8, 1.8, 0.4),
-    new THREE.MeshLambertMaterial({ color: 0x18181b })
+    sharedInteriorLamMat({ color: 0x18181b })
   );
   hearth.position.set(0, 0.9, 0.48);
   const mantel = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.22, 1.45), matWood);
   mantel.position.set(0, 2.2, 0.15);
-  const coals = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.16, 0.55), new THREE.MeshBasicMaterial({ color: 0xff4500 }));
+  const coals = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.16, 0.55), sharedInteriorBasicMat({ color: 0xff4500 }));
   coals.position.set(0, 0.12, 0.55);
-  const flame1 = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 6), new THREE.MeshBasicMaterial({ color: 0xff7a00 }));
+  const flame1 = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.95, 6), sharedInteriorBasicMat({ color: 0xff7a00 }));
   flame1.position.set(0, 0.65, 0.55);
-  const flame2 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.65, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+  const flame2 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.65, 6), sharedInteriorBasicMat({ color: 0xfef08a }));
   flame2.position.set(0, 0.52, 0.58);
   g.add(breast, hearth, mantel, coals, flame1, flame2);
   return g;
@@ -983,7 +1096,7 @@ function createLargeBookcase(w: number, h: number, woodMat: THREE.Material, book
     for (let s = 0; s < 3; s++) {
       const strip = new THREE.Mesh(
         new THREE.BoxGeometry(w * 0.28, 0.62, 0.4),
-        new THREE.MeshLambertMaterial({ color: bookColors[(r + s) % bookColors.length] })
+        sharedInteriorLamMat({ color: bookColors[(r + s) % bookColors.length] })
       );
       strip.position.set((s - 1) * (w * 0.30), sy, 0.28);
       bc.add(strip);
@@ -1041,22 +1154,22 @@ function createCarvedLeggedTableMesh(
     pot.position.set(-0.18, propY + 0.05, 0);
     g.add(tray, pot);
     for (let i = 0; i < 3; i++) {
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 0.1, 7), new THREE.MeshLambertMaterial({ color: runnerHex }));
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.045, 0.1, 7), sharedInteriorLamMat({ color: runnerHex }));
       cup.position.set(0.22, propY + 0.1, (i - 1) * 0.2);
       g.add(cup);
     }
   } else {
     const runner = new THREE.Mesh(
       new THREE.BoxGeometry(width * 0.88, 0.03, depth * 0.42),
-      new THREE.MeshLambertMaterial({ color: runnerHex, flatShading: true })
+      sharedInteriorLamMat({ color: runnerHex, flatShading: true })
     );
     runner.position.set(0, propY + 0.015, 0);
     g.add(runner);
 
     if (mode === 'banquet') {
       const count = Math.max(3, Math.floor(width / 1.4));
-      const plateMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
-      const glowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const plateMat = sharedInteriorLamMat({ color: 0xf1f5f9 });
+      const glowMat = sharedInteriorBasicMat({ color: 0xfef08a });
       for (let i = 0; i < count; i++) {
         const px = -width * 0.36 + (i / (count - 1)) * (width * 0.72);
         for (const pz of [-depth * 0.32, depth * 0.32]) {
@@ -1079,7 +1192,7 @@ function createCarvedLeggedTableMesh(
       // Council / strategy parchment map & markers
       const mapSheet = new THREE.Mesh(
         new THREE.BoxGeometry(width * 0.56, 0.025, depth * 0.55),
-        new THREE.MeshLambertMaterial({ color: 0xfef3c7 })
+        sharedInteriorLamMat({ color: 0xfef3c7 })
       );
       mapSheet.position.set(0, propY + 0.04, 0);
       g.add(mapSheet);
@@ -1087,7 +1200,7 @@ function createCarvedLeggedTableMesh(
       for (let i = 0; i < 4; i++) {
         const piece = new THREE.Mesh(
           new THREE.ConeGeometry(0.11, 0.28, 6),
-          new THREE.MeshLambertMaterial({ color: tokenColors[i] })
+          sharedInteriorLamMat({ color: tokenColors[i] })
         );
         piece.position.set((i - 1.5) * 0.65, propY + 0.18, (i % 2 === 0 ? 1 : -1) * 0.25);
         g.add(piece);
@@ -1110,10 +1223,10 @@ function createGlowingWindowMesh(
   const frame = new THREE.Mesh(new THREE.BoxGeometry(0.16, h + 0.35, w + 0.35), frameMat);
   const pane = new THREE.Mesh(
     new THREE.BoxGeometry(0.1, h, w),
-    new THREE.MeshBasicMaterial({ color: glowHex })
+    sharedInteriorBasicMat({ color: glowHex })
   );
   pane.position.x = 0.05;
-  const mullionMat = new THREE.MeshLambertMaterial({ color: mullionHex });
+  const mullionMat = sharedInteriorLamMat({ color: mullionHex });
   const barV = new THREE.Mesh(new THREE.BoxGeometry(0.18, h, 0.1), mullionMat);
   barV.position.x = 0.06;
   const barH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, w), mullionMat);
@@ -1135,12 +1248,12 @@ function createWallPaintingMesh(
   const frame = new THREE.Mesh(new THREE.BoxGeometry(0.14, h + 0.24, w + 0.24), frameMat);
   const canvas = new THREE.Mesh(
     new THREE.BoxGeometry(0.08, h, w),
-    new THREE.MeshLambertMaterial({ color: canvasHex })
+    sharedInteriorLamMat({ color: canvasHex })
   );
   canvas.position.x = 0.05;
   const motif = new THREE.Mesh(
     new THREE.OctahedronGeometry(Math.min(w, h) * 0.24),
-    new THREE.MeshLambertMaterial({ color: accentHex })
+    sharedInteriorLamMat({ color: accentHex })
   );
   motif.scale.set(0.25, 1.15, 1);
   motif.position.x = 0.08;
@@ -1174,8 +1287,8 @@ function createVelvetDivanMesh(
   bolsterHex: number
 ): THREE.Group {
   const g = new THREE.Group();
-  const fabMat = new THREE.MeshLambertMaterial({ color: fabricHex });
-  const bolMat = new THREE.MeshLambertMaterial({ color: bolsterHex });
+  const fabMat = sharedInteriorLamMat({ color: fabricHex });
+  const bolMat = sharedInteriorLamMat({ color: bolsterHex });
   const base = new THREE.Mesh(new THREE.BoxGeometry(length, 0.34, 1.45), woodMat);
   base.position.y = 0.17;
   const cushion = new THREE.Mesh(new THREE.BoxGeometry(length - 0.12, 0.26, 1.32), fabMat);
@@ -1581,16 +1694,16 @@ function createValKragorCommandHall(origin: Transform): { room: InteriorRoom; ex
   const wallT = 0.65;
   const doorWidth = 4.2;
 
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8, flatShading: true });
-  const wingFloorMat = new THREE.MeshStandardMaterial({ color: 0x3b4252, roughness: 0.82, flatShading: true });
-  const upperFloorMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.85, flatShading: true });
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b4859, roughness: 0.84, flatShading: true });
-  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x2c221c, roughness: 0.9 });
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x5d3b24, flatShading: true });
-  const doorWoodMat = new THREE.MeshLambertMaterial({ color: 0x4a2e1b, flatShading: true });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.35 });
-  const bannerMat = new THREE.MeshLambertMaterial({ color: 0x991b1b, side: THREE.DoubleSide });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8, roughness: 0.25 });
+  const floorMat = sharedInteriorStdMat({ color: 0x475569, roughness: 0.8, flatShading: true });
+  const wingFloorMat = sharedInteriorStdMat({ color: 0x3b4252, roughness: 0.82, flatShading: true });
+  const upperFloorMat = sharedInteriorStdMat({ color: 0x5c3d28, roughness: 0.85, flatShading: true });
+  const wallMat = sharedInteriorStdMat({ color: 0x3b4859, roughness: 0.84, flatShading: true });
+  const ceilMat = sharedInteriorStdMat({ color: 0x2c221c, roughness: 0.9 });
+  const woodMat = sharedInteriorLamMat({ color: 0x5d3b24, flatShading: true });
+  const doorWoodMat = sharedInteriorLamMat({ color: 0x4a2e1b, flatShading: true });
+  const ironMat = sharedInteriorStdMat({ color: 0x1e293b, metalness: 0.85, roughness: 0.35 });
+  const bannerMat = sharedInteriorLamMat({ color: 0x991b1b, side: THREE.DoubleSide });
+  const goldMat = sharedInteriorStdMat({ color: 0xf59e0b, metalness: 0.8, roughness: 0.25 });
 
   const rootGroup = new THREE.Group();
   rootGroup.name = 'interior_room_valkragor_command_hall';
@@ -2163,13 +2276,13 @@ function createValKragorBlacksmith(origin: Transform): { room: InteriorRoom; exi
   const w = 22;
   const d = 20;
   const h = 11.0;
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, flatShading: true });
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true });
-  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x291c15, roughness: 0.9 });
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x5d4037, flatShading: true });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.88, roughness: 0.3 });
-  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5722 });
-  const waterMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+  const floorMat = sharedInteriorStdMat({ color: 0x334155, roughness: 0.92, flatShading: true });
+  const wallMat = sharedInteriorStdMat({ color: 0x475569, roughness: 0.9, flatShading: true });
+  const ceilMat = sharedInteriorStdMat({ color: 0x291c15, roughness: 0.9 });
+  const woodMat = sharedInteriorLamMat({ color: 0x5d4037, flatShading: true });
+  const ironMat = sharedInteriorStdMat({ color: 0x1e293b, metalness: 0.88, roughness: 0.3 });
+  const emberMat = sharedInteriorBasicMat({ color: 0xff5722 });
+  const waterMat = sharedInteriorBasicMat({ color: 0x0284c7 });
 
   const { rootGroup, colliders, halfW, halfD } = buildShellRoom(
     'valkragor_blacksmith',
@@ -2347,18 +2460,18 @@ function createAstraeaImperialPalaceInterior(origin: Transform): { room: Interio
   const wallT = 0.7;
   const doorWidth = 5.4;
 
-  const whiteMarble = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2, metalness: 0.08 });
-  const wingFloorMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.24, metalness: 0.06 });
-  const blueMarble = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.25, metalness: 0.14 });
-  const goldTrim = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.22, metalness: 0.88 });
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32 });
-  const ceilMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
-  const bannerBlue = new THREE.MeshLambertMaterial({ color: 0x1d4ed8, side: THREE.DoubleSide });
-  const velvetRed = new THREE.MeshLambertMaterial({ color: 0x991b1b, side: THREE.DoubleSide });
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x5d4037, flatShading: true });
-  const doorWoodMat = new THREE.MeshLambertMaterial({ color: 0x4e342e, flatShading: true });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 });
-  const sunGlow = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const whiteMarble = sharedInteriorStdMat({ color: 0xf8fafc, roughness: 0.2, metalness: 0.08 });
+  const wingFloorMat = sharedInteriorStdMat({ color: 0xf1f5f9, roughness: 0.24, metalness: 0.06 });
+  const blueMarble = sharedInteriorStdMat({ color: 0x1e3a8a, roughness: 0.25, metalness: 0.14 });
+  const goldTrim = sharedInteriorStdMat({ color: 0xf59e0b, roughness: 0.22, metalness: 0.88 });
+  const wallMat = sharedInteriorStdMat({ color: 0xf8fafc, roughness: 0.32 });
+  const ceilMat = sharedInteriorStdMat({ color: 0xe2e8f0, roughness: 0.4 });
+  const bannerBlue = sharedInteriorLamMat({ color: 0x1d4ed8, side: THREE.DoubleSide });
+  const velvetRed = sharedInteriorLamMat({ color: 0x991b1b, side: THREE.DoubleSide });
+  const woodMat = sharedInteriorLamMat({ color: 0x5d4037, flatShading: true });
+  const doorWoodMat = sharedInteriorLamMat({ color: 0x4e342e, flatShading: true });
+  const steelMat = sharedInteriorStdMat({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 });
+  const sunGlow = sharedInteriorBasicMat({ color: 0xfef08a });
 
   const rootGroup = new THREE.Group();
   rootGroup.name = 'interior_room_astraea_imperial_palace';
@@ -3016,11 +3129,11 @@ function createAstraeaTavernInterior(origin: Transform): { room: InteriorRoom; e
   const w = 26;
   const d = 22;
   const h = 11.5;
-  const floorMat = new THREE.MeshLambertMaterial({ color: 0x5c3d28, flatShading: true });
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xe7dfd5, flatShading: true });
-  const timberMat = new THREE.MeshLambertMaterial({ color: 0x3e2723, flatShading: true });
-  const ceilMat = new THREE.MeshLambertMaterial({ color: 0x2c1b12, flatShading: true });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.3 });
+  const floorMat = sharedInteriorLamMat({ color: 0x5c3d28, flatShading: true });
+  const wallMat = sharedInteriorLamMat({ color: 0xe7dfd5, flatShading: true });
+  const timberMat = sharedInteriorLamMat({ color: 0x3e2723, flatShading: true });
+  const ceilMat = sharedInteriorLamMat({ color: 0x2c1b12, flatShading: true });
+  const brassMat = sharedInteriorStdMat({ color: 0xd97706, metalness: 0.8, roughness: 0.3 });
 
   const { rootGroup, colliders, halfW, halfD } = buildShellRoom(
     'astraea_tavern',
@@ -3080,7 +3193,7 @@ function createAstraeaTavernInterior(origin: Transform): { room: InteriorRoom; e
       for (let p = -1; p <= 1; p++) {
         const bottle = new THREE.Mesh(
           new THREE.CylinderGeometry(0.14, 0.18, 0.36, 8),
-          new THREE.MeshBasicMaterial({ color: potColors[(r + p + 3) % potColors.length] })
+          sharedInteriorBasicMat({ color: potColors[(r + p + 3) % potColors.length] })
         );
         bottle.position.set(halfW - 1.3, 0.8 + r * 0.9, sz + p * 0.95);
         rootGroup.add(bottle);
@@ -3255,25 +3368,25 @@ function createSolariaSultanPalaceInterior(origin: Transform): { room: InteriorR
   const wallT = 0.7;
   const doorWidth = 5.4;
 
-  const ivoryMarble = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.24, metalness: 0.06 });
-  const wingFloorMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.28, metalness: 0.05 });
-  const warmSandstone = new THREE.MeshStandardMaterial({ color: 0xf5deb3, roughness: 0.45 });
-  const turquoiseTile = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.22, metalness: 0.25 });
-  const lapisAccent = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.28, metalness: 0.35 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.18, metalness: 0.9 });
-  const ceilMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.4 });
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b3e1b, flatShading: true });
-  const doorWoodMat = new THREE.MeshLambertMaterial({ color: 0x542e12, flatShading: true });
-  const silkRed = new THREE.MeshLambertMaterial({ color: 0x991b1b, side: THREE.DoubleSide });
-  const silkTeal = new THREE.MeshLambertMaterial({ color: 0x0f766e, side: THREE.DoubleSide });
-  const poolWaterMat = new THREE.MeshStandardMaterial({
+  const ivoryMarble = sharedInteriorStdMat({ color: 0xfef9c3, roughness: 0.24, metalness: 0.06 });
+  const wingFloorMat = sharedInteriorStdMat({ color: 0xfef3c7, roughness: 0.28, metalness: 0.05 });
+  const warmSandstone = sharedInteriorStdMat({ color: 0xf5deb3, roughness: 0.45 });
+  const turquoiseTile = sharedInteriorStdMat({ color: 0x0d9488, roughness: 0.22, metalness: 0.25 });
+  const lapisAccent = sharedInteriorStdMat({ color: 0x0369a1, roughness: 0.28, metalness: 0.35 });
+  const goldMat = sharedInteriorStdMat({ color: 0xfbbf24, roughness: 0.18, metalness: 0.9 });
+  const ceilMat = sharedInteriorStdMat({ color: 0xfef3c7, roughness: 0.4 });
+  const woodMat = sharedInteriorLamMat({ color: 0x6b3e1b, flatShading: true });
+  const doorWoodMat = sharedInteriorLamMat({ color: 0x542e12, flatShading: true });
+  const silkRed = sharedInteriorLamMat({ color: 0x991b1b, side: THREE.DoubleSide });
+  const silkTeal = sharedInteriorLamMat({ color: 0x0f766e, side: THREE.DoubleSide });
+  const poolWaterMat = sharedInteriorStdMat({
     color: 0x22d3ee,
     roughness: 0.08,
     metalness: 0.25,
     transparent: true,
     opacity: 0.85,
   });
-  const lanternGlow = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  const lanternGlow = sharedInteriorBasicMat({ color: 0xfde047 });
 
   const rootGroup = new THREE.Group();
   rootGroup.name = 'interior_room_solaria_sultan_palace';
@@ -3968,10 +4081,10 @@ function createSolariaMerchantBazaarInterior(origin: Transform): { room: Interio
   const w = 24;
   const d = 20;
   const h = 11.5;
-  const floorMat = new THREE.MeshLambertMaterial({ color: 0xe7c687, flatShading: true });
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xf3e5ab, flatShading: true });
-  const ceilMat = new THREE.MeshLambertMaterial({ color: 0x6b3a1f, flatShading: true });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.88, roughness: 0.22 });
+  const floorMat = sharedInteriorLamMat({ color: 0xe7c687, flatShading: true });
+  const wallMat = sharedInteriorLamMat({ color: 0xf3e5ab, flatShading: true });
+  const ceilMat = sharedInteriorLamMat({ color: 0x6b3a1f, flatShading: true });
+  const goldMat = sharedInteriorStdMat({ color: 0xf59e0b, metalness: 0.88, roughness: 0.22 });
   const rugColors = [0x991b1b, 0x0d9488, 0x7c2d12, 0xd97706];
 
   const { rootGroup, colliders, halfW, halfD } = buildShellRoom(
@@ -4133,12 +4246,12 @@ function createSolariaMerchantBazaarInterior(origin: Transform): { room: Interio
  * - Floor 2 (localY = 28): Laboratorium Penelitian & Tempat Latihan Indoor (incl. target dummies!)
  * - Floor 3 (localY = 42): Ruang Khusus Puncak (Archmage Observatory Sanctum)
  */
-function createMageTowerMultiFloorInterior(origin: Transform): {
+async function createMageTowerMultiFloorInteriorAsync(origin: Transform): Promise<{
   room: InteriorRoom;
   exitPos: Transform;
   spawnInPos: Transform;
   portals: InteriorPortalDef[];
-} {
+}> {
   const radius = 24.0;
   const floorStep = 8.0;
   const stairInnerR = 16.5;
@@ -4165,18 +4278,18 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
   const npcs: InteriorNPCData[] = [];
   const animatedParts: InteriorRoom['animatedParts'] = [];
 
-  const slateMat = new THREE.MeshStandardMaterial({ color: 0x2f385c, roughness: 0.68, metalness: 0.14 });
-  const darkStone = new THREE.MeshStandardMaterial({ color: 0x363f66, roughness: 0.72, flatShading: true });
-  const wallStoneMat = new THREE.MeshStandardMaterial({ color: 0x2a3252, roughness: 0.75, side: THREE.DoubleSide });
-  const partWallMat = new THREE.MeshStandardMaterial({ color: 0x343e63, roughness: 0.72, flatShading: true });
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b3e1b, flatShading: true });
-  const doorWoodMat = new THREE.MeshLambertMaterial({ color: 0x522e14, flatShading: true });
-  const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.24 });
-  const runeCyan = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const runeViolet = new THREE.MeshBasicMaterial({ color: 0xc084fc });
-  const emeraldGlow = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-  const starGoldGlow = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-  const vaultGlassMat = new THREE.MeshStandardMaterial({
+  const slateMat = sharedInteriorStdMat({ color: 0x2f385c, roughness: 0.68, metalness: 0.14 });
+  const darkStone = sharedInteriorStdMat({ color: 0x363f66, roughness: 0.72, flatShading: true });
+  const wallStoneMat = sharedInteriorStdMat({ color: 0x2a3252, roughness: 0.75, side: THREE.DoubleSide });
+  const partWallMat = sharedInteriorStdMat({ color: 0x343e63, roughness: 0.72, flatShading: true });
+  const woodMat = sharedInteriorLamMat({ color: 0x6b3e1b, flatShading: true });
+  const doorWoodMat = sharedInteriorLamMat({ color: 0x522e14, flatShading: true });
+  const goldMat = sharedInteriorStdMat({ color: 0xf59e0b, metalness: 0.85, roughness: 0.24 });
+  const runeCyan = sharedInteriorBasicMat({ color: 0x38bdf8 });
+  const runeViolet = sharedInteriorBasicMat({ color: 0xc084fc });
+  const emeraldGlow = sharedInteriorBasicMat({ color: 0x34d399 });
+  const starGoldGlow = sharedInteriorBasicMat({ color: 0xfef08a });
+  const vaultGlassMat = sharedInteriorStdMat({
     color: 0x38bdf8,
     transparent: true,
     opacity: 0.38,
@@ -4335,6 +4448,9 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
       label: 'Tabung Kristal Segel Arcane',
     });
   }
+
+  // Yield main thread between floor assemblies (0 freeze on entry!)
+  await yieldToMain();
 
   // -----------------------------------------------------------
   // FLOOR 1 (localY = 0): GRAND ATRIUM & PERPUSTAKAAN AGUNG (ENTRY FLOOR!)
@@ -4507,6 +4623,8 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     icon: '✨',
   });
 
+  await yieldToMain();
+
   // -----------------------------------------------------------
   // FLOOR 2 (localY = 8): SAYAP ALKIMIA & ARENA UJI MANTRA
   // -----------------------------------------------------------
@@ -4649,6 +4767,8 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     dialogueId: 'archmage_pyro',
   });
 
+  await yieldToMain();
+
   // -----------------------------------------------------------
   // FLOOR 3 (localY = 16): ASRAMA PENYIHIR & DEWAN SIHIR + PENEMPAAN STAF
   // -----------------------------------------------------------
@@ -4775,6 +4895,8 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
     }
   );
 
+  await yieldToMain();
+
   // -----------------------------------------------------------
   // FLOOR 4 (localY = 24, PUNCAK): OBSERVATORIUM AGUNG & RUANG ARCHMAGE
   // -----------------------------------------------------------
@@ -4802,7 +4924,7 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
   // Illuminated Starlit Celestial Dome Overhead (light royal twilight + glowing stars)
   const starDome = new THREE.Mesh(
     new THREE.SphereGeometry(radius, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x263869, side: THREE.DoubleSide })
+    sharedInteriorBasicMat({ color: 0x263869, side: THREE.DoubleSide })
   );
   starDome.position.y = f4Y + f4WallH - 0.2;
   starDome.scale.set(1, 0.52, 1);
@@ -4911,6 +5033,8 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
   rootGroup.add(sanctumChest.group);
   chests.push(sanctumChest);
 
+  await yieldToMain();
+
   // Continuous Smooth Spiral Staircases connecting B1 -> F1 -> F2 -> F3 -> F4 along West Arc (0 floor teleport pads)
   addTowerSpiralStairs(rootGroup, colliders, origin, f0Y, f1Y, stairInnerR, stairOuterR, -1.05, 1.05, 22, darkStone, goldMat, stairZones);
   addTowerSpiralStairs(rootGroup, colliders, origin, f1Y, f2Y, stairInnerR, stairOuterR, -1.05, 1.05, 22, slateMat, goldMat, stairZones);
@@ -5017,96 +5141,134 @@ function createMageTowerMultiFloorInterior(origin: Transform): {
 // 4. CENTRAL INTERIOR MANAGER (ISOLATED RENDERING, GTA PORTALS, ZERO OVERHEAD)
 // ============================================================================
 
+interface BuiltRoomResult {
+  room: InteriorRoom;
+  exitPos?: Transform;
+  spawnInPos?: Transform;
+  portals?: InteriorPortalDef[];
+}
+
+interface LazyRoomSpec {
+  id: string;
+  origin: Transform;
+  customEntryOffset?: Transform;
+  builder: (origin: Transform) => Promise<BuiltRoomResult> | BuiltRoomResult;
+}
+
 export class InteriorManager {
   public masterGroup = new THREE.Group();
   public exteriorMarkersGroup = new THREE.Group();
+  public warmupShaderGroup = new THREE.Group();
   public rooms = new Map<string, InteriorRoom>();
   public portals: InteriorPortalDef[] = [];
   public activeRoom: InteriorRoom | null = null;
+
+  private entranceConfigs: Record<string, EntrancePortalConfig>;
+  private roomRegistry = new Map<string, LazyRoomSpec>();
+  private inflightBuilds = new Map<string, Promise<InteriorRoom | null>>();
 
   constructor(
     scene: THREE.Scene,
     exteriorWorldGroup: THREE.Group,
     entranceConfigs: Record<string, EntrancePortalConfig>
   ) {
+    this.entranceConfigs = entranceConfigs;
+
     this.masterGroup.name = 'interiorRootGroup';
     this.masterGroup.visible = false;
     this.masterGroup.frustumCulled = false;
     scene.add(this.masterGroup);
 
+    // Sub-pixel warmup meshes carrying ALL shared interior material shader permutations
+    // compiled upfront during LoadingScreen so entering interiors causes 0 shader stutter
+    this.warmupShaderGroup.name = 'InteriorShaderWarmupGroup';
+    this.warmupShaderGroup.visible = false;
+    const warmupGeo = new THREE.BufferGeometry();
+    warmupGeo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0.001, 0, 0, 0, 0.001, 0]), 3)
+    );
+    warmupGeo.setAttribute(
+      'normal',
+      new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)
+    );
+    warmupGeo.setAttribute(
+      'uv',
+      new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1]), 2)
+    );
+    const warmupMats = getInteriorShaderWarmupMaterials();
+    for (let i = 0; i < warmupMats.length; i++) {
+      const m = new THREE.Mesh(warmupGeo, warmupMats[i]);
+      m.position.set(0, -100, 0);
+      m.frustumCulled = false;
+      this.warmupShaderGroup.add(m);
+    }
+    this.masterGroup.add(this.warmupShaderGroup);
+
     this.exteriorMarkersGroup.name = 'ExteriorGTADoorMarkers';
     exteriorWorldGroup.add(this.exteriorMarkersGroup);
 
-    // Every isolated room occupies clean world origin (0, 0, 0) while only activeRoom is visible
     const cleanOrigin: Transform = { x: 0, y: 0, z: 0 };
-    const origins: Record<string, Transform> = {
-      valkragor_command_hall: { ...cleanOrigin },
-      valkragor_blacksmith: { ...cleanOrigin },
-      astraea_imperial_palace: { ...cleanOrigin },
-      astraea_tavern: { ...cleanOrigin },
-      solaria_sultan_palace: { ...cleanOrigin },
-      solaria_merchant_bazaar: { ...cleanOrigin },
-      mage_tower_interior: { ...cleanOrigin },
-    };
-
-    const builders: Array<{
-      id: string;
-      built: { room: InteriorRoom; exitPos?: Transform; spawnInPos?: Transform; portals?: InteriorPortalDef[] };
-      customEntryOffset?: Transform;
-    }> = [
-        { id: 'valkragor_command_hall', built: createValKragorCommandHall(origins.valkragor_command_hall) },
-        { id: 'valkragor_blacksmith', built: createValKragorBlacksmith(origins.valkragor_blacksmith) },
-        { id: 'astraea_imperial_palace', built: createAstraeaImperialPalaceInterior(origins.astraea_imperial_palace) },
-        { id: 'astraea_tavern', built: createAstraeaTavernInterior(origins.astraea_tavern) },
-        { id: 'solaria_sultan_palace', built: createSolariaSultanPalaceInterior(origins.solaria_sultan_palace) },
-        { id: 'solaria_merchant_bazaar', built: createSolariaMerchantBazaarInterior(origins.solaria_merchant_bazaar) },
-        {
-          id: 'mage_tower_interior',
-          built: createMageTowerMultiFloorInterior(origins.mage_tower_interior),
-          // Enter onto Floor 1 Library at clean origin y=0 near south doorway
-          customEntryOffset: {
-            x: 0,
-            y: 0.05,
-            z: 17.8,
-            rotationY: Math.PI,
-          },
+    const specs: LazyRoomSpec[] = [
+      { id: 'valkragor_command_hall', origin: { ...cleanOrigin }, builder: createValKragorCommandHall },
+      { id: 'valkragor_blacksmith', origin: { ...cleanOrigin }, builder: createValKragorBlacksmith },
+      { id: 'astraea_imperial_palace', origin: { ...cleanOrigin }, builder: createAstraeaImperialPalaceInterior },
+      { id: 'astraea_tavern', origin: { ...cleanOrigin }, builder: createAstraeaTavernInterior },
+      { id: 'solaria_sultan_palace', origin: { ...cleanOrigin }, builder: createSolariaSultanPalaceInterior },
+      { id: 'solaria_merchant_bazaar', origin: { ...cleanOrigin }, builder: createSolariaMerchantBazaarInterior },
+      {
+        id: 'mage_tower_interior',
+        origin: { ...cleanOrigin },
+        builder: createMageTowerMultiFloorInteriorAsync,
+        customEntryOffset: {
+          x: 0,
+          y: 0.05,
+          z: 17.8,
+          rotationY: Math.PI,
         },
-      ];
+      },
+    ];
 
-    for (const item of builders) {
-      const { room, exitPos, spawnInPos, portals: extraPortals } = item.built;
-      this.rooms.set(room.id, room);
-      this.masterGroup.add(room.rootGroup);
-      if (extraPortals) {
-        this.portals.push(...extraPortals);
-      }
-
-      const cfg = entranceConfigs[room.id];
-      if (!cfg) continue;
-
-      const markerColor = cfg.colorHex ?? (room.id === 'mage_tower_interior' ? 0x38bdf8 : 0xfbbf24);
-
-      // Exterior Entrance Portal -> Interior Spawn
-      const targetSpawn = item.customEntryOffset ?? spawnInPos ?? {
-        x: room.origin.x,
-        y: room.origin.y + 0.05,
-        z: room.origin.z + 4.0,
+    // Pre-register lightweight Exterior Entrance Portal markers immediately (< 2ms),
+    // deferring full interior geometry creation until first visit with time-slicing.
+    const defaultSpawnFallback = (origin: Transform, customEntry?: Transform): Transform =>
+      customEntry ?? {
+        x: origin.x,
+        y: origin.y + 0.05,
+        z: origin.z + 14.0,
         rotationY: Math.PI,
       };
-      const enterMarker = createDoorMarkerMesh(`${room.id}_enter`, markerColor);
+
+    const customEntranceSpawnOverrides: Record<string, Transform> = {
+      valkragor_command_hall: { x: 0, y: 0.05, z: 12.2, rotationY: Math.PI },
+      valkragor_blacksmith: { x: 0, y: 0.05, z: 6.8, rotationY: Math.PI },
+      astraea_imperial_palace: { x: 0, y: 0.05, z: 27.2, rotationY: Math.PI },
+      astraea_tavern: { x: 0, y: 0.05, z: 7.4, rotationY: Math.PI },
+      solaria_sultan_palace: { x: 0, y: 0.05, z: 27.2, rotationY: Math.PI },
+      solaria_merchant_bazaar: { x: 0, y: 0.05, z: 6.4, rotationY: Math.PI },
+      mage_tower_interior: { x: 0, y: 0.05, z: 17.8, rotationY: Math.PI },
+    };
+
+    for (const spec of specs) {
+      this.roomRegistry.set(spec.id, spec);
+      const cfg = entranceConfigs[spec.id];
+      if (!cfg) continue;
+
+      const markerColor = cfg.colorHex ?? (spec.id === 'mage_tower_interior' ? 0x38bdf8 : 0xfbbf24);
+      const enterMarker = createDoorMarkerMesh(`${spec.id}_enter`, markerColor);
       enterMarker.group.position.set(cfg.exteriorDoorPos.x, cfg.exteriorDoorPos.y, cfg.exteriorDoorPos.z);
       this.exteriorMarkersGroup.add(enterMarker.group);
 
       this.portals.push({
-        id: `${room.id}_enter`,
+        id: `${spec.id}_enter`,
         roomId: 'exterior',
         kind: 'enter',
         label: cfg.label,
         promptText: `Masuk ${cfg.label} (E / Ketuk)`,
         toastText: `Memasuki ${cfg.label}`,
-        targetRoomId: room.id,
+        targetRoomId: spec.id,
         markerPos: { ...cfg.exteriorDoorPos },
-        spawnPos: targetSpawn,
+        spawnPos: customEntranceSpawnOverrides[spec.id] ?? defaultSpawnFallback(spec.origin, spec.customEntryOffset),
         triggerRadius: 2.9,
         autoRadius: 1.4,
         colorHex: markerColor,
@@ -5115,39 +5277,105 @@ export class InteriorManager {
         outerRing: enterMarker.outerRing,
         innerDisc: enterMarker.innerDisc,
       });
+    }
+  }
 
-      // Interior Exit Portal -> Exterior Door Front
-      const actualExitPos = exitPos ?? {
-        x: 0,
-        y: 0.0,
-        z: 18.0,
-      };
-      const exitMarker = createDoorMarkerMesh(`${room.id}_exit`, markerColor);
-      exitMarker.group.position.set(
-        actualExitPos.x - room.origin.x,
-        actualExitPos.y - room.origin.y,
-        actualExitPos.z - room.origin.z
-      );
-      room.rootGroup.add(exitMarker.group);
+  public setWarmupShaderMeshesVisible(visible: boolean): void {
+    this.warmupShaderGroup.visible = visible;
+    if (visible) {
+      this.masterGroup.visible = true;
+    } else {
+      this.masterGroup.visible = this.activeRoom !== null;
+    }
+  }
 
-      this.portals.push({
-        id: `${room.id}_exit`,
-        roomId: room.id,
-        kind: 'exit',
-        label: `Keluar ke ${room.exteriorName}`,
-        promptText: `Keluar ke ${room.exteriorName} (E / Ketuk)`,
-        toastText: `Kembali ke ${room.exteriorName}`,
-        targetRoomId: null,
-        markerPos: actualExitPos,
-        spawnPos: { ...cfg.exteriorReturnSpawn },
-        triggerRadius: 2.9,
-        autoRadius: 1.4,
-        colorHex: markerColor,
-        markerMesh: exitMarker.group,
-        arrowGroup: exitMarker.arrowGroup,
-        outerRing: exitMarker.outerRing,
-        innerDisc: exitMarker.innerDisc,
-      });
+  /**
+   * Ensures an interior room is constructed & cached in memory (`visible = false` when idle).
+   * - First visit: constructs geometry asynchronously with time-slicing (0 Chrome hang) & registers portals.
+   * - Subsequent visits: resolves instantly from `this.rooms` cache in 0ms!
+   */
+  public async ensureRoomBuiltAsync(roomId: string | null): Promise<InteriorRoom | null> {
+    if (!roomId) return null;
+
+    const cached = this.rooms.get(roomId);
+    if (cached) return cached;
+
+    const inflight = this.inflightBuilds.get(roomId);
+    if (inflight) return inflight;
+
+    const spec = this.roomRegistry.get(roomId);
+    if (!spec) return null;
+
+    const work = (async (): Promise<InteriorRoom | null> => {
+      await yieldToMain();
+      const built = await spec.builder(spec.origin);
+      const { room, exitPos, spawnInPos, portals: extraPortals } = built;
+
+      room.rootGroup.visible = false;
+      this.rooms.set(room.id, room);
+      this.masterGroup.add(room.rootGroup);
+      if (extraPortals) {
+        this.portals.push(...extraPortals);
+      }
+
+      const cfg = this.entranceConfigs[room.id];
+      if (cfg) {
+        const markerColor = cfg.colorHex ?? (room.id === 'mage_tower_interior' ? 0x38bdf8 : 0xfbbf24);
+        const targetSpawn = spec.customEntryOffset ?? spawnInPos ?? {
+          x: room.origin.x,
+          y: room.origin.y + 0.05,
+          z: room.origin.z + 4.0,
+          rotationY: Math.PI,
+        };
+
+        // Sync accurate spawnPos onto existing exterior entrance portal
+        const enterPortal = this.portals.find((p) => p.id === `${room.id}_enter`);
+        if (enterPortal) {
+          enterPortal.spawnPos = targetSpawn;
+        }
+
+        const actualExitPos = exitPos ?? {
+          x: 0,
+          y: 0.0,
+          z: 18.0,
+        };
+        const exitMarker = createDoorMarkerMesh(`${room.id}_exit`, markerColor);
+        exitMarker.group.position.set(
+          actualExitPos.x - room.origin.x,
+          actualExitPos.y - room.origin.y,
+          actualExitPos.z - room.origin.z
+        );
+        room.rootGroup.add(exitMarker.group);
+
+        this.portals.push({
+          id: `${room.id}_exit`,
+          roomId: room.id,
+          kind: 'exit',
+          label: `Keluar ke ${room.exteriorName}`,
+          promptText: `Keluar ke ${room.exteriorName} (E / Ketuk)`,
+          toastText: `Kembali ke ${room.exteriorName}`,
+          targetRoomId: null,
+          markerPos: actualExitPos,
+          spawnPos: { ...cfg.exteriorReturnSpawn },
+          triggerRadius: 2.9,
+          autoRadius: 1.4,
+          colorHex: markerColor,
+          markerMesh: exitMarker.group,
+          arrowGroup: exitMarker.arrowGroup,
+          outerRing: exitMarker.outerRing,
+          innerDisc: exitMarker.innerDisc,
+        });
+      }
+
+      await yieldToMain();
+      return room;
+    })();
+
+    this.inflightBuilds.set(roomId, work);
+    try {
+      return await work;
+    } finally {
+      this.inflightBuilds.delete(roomId);
     }
   }
 

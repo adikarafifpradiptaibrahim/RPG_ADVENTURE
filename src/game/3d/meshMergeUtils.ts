@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { isRegisteredWalkableMesh } from './walkableSurfaceSystem';
+import { yieldToMain } from '../utils/asyncLoader';
 
 export interface MergeStaticOptions {
   /** Optional objects (groups or meshes) to exclude from merging (e.g. animatedProps, chests, decorativeProps) */
@@ -181,6 +182,153 @@ export function mergeStaticMeshesInGroup(group: THREE.Group, options: MergeStati
 
     group.add(mergedMesh);
     mergedMeshCount++;
+  }
+
+  return mergedMeshCount;
+}
+
+/**
+ * Time-sliced asynchronous variant of mergeStaticMeshesInGroup that yields cleanly
+ * to the main thread every ~12-14ms across preparation & BufferGeometryUtils.mergeGeometries calls.
+ */
+export async function mergeStaticMeshesInGroupAsync(
+  group: THREE.Group,
+  options: MergeStaticOptions = {},
+  sliceBudgetMs = 12
+): Promise<number> {
+  const excludeSet = new Set<THREE.Object3D>(options.excludeObjects ?? []);
+  group.updateMatrixWorld(true);
+
+  const invGroupWorld = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const relMatrix = new THREE.Matrix4();
+
+  interface BucketItem {
+    mesh: THREE.Mesh;
+    relMatrix: THREE.Matrix4;
+  }
+
+  interface Bucket {
+    material: THREE.Material;
+    castShadow: boolean;
+    receiveShadow: boolean;
+    noCastShadow: boolean;
+    isSmallProp: boolean;
+    isFarFoliage: boolean;
+    items: BucketItem[];
+  }
+
+  const buckets = new Map<string, Bucket>();
+
+  group.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if ((mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    if (mesh.children.length > 0) return;
+    if (isRegisteredWalkableMesh(mesh)) return;
+    if (hasExcludedAncestor(mesh, group, excludeSet)) return;
+    if (!mesh.geometry || !mesh.material || Array.isArray(mesh.material)) return;
+    if (mesh.material.transparent) return;
+    if (!mesh.geometry.attributes.position || mesh.geometry.attributes.position.count === 0) return;
+
+    relMatrix.multiplyMatrices(invGroupWorld, mesh.matrixWorld);
+    if (relMatrix.determinant() <= 1e-6) return;
+
+    const noCastShadow =
+      mesh.userData?.noCastShadow === true ||
+      mesh.userData?.isSmallProp === true ||
+      mesh.userData?.isFence === true;
+    const key = getMaterialMergeKey(mesh.material, noCastShadow, mesh.castShadow, mesh.receiveShadow);
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        material: mesh.material,
+        castShadow: noCastShadow ? false : mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+        noCastShadow,
+        isSmallProp: Boolean(mesh.userData?.isSmallProp),
+        isFarFoliage: Boolean(mesh.userData?.isFarFoliage),
+        items: [],
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.items.push({ mesh, relMatrix: relMatrix.clone() });
+  });
+
+  let mergedMeshCount = 0;
+  const prefix = options.namePrefix || group.name || 'Zone';
+  let lastYield = performance.now();
+
+  for (const [, bucket] of buckets) {
+    if (bucket.items.length < 2) continue;
+
+    let allHaveUv = true;
+    let allHaveColor = Boolean(bucket.material.vertexColors);
+    for (let i = 0; i < bucket.items.length; i++) {
+      const attrs = bucket.items[i].mesh.geometry.attributes;
+      if (!attrs.uv) allHaveUv = false;
+      if (!attrs.color) allHaveColor = false;
+    }
+
+    const prepared: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < bucket.items.length; i++) {
+      if (performance.now() - lastYield >= sliceBudgetMs) {
+        await yieldToMain();
+        lastYield = performance.now();
+      }
+      const { mesh, relMatrix: mat4 } = bucket.items[i];
+      const baseGeo = mesh.geometry;
+      const g = baseGeo.index ? baseGeo.toNonIndexed() : baseGeo.clone();
+
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName === 'position' || attrName === 'normal') continue;
+        if (attrName === 'uv' && allHaveUv) continue;
+        if (attrName === 'color' && allHaveColor) continue;
+        g.deleteAttribute(attrName);
+      }
+
+      if (!g.attributes.normal) {
+        g.computeVertexNormals();
+      }
+      g.applyMatrix4(mat4);
+      prepared.push(g);
+    }
+
+    if (performance.now() - lastYield >= sliceBudgetMs) {
+      await yieldToMain();
+      lastYield = performance.now();
+    }
+
+    const merged = mergeGeometries(prepared, false);
+    for (let i = 0; i < prepared.length; i++) {
+      prepared[i].dispose();
+    }
+    if (!merged) continue;
+
+    merged.computeBoundingSphere();
+    merged.computeBoundingBox();
+
+    const mergedMesh = new THREE.Mesh(merged, bucket.material);
+    mergedMesh.name = `${prefix}_Merged_${mergedMeshCount}`;
+    mergedMesh.castShadow = bucket.castShadow;
+    mergedMesh.receiveShadow = bucket.receiveShadow;
+    mergedMesh.frustumCulled = true;
+    if (bucket.noCastShadow) mergedMesh.userData.noCastShadow = true;
+    if (bucket.isSmallProp) mergedMesh.userData.isSmallProp = true;
+    if (bucket.isFarFoliage) mergedMesh.userData.isFarFoliage = true;
+
+    for (let i = 0; i < bucket.items.length; i++) {
+      const oldMesh = bucket.items[i].mesh;
+      oldMesh.parent?.remove(oldMesh);
+    }
+
+    group.add(mergedMesh);
+    mergedMeshCount++;
+
+    if (performance.now() - lastYield >= sliceBudgetMs) {
+      await yieldToMain();
+      lastYield = performance.now();
+    }
   }
 
   return mergedMeshCount;

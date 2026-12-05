@@ -12,10 +12,13 @@ import {
 import { exportWorldMapRasterToBlob } from '../mapIllustratedRenderer';
 
 export const WORLD_CACHE_PREF_KEY = 'eldoria_local_world_cache_enabled';
-export const WORLD_CACHE_VERSION = 'eldoria-modular-v14';
+// Bump angka ini 1 tingkat setiap kali struktur terrain/dunia/PBR berubah agar cache lama terhapus otomatis
+export const WORLD_CACHE_VERSION = 15;
+export const WORLD_CACHE_VERSION_TAG = `eldoria-modular-v${WORLD_CACHE_VERSION}`;
 export const WORLD_CACHE_DB_NAME = 'EldoriaWorldCacheDB';
 export const WORLD_CACHE_STORE_NAME = 'worldModules';
-const WORLD_CACHE_DB_VERSION = 2;
+export const PBR_TEXTURE_CACHE_STORE_NAME = 'pbrTextures';
+const WORLD_CACHE_DB_VERSION = 3;
 
 export interface TerrainGridHashSpec {
   minX: number;
@@ -30,6 +33,8 @@ export interface WorldTerrainModuleData {
   terrainPositions: Float32Array;
   terrainColors: Float32Array;
   terrainNormals: Float32Array;
+  terrainUvs?: Float32Array;
+  terrainIndices?: Uint32Array;
   heightLookupGrid: Float32Array;
   spatialHeightGrid?: Float32Array;
   spatialFlagsGrid?: Uint8Array;
@@ -51,8 +56,16 @@ export type ModularCacheData =
 export interface WorldCacheModuleRecord<T = ModularCacheData> {
   moduleKey: string;
   configHash: string;
-  version: string;
+  version: number | string;
   data: T;
+  byteSize: number;
+  savedAt: number;
+}
+
+export interface BakedPbrTextureRecord {
+  textureKey: string;
+  version: number;
+  blob: Blob;
   byteSize: number;
   savedAt: number;
 }
@@ -69,10 +82,12 @@ export interface WorldModuleHashes {
 
 export interface WorldCachePayload {
   cacheKey: string;
-  version: string;
+  version: number;
   terrainPositions?: Float32Array;
   terrainColors?: Float32Array;
   terrainNormals?: Float32Array;
+  terrainUvs?: Float32Array;
+  terrainIndices?: Uint32Array;
   heightLookupGrid?: Float32Array;
   worldMapBlob?: Blob;
   propMatrices?: Record<string, Float32Array>;
@@ -95,6 +110,8 @@ export interface ActiveWorldSnapshot {
   terrainPositions: Float32Array;
   terrainColors: Float32Array;
   terrainNormals: Float32Array;
+  terrainUvs?: Float32Array;
+  terrainIndices?: Uint32Array;
   heightLookupGrid: Float32Array;
   propMatrices?: Record<string, Float32Array>;
   spatialHeightGrid?: Float32Array;
@@ -256,7 +273,59 @@ export function getWorldModuleHashes(
 
 export function getWorldCacheKey(): string {
   const profile = getDeviceProfile();
-  return `${WORLD_CACHE_VERSION}_${profile.tier}`;
+  return `${WORLD_CACHE_VERSION_TAG}_${profile.tier}`;
+}
+
+export interface StorageQuotaCheckResult {
+  allowed: boolean;
+  isLikelyIncognito: boolean;
+  availableBytes: number | null;
+  quotaBytes: number | null;
+}
+
+/**
+ * Memeriksa kuota IndexedDB/Storage API via navigator.storage.estimate()
+ * serta mendeteksi batas rendah mode Incognito secara aman agar tidak melempar QuotaExceededError.
+ */
+export async function checkStorageQuotaSufficient(
+  requiredBytes: number
+): Promise<StorageQuotaCheckResult> {
+  if (!isIndexedDbAvailable()) {
+    return { allowed: false, isLikelyIncognito: true, availableBytes: 0, quotaBytes: 0 };
+  }
+
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.storage &&
+      typeof navigator.storage.estimate === 'function'
+    ) {
+      const est = await navigator.storage.estimate();
+      const quota = typeof est.quota === 'number' ? est.quota : null;
+      const usage = typeof est.usage === 'number' ? est.usage : 0;
+      if (quota !== null && quota > 0) {
+        const available = Math.max(0, quota - usage);
+        // Chrome incognito biasanya membatasi kuota origin sangat kecil (< 350 MB atau ~10% RAM)
+        const isLikelyIncognito = quota < 250 * 1024 * 1024;
+        const safetyMarginBytes = 6 * 1024 * 1024;
+        return {
+          allowed: available >= requiredBytes + safetyMarginBytes,
+          isLikelyIncognito,
+          availableBytes: available,
+          quotaBytes: quota,
+        };
+      }
+    }
+  } catch {
+    // Ignore restricted StorageManager access and fall back cleanly
+  }
+
+  return {
+    allowed: true,
+    isLikelyIncognito: false,
+    availableBytes: null,
+    quotaBytes: null,
+  };
 }
 
 /**
@@ -322,6 +391,9 @@ function openWorldCacheDB(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(WORLD_CACHE_STORE_NAME)) {
           db.createObjectStore(WORLD_CACHE_STORE_NAME, { keyPath: 'moduleKey' });
         }
+        if (!db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+          db.createObjectStore(PBR_TEXTURE_CACHE_STORE_NAME, { keyPath: 'textureKey' });
+        }
       };
 
       req.onsuccess = () => {
@@ -349,6 +421,8 @@ function computeModuleByteSize(data: ModularCacheData): number {
     bytes += data.terrainPositions.byteLength;
     bytes += data.terrainColors.byteLength;
     bytes += data.terrainNormals.byteLength;
+    if (data.terrainUvs) bytes += data.terrainUvs.byteLength;
+    if (data.terrainIndices) bytes += data.terrainIndices.byteLength;
     bytes += data.heightLookupGrid.byteLength;
     if (data.spatialHeightGrid) bytes += data.spatialHeightGrid.byteLength;
     if (data.spatialFlagsGrid) bytes += data.spatialFlagsGrid.byteLength;
@@ -360,6 +434,51 @@ function computeModuleByteSize(data: ModularCacheData): number {
     }
   }
   return bytes;
+}
+
+function isMatchingWorldCacheVersion(version: unknown): boolean {
+  return version === WORLD_CACHE_VERSION || version === WORLD_CACHE_VERSION_TAG;
+}
+
+async function purgeOutdatedWorldCacheEntries(db: IDBDatabase): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const storeNames = [WORLD_CACHE_STORE_NAME];
+      if (db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+        storeNames.push(PBR_TEXTURE_CACHE_STORE_NAME);
+      }
+      const tx = db.transaction(storeNames, 'readwrite');
+      const modStore = tx.objectStore(WORLD_CACHE_STORE_NAME);
+      const modReq = modStore.getAll();
+      modReq.onsuccess = () => {
+        const all = (modReq.result as WorldCacheModuleRecord[] | undefined) || [];
+        for (const rec of all) {
+          if (!isMatchingWorldCacheVersion(rec.version)) {
+            modStore.delete(rec.moduleKey);
+          }
+        }
+      };
+
+      if (db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+        const texStore = tx.objectStore(PBR_TEXTURE_CACHE_STORE_NAME);
+        const texReq = texStore.getAll();
+        texReq.onsuccess = () => {
+          const allTex = (texReq.result as BakedPbrTextureRecord[] | undefined) || [];
+          for (const rec of allTex) {
+            if (!isMatchingWorldCacheVersion(rec.version)) {
+              texStore.delete(rec.textureKey);
+            }
+          }
+        };
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 function isValidTerrainRecord(data: unknown): data is WorldTerrainModuleData {
@@ -386,9 +505,16 @@ function isValidPropsRecord(data: unknown): data is WorldPropsModuleData {
   const requiredKeys = [
     'oak',
     'pine',
+    'snowPine',
     'boulder',
+    'snowBoulder',
     'plainsGrass',
+    'wildflower',
     'shrub',
+    'berryBush',
+    'fallenLog',
+    'desertGrass',
+    'desertRock',
     'reefStone',
     'beachGrass',
   ];
@@ -433,29 +559,45 @@ export async function loadModularWorldCache(
       let terrain: WorldTerrainModuleData | null = null;
       let worldMap: WorldMapModuleData | null = null;
       let props: WorldPropsModuleData | null = null;
+      let foundStaleVersion = false;
 
       reqTerrain.onsuccess = () => {
         const rec = reqTerrain.result as WorldCacheModuleRecord | undefined;
-        if (rec && rec.configHash === hashes.terrainHash && isValidTerrainRecord(rec.data)) {
-          terrain = rec.data;
+        if (rec) {
+          if (!isMatchingWorldCacheVersion(rec.version)) {
+            foundStaleVersion = true;
+          } else if (rec.configHash === hashes.terrainHash && isValidTerrainRecord(rec.data)) {
+            terrain = rec.data;
+          }
         }
       };
 
       reqMap.onsuccess = () => {
         const rec = reqMap.result as WorldCacheModuleRecord | undefined;
-        if (rec && rec.configHash === hashes.worldMapHash && isValidWorldMapRecord(rec.data)) {
-          worldMap = rec.data;
+        if (rec) {
+          if (!isMatchingWorldCacheVersion(rec.version)) {
+            foundStaleVersion = true;
+          } else if (rec.configHash === hashes.worldMapHash && isValidWorldMapRecord(rec.data)) {
+            worldMap = rec.data;
+          }
         }
       };
 
       reqProps.onsuccess = () => {
         const rec = reqProps.result as WorldCacheModuleRecord | undefined;
-        if (rec && rec.configHash === hashes.propsHash && isValidPropsRecord(rec.data)) {
-          props = rec.data;
+        if (rec) {
+          if (!isMatchingWorldCacheVersion(rec.version)) {
+            foundStaleVersion = true;
+          } else if (rec.configHash === hashes.propsHash && isValidPropsRecord(rec.data)) {
+            props = rec.data;
+          }
         }
       };
 
-      tx.oncomplete = () => {
+      tx.oncomplete = async () => {
+        if (foundStaleVersion) {
+          await purgeOutdatedWorldCacheEntries(db);
+        }
         db.close();
         let hitCount = 0;
         if (terrain) hitCount++;
@@ -470,6 +612,8 @@ export async function loadModularWorldCache(
                 terrainPositions: terrain?.terrainPositions,
                 terrainColors: terrain?.terrainColors,
                 terrainNormals: terrain?.terrainNormals,
+                terrainUvs: terrain?.terrainUvs,
+                terrainIndices: terrain?.terrainIndices,
                 heightLookupGrid: terrain?.heightLookupGrid,
                 spatialHeightGrid: terrain?.spatialHeightGrid,
                 spatialFlagsGrid: terrain?.spatialFlagsGrid,
@@ -513,10 +657,19 @@ export async function saveModularCache(
   data: ModularCacheData
 ): Promise<boolean> {
   if (!isWorldCacheEnabled()) return false;
+
+  const byteSize = computeModuleByteSize(data);
+  const quota = await checkStorageQuotaSufficient(byteSize);
+  if (!quota.allowed) {
+    console.warn(
+      `[WorldCache] Kuota browser tidak mencukupi (${Math.round(byteSize / (1024 * 1024))} MB) untuk ${moduleKey}, melewati penyimpanan.`
+    );
+    return false;
+  }
+
   const db = await openWorldCacheDB();
   if (!db) return false;
 
-  const byteSize = computeModuleByteSize(data);
   const record: WorldCacheModuleRecord = {
     moduleKey,
     configHash,
@@ -561,9 +714,6 @@ export async function saveAllModularCaches(
 ): Promise<boolean> {
   if (!isWorldCacheEnabled()) return false;
 
-  const db = await openWorldCacheDB();
-  if (!db) return false;
-
   const hashes = hashesOverride ?? getWorldModuleHashes(snapshot.terrainGridSpec);
   const now = Date.now();
   const records: WorldCacheModuleRecord[] = [];
@@ -578,6 +728,10 @@ export async function saveAllModularCaches(
       terrainPositions: new Float32Array(snapshot.terrainPositions),
       terrainColors: new Float32Array(snapshot.terrainColors),
       terrainNormals: new Float32Array(snapshot.terrainNormals),
+      terrainUvs: snapshot.terrainUvs ? new Float32Array(snapshot.terrainUvs) : undefined,
+      terrainIndices: snapshot.terrainIndices
+        ? new Uint32Array(snapshot.terrainIndices)
+        : undefined,
       heightLookupGrid: new Float32Array(snapshot.heightLookupGrid),
       spatialHeightGrid: snapshot.spatialHeightGrid
         ? new Float32Array(snapshot.spatialHeightGrid)
@@ -627,9 +781,29 @@ export async function saveAllModularCaches(
   }
 
   if (records.length === 0) {
-    db.close();
     return false;
   }
+
+  const totalBytes = records.reduce((acc, rec) => acc + rec.byteSize, 0);
+  const quota = await checkStorageQuotaSufficient(totalBytes);
+  if (!quota.allowed) {
+    // Fallback jika kuota ketat (mis. Incognito): coba buang buffer opsional index/uv agar tetap bisa cache jika muat
+    const terrainRec = records.find((r) => r.moduleKey === hashes.terrainKey);
+    if (terrainRec && 'terrainPositions' in terrainRec.data) {
+      terrainRec.data.terrainIndices = undefined;
+      terrainRec.data.terrainUvs = undefined;
+      terrainRec.byteSize = computeModuleByteSize(terrainRec.data);
+    }
+    const reducedBytes = records.reduce((acc, rec) => acc + rec.byteSize, 0);
+    const retryQuota = await checkStorageQuotaSufficient(reducedBytes);
+    if (!retryQuota.allowed) {
+      console.warn('[WorldCache] Kuota penyimpanan tidak cukup / mode privat — cache biner dilewati.');
+      return false;
+    }
+  }
+
+  const db = await openWorldCacheDB();
+  if (!db) return false;
 
   return new Promise((resolve) => {
     try {
@@ -700,7 +874,112 @@ export async function captureAndSaveActiveWorldCache(): Promise<{
 }
 
 /**
- * Menghapus seluruh cache dunia di IndexedDB.
+ * Memuat Blob tekstur PBR prosedural yang sudah di-bake di IndexedDB.
+ * Jika versinya usang, record lama otomatis dihapus agar di-bake ulang dengan bersih.
+ */
+export async function loadBakedPbrTextureBlob(textureKey: string): Promise<Blob | null> {
+  if (!isIndexedDbAvailable()) return null;
+  const db = await openWorldCacheDB();
+  if (!db) return null;
+  if (!db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+    db.close();
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(PBR_TEXTURE_CACHE_STORE_NAME, 'readonly');
+      const store = tx.objectStore(PBR_TEXTURE_CACHE_STORE_NAME);
+      const req = store.get(textureKey);
+
+      req.onsuccess = async () => {
+        const rec = req.result as BakedPbrTextureRecord | undefined;
+        if (!rec) {
+          db.close();
+          resolve(null);
+          return;
+        }
+        if (!isMatchingWorldCacheVersion(rec.version)) {
+          await purgeOutdatedWorldCacheEntries(db);
+          db.close();
+          resolve(null);
+          return;
+        }
+        db.close();
+        if (rec.blob instanceof Blob && rec.blob.size > 0) {
+          resolve(rec.blob);
+        } else {
+          resolve(null);
+        }
+      };
+
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Menyimpan Blob hasil kanvas tekstur PBR ke IndexedDB (`pbrTextures` store)
+ * dengan pemeriksaan kuota `navigator.storage.estimate()`.
+ */
+export async function saveBakedPbrTextureBlob(
+  textureKey: string,
+  blob: Blob
+): Promise<boolean> {
+  if (!isIndexedDbAvailable() || !(blob instanceof Blob) || blob.size <= 0) {
+    return false;
+  }
+
+  const quota = await checkStorageQuotaSufficient(blob.size);
+  if (!quota.allowed) return false;
+
+  const db = await openWorldCacheDB();
+  if (!db) return false;
+  if (!db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+    db.close();
+    return false;
+  }
+
+  const record: BakedPbrTextureRecord = {
+    textureKey,
+    version: WORLD_CACHE_VERSION,
+    blob,
+    byteSize: blob.size,
+    savedAt: Date.now(),
+  };
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(PBR_TEXTURE_CACHE_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(PBR_TEXTURE_CACHE_STORE_NAME);
+      store.put(record);
+      tx.oncomplete = () => {
+        db.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve(false);
+      };
+      tx.onabort = () => {
+        db.close();
+        resolve(false);
+      };
+    } catch {
+      db.close();
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * Menghapus seluruh cache dunia & tekstur PBR di IndexedDB.
  */
 export async function clearWorldCache(): Promise<void> {
   const db = await openWorldCacheDB();
@@ -711,17 +990,23 @@ export async function clearWorldCache(): Promise<void> {
 
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(WORLD_CACHE_STORE_NAME, 'readwrite');
-      const store = tx.objectStore(WORLD_CACHE_STORE_NAME);
-      const req = store.clear();
+      const storeNames = [WORLD_CACHE_STORE_NAME];
+      if (db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+        storeNames.push(PBR_TEXTURE_CACHE_STORE_NAME);
+      }
+      const tx = db.transaction(storeNames, 'readwrite');
+      tx.objectStore(WORLD_CACHE_STORE_NAME).clear();
+      if (db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME)) {
+        tx.objectStore(PBR_TEXTURE_CACHE_STORE_NAME).clear();
+      }
 
-      req.onsuccess = () => {
+      tx.oncomplete = () => {
         db.close();
         dispatchWorldCacheEvent('eldoria_world_cache_changed');
         resolve();
       };
 
-      req.onerror = () => {
+      tx.onerror = () => {
         db.close();
         dispatchWorldCacheEvent('eldoria_world_cache_changed');
         resolve();
@@ -750,20 +1035,41 @@ export async function getWorldCacheInfo(): Promise<WorldCacheInfo> {
 
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(WORLD_CACHE_STORE_NAME, 'readonly');
-      const store = tx.objectStore(WORLD_CACHE_STORE_NAME);
-      const req = store.getAll();
+      const hasPbrStore = db.objectStoreNames.contains(PBR_TEXTURE_CACHE_STORE_NAME);
+      const storeNames = hasPbrStore
+        ? [WORLD_CACHE_STORE_NAME, PBR_TEXTURE_CACHE_STORE_NAME]
+        : [WORLD_CACHE_STORE_NAME];
+      const tx = db.transaction(storeNames, 'readonly');
+      const req = tx.objectStore(WORLD_CACHE_STORE_NAME).getAll();
+      const texReq = hasPbrStore ? tx.objectStore(PBR_TEXTURE_CACHE_STORE_NAME).getAll() : null;
+
+      let records: WorldCacheModuleRecord[] = [];
+      let texRecords: BakedPbrTextureRecord[] = [];
 
       req.onsuccess = () => {
+        records = (req.result as WorldCacheModuleRecord[] | undefined) || [];
+      };
+      if (texReq) {
+        texReq.onsuccess = () => {
+          texRecords = (texReq.result as BakedPbrTextureRecord[] | undefined) || [];
+        };
+      }
+
+      tx.oncomplete = () => {
         db.close();
-        const records = (req.result as WorldCacheModuleRecord[] | undefined) || [];
-        if (records.length === 0) {
+        if (records.length === 0 && texRecords.length === 0) {
           resolve({ exists: false, sizeMB: '0', savedAt: null, moduleCount: 0 });
           return;
         }
         let totalBytes = 0;
         let latestSaved = 0;
         for (const rec of records) {
+          totalBytes += typeof rec.byteSize === 'number' ? rec.byteSize : 0;
+          if (typeof rec.savedAt === 'number' && rec.savedAt > latestSaved) {
+            latestSaved = rec.savedAt;
+          }
+        }
+        for (const rec of texRecords) {
           totalBytes += typeof rec.byteSize === 'number' ? rec.byteSize : 0;
           if (typeof rec.savedAt === 'number' && rec.savedAt > latestSaved) {
             latestSaved = rec.savedAt;
@@ -779,7 +1085,7 @@ export async function getWorldCacheInfo(): Promise<WorldCacheInfo> {
         });
       };
 
-      req.onerror = () => {
+      tx.onerror = () => {
         db.close();
         resolve({ exists: false, sizeMB: '0', savedAt: null, moduleCount: 0 });
       };

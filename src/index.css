@@ -37,12 +37,14 @@
   }
 }
 
-@utility animate-fade-in {
-  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
+@layer utilities {
+  .animate-fade-in {
+    animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
 
-@utility animate-rotate-phone {
-  animation: rotatePhone 2.6s ease-in-out infinite;
+  .animate-rotate-phone {
+    animation: rotatePhone 2.6s ease-in-out infinite;
+  }
 }
 
 @keyframes floatDust {
@@ -62,8 +64,10 @@
   }
 }
 
-@utility animate-float-dust {
-  animation: floatDust 8s ease-in-out infinite;
+@layer utilities {
+  .animate-float-dust {
+    animation: floatDust 8s ease-in-out infinite;
+  }
 }
 
 /* ========================================================================== */
@@ -73,7 +77,6 @@
 *::before,
 *::after {
   -webkit-user-drag: none;
-  user-drag: none;
 }
 
 @layer base {
@@ -94,7 +97,6 @@
     -ms-user-select: none;
     user-select: none;
     -webkit-user-drag: none;
-    user-drag: none;
     -webkit-tap-highlight-color: transparent;
     background-color: #0c0a09;
     position: fixed;
@@ -110,7 +112,6 @@
     -ms-user-select: none;
     user-select: none;
     -webkit-user-drag: none;
-    user-drag: none;
   }
 
   canvas,
@@ -123,7 +124,6 @@
     -ms-user-select: none;
     user-select: none;
     -webkit-user-drag: none;
-    user-drag: none;
     -webkit-touch-callout: none;
   }
 
@@ -170,7 +170,6 @@
     -ms-user-select: none !important;
     user-select: none !important;
     -webkit-user-drag: none !important;
-    user-drag: none !important;
     -webkit-touch-callout: none !important;
   }
 

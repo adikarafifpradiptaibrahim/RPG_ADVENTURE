@@ -6,6 +6,7 @@ interface LoadingScreenProps {
   isLoading: boolean;
   isFadingOut?: boolean;
   message?: string;
+  subMessage?: string;
   progress?: number;
 }
 
@@ -13,6 +14,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   isLoading,
   isFadingOut = false,
   message = 'Memuat Dunia & Mengompilasi Shader...',
+  subMessage,
   progress,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
@@ -71,6 +73,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         <span className="text-sm sm:text-base font-bold text-amber-100 tracking-wide min-h-[1.5rem]">
           {message}
         </span>
+        {subMessage && (
+          <span className="text-[11px] sm:text-xs font-medium text-cyan-200/80 tracking-wide">
+            {subMessage}
+          </span>
+        )}
         <div className="w-full h-2.5 bg-stone-900/90 rounded-full overflow-hidden border border-amber-500/30 p-[1px] shadow-[0_0_12px_rgba(245,158,11,0.2)]">
           <div
             className="h-full bg-gradient-to-r from-amber-500 via-cyan-400 to-amber-300 rounded-full transition-all duration-300 ease-out"

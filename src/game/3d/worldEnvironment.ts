@@ -32,10 +32,11 @@ import { SpatialLookupGrid } from './spatialGrid';
 import { checkFrameBudget, yieldIfBudgetExceeded, yieldToChrome, yieldIfNeeded, cooperativeYield, hardYield } from './frameBudget';
 import { getDeviceProfile } from '../utils/deviceProfiler';
 import { getLandmarkLayout } from './worldLayoutConfig';
-import { SmoothLoadScheduler } from '../utils/asyncLoader';
+import { SmoothLoadScheduler, yieldToMain } from '../utils/asyncLoader';
 import type { WorldCachePayload } from '../storage/worldCacheManager';
 import type { WaterSystem } from './waterSystem';
-import { mergeStaticMeshesInGroup } from './meshMergeUtils';
+import { mergeStaticMeshesInGroupAsync } from './meshMergeUtils';
+import { getCachedOrBuildPbrTexture } from './pbrMaterials';
 
 export { getTerrainVertexColor };
 
@@ -427,11 +428,11 @@ export async function buildWorldEnvironmentAsync(
 
   let tLastEnvYield = performance.now();
   const checkEnvYield = async (pct?: number, text?: string) => {
-    if (performance.now() - tLastEnvYield > 6) {
+    if (performance.now() - tLastEnvYield >= 12) {
       if (pct !== undefined && text) {
         onProgress?.(pct, text);
       }
-      await hardYield();
+      await yieldToMain();
       tLastEnvYield = performance.now();
     }
   };
@@ -2121,7 +2122,7 @@ export async function buildWorldEnvironmentAsync(
     colliders.push({ type: 'circle', x: brX, z: brZ, radius: 1.7, label: `Anglo Api Kuno Colosseum ${bIdx + 1}` });
   }
 
-  mergeStaticMeshesInGroup(colosseumGroup, { namePrefix: 'Colosseum' });
+  await mergeStaticMeshesInGroupAsync(colosseumGroup, { namePrefix: 'Colosseum' }, 12);
   envGroup.add(colosseumGroup);
 
   // ============================================================================
@@ -2132,33 +2133,33 @@ export async function buildWorldEnvironmentAsync(
   const canyonGroup = new THREE.Group();
   canyonGroup.name = 'ZoneI_RiverNetworkAndRavine';
 
-  // Procedural flowing water ripple texture fallback (skipped when WaterSystem GPU shader is active)
-  const riverWaterCanvas =
-    !waterSystem && typeof document !== 'undefined' ? document.createElement('canvas') : null;
-  let riverWaterTexture: THREE.CanvasTexture | null = null;
-  if (riverWaterCanvas) {
-    riverWaterCanvas.width = 256;
-    riverWaterCanvas.height = 256;
-    const rCtx = riverWaterCanvas.getContext('2d');
-    if (rCtx) {
-      rCtx.fillStyle = '#0284c7';
-      rCtx.fillRect(0, 0, 256, 256);
-      rCtx.strokeStyle = 'rgba(224, 242, 254, 0.45)';
-      rCtx.lineWidth = 4;
-      for (let y = 8; y < 256; y += 28) {
-        rCtx.beginPath();
-        rCtx.moveTo(0, y);
-        for (let x = 0; x <= 256; x += 16) {
-          rCtx.lineTo(x, y + Math.sin(x * 0.1) * 3.5);
-        }
-        rCtx.stroke();
-      }
-    }
-    riverWaterTexture = new THREE.CanvasTexture(riverWaterCanvas);
-    riverWaterTexture.wrapS = THREE.RepeatWrapping;
-    riverWaterTexture.wrapT = THREE.RepeatWrapping;
-    riverWaterTexture.repeat.set(1, 8);
-  }
+  // Baked procedural flowing water ripple texture fallback (skipped when WaterSystem GPU shader is active)
+  const riverWaterTexture: THREE.Texture | null = !waterSystem
+    ? getCachedOrBuildPbrTexture({
+        key: 'river_water_256x256',
+        width: 256,
+        height: 256,
+        draw: (_c, rCtx) => {
+          rCtx.fillStyle = '#0284c7';
+          rCtx.fillRect(0, 0, 256, 256);
+          rCtx.strokeStyle = 'rgba(224, 242, 254, 0.45)';
+          rCtx.lineWidth = 4;
+          for (let y = 8; y < 256; y += 28) {
+            rCtx.beginPath();
+            rCtx.moveTo(0, y);
+            for (let x = 0; x <= 256; x += 16) {
+              rCtx.lineTo(x, y + Math.sin(x * 0.1) * 3.5);
+            }
+            rCtx.stroke();
+          }
+        },
+        configure: (tex) => {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          tex.repeat.set(1, 8);
+        },
+      })
+    : null;
 
   // Pita Air Sungai Tiga Jalur Tanpa Putus (Continuous Translucent River Ribbon Mesh)
   const matRiverWater: THREE.Material =
@@ -3131,15 +3132,9 @@ export async function buildWorldEnvironmentAsync(
       beachGrassMesh
     );
 
-    capturedPropMatrices = cachedProps;
-    onProgress?.(75, 'Memuat dunia dari Cache Browser (Mode Cepat)...');
-    await new Promise<void>((resolve) => {
-      if (typeof requestAnimationFrame !== 'undefined') {
-        requestAnimationFrame(() => resolve());
-      } else {
-        setTimeout(resolve, 0);
-      }
-    });
+    capturedPropMatrices = { ...cachedProps };
+    onProgress?.(75, 'Memuat Vegetasi & Properti Instanced dari Cache Biner...');
+    await yieldToMain();
   } else {
     // 1. SUB-TAHAP 71%: POHON OAK RINDANG DI BUKIT & LEMBAH HIJAU (BERSKALA PERANGKAT)
     onProgress?.(71, 'Menanam Pohon Oak & Hutan Salju Utara (InstancedMesh 71%)...');
@@ -3150,8 +3145,8 @@ export async function buildWorldEnvironmentAsync(
     const oakStep = 18;
     for (let x = -640; x < 860 && oakAssigned < OAK_COUNT; x += oakStep) {
       for (let z = -760; z < 210 && oakAssigned < OAK_COUNT; z += oakStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const ox = x + (0.15 + Math.random() * 0.7) * oakStep;
@@ -3192,8 +3187,8 @@ export async function buildWorldEnvironmentAsync(
     const pineStep = 18;
     for (let x = -640; x < 860 && pineAssigned < PINE_COUNT; x += pineStep) {
       for (let z = -760; z < 210 && pineAssigned < PINE_COUNT; z += pineStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const px = x + (0.15 + Math.random() * 0.7) * pineStep;
@@ -3238,8 +3233,8 @@ export async function buildWorldEnvironmentAsync(
     const spStep = 13;
     for (let x = -360; x <= 380 && spAssigned < SNOW_PINE_COUNT; x += spStep) {
       for (let z = -1020; z <= -620 && spAssigned < SNOW_PINE_COUNT; z += spStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const sx = x + (0.15 + Math.random() * 0.7) * spStep;
@@ -3286,8 +3281,8 @@ export async function buildWorldEnvironmentAsync(
     const boulderStep = 20;
     for (let x = -560; x < 840; x += boulderStep) {
       for (let z = -940; z < 210; z += boulderStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const bx = x + (0.15 + Math.random() * 0.7) * boulderStep;
@@ -3353,8 +3348,8 @@ export async function buildWorldEnvironmentAsync(
     const grassStep = 8.5;
     for (let x = -640; x < 860 && (pgAssigned < PLAINS_GRASS_COUNT || wfAssigned < WILDFLOWER_COUNT); x += grassStep) {
       for (let z = -760; z < 210 && (pgAssigned < PLAINS_GRASS_COUNT || wfAssigned < WILDFLOWER_COUNT); z += grassStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const gx = x + (0.1 + Math.random() * 0.8) * grassStep;
@@ -3411,8 +3406,8 @@ export async function buildWorldEnvironmentAsync(
     const shrubStep = 17;
     for (let x = -640; x < 860 && (shrubAssigned < SHRUB_COUNT || bbAssigned < BERRY_BUSH_COUNT); x += shrubStep) {
       for (let z = -760; z < 210 && (shrubAssigned < SHRUB_COUNT || bbAssigned < BERRY_BUSH_COUNT); z += shrubStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const sx = x + (0.15 + Math.random() * 0.7) * shrubStep;
@@ -3457,8 +3452,8 @@ export async function buildWorldEnvironmentAsync(
     const desertStep = 14;
     for (let x = -1040; x <= -180 && (dgAssigned < DESERT_GRASS_COUNT || drAssigned < DESERT_ROCK_COUNT); x += desertStep) {
       for (let z = -760; z <= 120 && (dgAssigned < DESERT_GRASS_COUNT || drAssigned < DESERT_ROCK_COUNT); z += desertStep) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         const dx = x + (0.15 + Math.random() * 0.7) * desertStep;
@@ -3499,8 +3494,8 @@ export async function buildWorldEnvironmentAsync(
     let reefAssigned = 0;
     for (let rx = -448; rx <= -410 && reefAssigned < REEF_STONE_COUNT; rx += 7) {
       for (let rz = -240; rz <= -50 && reefAssigned < REEF_STONE_COUNT; rz += 15) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         if (spatialGrid.isDesert(rx, rz) || getBiomeAt(rx, rz) === 'ocean' || getDistanceToNearestRoad(rx, rz) < 9.5) continue;
@@ -3529,8 +3524,8 @@ export async function buildWorldEnvironmentAsync(
     let bgAssigned = 0;
     for (let gx = -428; gx <= -402 && bgAssigned < BEACH_GRASS_COUNT; gx += 5) {
       for (let gz = -235; gz <= -55 && bgAssigned < BEACH_GRASS_COUNT; gz += 10) {
-        if (performance.now() - tLastEnvYield >= 6) {
-          await hardYield();
+        if (performance.now() - tLastEnvYield >= 12) {
+          await yieldToMain();
           tLastEnvYield = performance.now();
         }
         if (spatialGrid.isDesert(gx, gz) || !isValidDryLand(gx, gz, 1.0) || getDistanceToNearestRoad(gx, gz) < 9.5) continue;
@@ -4127,42 +4122,57 @@ export async function buildWorldEnvironmentAsync(
   const mfPineConeTopGeo = new THREE.ConeGeometry(1.75, 3.8, 6);
   mfPineConeTopGeo.translate(0, 7.6, 0);
 
-  const mfPineTrunks = new THREE.InstancedMesh(mfPineTrunkGeo, matWoodDark, MF_PINE_MAX);
-  const mfPineConesLow = new THREE.InstancedMesh(mfPineConeLowGeo, matDeepPine, MF_PINE_MAX);
-  const mfPineConesTop = new THREE.InstancedMesh(mfPineConeTopGeo, matDeepPine, MF_PINE_MAX);
+  let mfPineTrunks: THREE.InstancedMesh;
+  let mfPineConesLow: THREE.InstancedMesh;
+  let mfPineConesTop: THREE.InstancedMesh;
+  if (cachedProps?.mfPine instanceof Float32Array) {
+    mfPineTrunks = restoreInstancedLayer(mfPineTrunkGeo, matWoodDark, cachedProps.mfPine);
+    mfPineConesLow = restoreInstancedLayer(mfPineConeLowGeo, matDeepPine, cachedProps.mfPine);
+    mfPineConesTop = restoreInstancedLayer(mfPineConeTopGeo, matDeepPine, cachedProps.mfPine);
+    const arr = cachedProps.mfPine;
+    for (let i = 0; i < mfPineTrunks.count; i++) {
+      const o = i * 16;
+      const sx = Math.hypot(arr[o], arr[o + 1], arr[o + 2]) || 1;
+      colliders.push({ type: 'circle', x: arr[o + 12], z: arr[o + 14], radius: 0.72 * sx, label: 'Pinus Tinggi Hutan Kabut' });
+    }
+  } else {
+    mfPineTrunks = new THREE.InstancedMesh(mfPineTrunkGeo, matWoodDark, MF_PINE_MAX);
+    mfPineConesLow = new THREE.InstancedMesh(mfPineConeLowGeo, matDeepPine, MF_PINE_MAX);
+    mfPineConesTop = new THREE.InstancedMesh(mfPineConeTopGeo, matDeepPine, MF_PINE_MAX);
+    let mfPineCount = 0;
+    for (let i = 0; i < 180 && mfPineCount < MF_PINE_MAX; i++) {
+      await checkEnvYield();
+      const ang = i * 2.39996;
+      const rad = 11 + Math.sqrt((i + 1) / 180) * 66;
+      const tx = mfCx + Math.cos(ang) * rad;
+      const tz = mfCz + Math.sin(ang) * rad;
+      if (isDesertBiome(tx, tz) || !isValidDryLand(tx, tz, 1.5) || getDistanceToNearestRoad(tx, tz) < 7.2) continue;
+      const ty = getTerrainHeight(tx, tz);
+      if (ty < 0.6) continue;
+      const s = 0.95 + ((i * 7) % 10) * 0.065;
+      dummy.position.set(tx, ty, tz);
+      dummy.rotation.set(0, (i * 1.13) % (Math.PI * 2), 0);
+      dummy.scale.set(s, s * (1.0 + ((i % 3) * 0.12)), s);
+      dummy.updateMatrix();
+      mfPineTrunks.setMatrixAt(mfPineCount, dummy.matrix);
+      mfPineConesLow.setMatrixAt(mfPineCount, dummy.matrix);
+      mfPineConesTop.setMatrixAt(mfPineCount, dummy.matrix);
+      mfPineCount++;
+      colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.72 * s, label: 'Pinus Tinggi Hutan Kabut' });
+    }
+    mfPineTrunks.count = mfPineCount;
+    mfPineConesLow.count = mfPineCount;
+    mfPineConesTop.count = mfPineCount;
+    mfPineTrunks.instanceMatrix.needsUpdate = true;
+    mfPineConesLow.instanceMatrix.needsUpdate = true;
+    mfPineConesTop.instanceMatrix.needsUpdate = true;
+  }
   mfPineTrunks.castShadow = false;
   mfPineConesLow.castShadow = false;
   mfPineConesTop.castShadow = false;
   mfPineTrunks.userData.isFarFoliage = true;
   mfPineConesLow.userData.isFarFoliage = true;
   mfPineConesTop.userData.isFarFoliage = true;
-
-  let mfPineCount = 0;
-  for (let i = 0; i < 180 && mfPineCount < MF_PINE_MAX; i++) {
-    const ang = i * 2.39996;
-    const rad = 11 + Math.sqrt((i + 1) / 180) * 66;
-    const tx = mfCx + Math.cos(ang) * rad;
-    const tz = mfCz + Math.sin(ang) * rad;
-    if (isDesertBiome(tx, tz) || !isValidDryLand(tx, tz, 1.5) || getDistanceToNearestRoad(tx, tz) < 7.2) continue;
-    const ty = getTerrainHeight(tx, tz);
-    if (ty < 0.6) continue;
-    const s = 0.95 + ((i * 7) % 10) * 0.065;
-    dummy.position.set(tx, ty, tz);
-    dummy.rotation.set(0, (i * 1.13) % (Math.PI * 2), 0);
-    dummy.scale.set(s, s * (1.0 + ((i % 3) * 0.12)), s);
-    dummy.updateMatrix();
-    mfPineTrunks.setMatrixAt(mfPineCount, dummy.matrix);
-    mfPineConesLow.setMatrixAt(mfPineCount, dummy.matrix);
-    mfPineConesTop.setMatrixAt(mfPineCount, dummy.matrix);
-    mfPineCount++;
-    colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.72 * s, label: 'Pinus Tinggi Hutan Kabut' });
-  }
-  mfPineTrunks.count = mfPineCount;
-  mfPineConesLow.count = mfPineCount;
-  mfPineConesTop.count = mfPineCount;
-  mfPineTrunks.instanceMatrix.needsUpdate = true;
-  mfPineConesLow.instanceMatrix.needsUpdate = true;
-  mfPineConesTop.instanceMatrix.needsUpdate = true;
   mistForestGroup.add(mfPineTrunks, mfPineConesLow, mfPineConesTop);
 
   // 1B. InstancedMesh Pohon Tua Berlumut
@@ -4171,114 +4181,150 @@ export async function buildWorldEnvironmentAsync(
   mfOldTrunkGeo.translate(0, 1.9, 0);
   const mfOldCrownGeo = new THREE.DodecahedronGeometry(2.7, 1);
   mfOldCrownGeo.translate(0, 4.9, 0);
-  const mfOldTrunks = new THREE.InstancedMesh(mfOldTrunkGeo, matWoodRustic, MF_OLD_MAX);
-  const mfOldCrowns = new THREE.InstancedMesh(mfOldCrownGeo, matMossCanopy, MF_OLD_MAX);
+  let mfOldTrunks: THREE.InstancedMesh;
+  let mfOldCrowns: THREE.InstancedMesh;
+  if (cachedProps?.mfOld instanceof Float32Array) {
+    mfOldTrunks = restoreInstancedLayer(mfOldTrunkGeo, matWoodRustic, cachedProps.mfOld);
+    mfOldCrowns = restoreInstancedLayer(mfOldCrownGeo, matMossCanopy, cachedProps.mfOld);
+    const arr = cachedProps.mfOld;
+    for (let i = 0; i < mfOldTrunks.count; i++) {
+      const o = i * 16;
+      const sx = Math.hypot(arr[o], arr[o + 1], arr[o + 2]) || 1;
+      colliders.push({ type: 'circle', x: arr[o + 12], z: arr[o + 14], radius: 0.95 * sx, label: 'Pohon Tua Berlumut' });
+    }
+  } else {
+    mfOldTrunks = new THREE.InstancedMesh(mfOldTrunkGeo, matWoodRustic, MF_OLD_MAX);
+    mfOldCrowns = new THREE.InstancedMesh(mfOldCrownGeo, matMossCanopy, MF_OLD_MAX);
+    let mfOldCount = 0;
+    for (let i = 0; i < 90 && mfOldCount < MF_OLD_MAX; i++) {
+      await checkEnvYield();
+      const ang = i * 2.39996 + 0.85;
+      const rad = 14 + Math.sqrt((i + 1) / 90) * 60;
+      const tx = mfCx + Math.cos(ang) * rad;
+      const tz = mfCz + Math.sin(ang) * rad;
+      if (isDesertBiome(tx, tz) || !isValidDryLand(tx, tz, 1.5) || getDistanceToNearestRoad(tx, tz) < 7.8) continue;
+      const ty = getTerrainHeight(tx, tz);
+      if (ty < 0.6) continue;
+      const s = 0.9 + ((i * 5) % 8) * 0.08;
+      dummy.position.set(tx, ty, tz);
+      dummy.rotation.set(0, (i * 0.97) % (Math.PI * 2), 0);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      mfOldTrunks.setMatrixAt(mfOldCount, dummy.matrix);
+      mfOldCrowns.setMatrixAt(mfOldCount, dummy.matrix);
+      mfOldCount++;
+      colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.95 * s, label: 'Pohon Tua Berlumut' });
+    }
+    mfOldTrunks.count = mfOldCount;
+    mfOldCrowns.count = mfOldCount;
+    mfOldTrunks.instanceMatrix.needsUpdate = true;
+    mfOldCrowns.instanceMatrix.needsUpdate = true;
+  }
   mfOldTrunks.castShadow = false;
   mfOldCrowns.castShadow = false;
   mfOldTrunks.userData.isFarFoliage = true;
   mfOldCrowns.userData.isFarFoliage = true;
-
-  let mfOldCount = 0;
-  for (let i = 0; i < 90 && mfOldCount < MF_OLD_MAX; i++) {
-    const ang = i * 2.39996 + 0.85;
-    const rad = 14 + Math.sqrt((i + 1) / 90) * 60;
-    const tx = mfCx + Math.cos(ang) * rad;
-    const tz = mfCz + Math.sin(ang) * rad;
-    if (isDesertBiome(tx, tz) || !isValidDryLand(tx, tz, 1.5) || getDistanceToNearestRoad(tx, tz) < 7.8) continue;
-    const ty = getTerrainHeight(tx, tz);
-    if (ty < 0.6) continue;
-    const s = 0.9 + ((i * 5) % 8) * 0.08;
-    dummy.position.set(tx, ty, tz);
-    dummy.rotation.set(0, (i * 0.97) % (Math.PI * 2), 0);
-    dummy.scale.set(s, s, s);
-    dummy.updateMatrix();
-    mfOldTrunks.setMatrixAt(mfOldCount, dummy.matrix);
-    mfOldCrowns.setMatrixAt(mfOldCount, dummy.matrix);
-    mfOldCount++;
-    colliders.push({ type: 'circle', x: tx, z: tz, radius: 0.95 * s, label: 'Pohon Tua Berlumut' });
-  }
-  mfOldTrunks.count = mfOldCount;
-  mfOldCrowns.count = mfOldCount;
-  mfOldTrunks.instanceMatrix.needsUpdate = true;
-  mfOldCrowns.instanceMatrix.needsUpdate = true;
   mistForestGroup.add(mfOldTrunks, mfOldCrowns);
 
   // 2. Batu Besar Berlumut, Pakis Gelap, & Jamur Berpijar Redup (0 PointLight)
   const MF_ROCK_MAX = 36;
   const mfRockGeo = new THREE.DodecahedronGeometry(1.7, 1);
-  const mfRocksMesh = new THREE.InstancedMesh(mfRockGeo, matMossStone, MF_ROCK_MAX);
-  mfRocksMesh.castShadow = false;
-  let mfRockCount = 0;
-  for (let i = 0; i < 65 && mfRockCount < MF_ROCK_MAX; i++) {
-    const ang = i * 1.91;
-    const rad = 10 + ((i * 19) % 62);
-    const rx = mfCx + Math.cos(ang) * rad;
-    const rz = mfCz + Math.sin(ang) * rad;
-    if (!isValidDryLand(rx, rz, 1.8) || getDistanceToNearestRoad(rx, rz) < 7.0) continue;
-    const ry = getTerrainHeight(rx, rz);
-    const rs = 0.85 + (i % 5) * 0.32;
-    dummy.position.set(rx, ry + rs * 0.5, rz);
-    dummy.rotation.set((i % 3) * 0.25, i * 0.8, (i % 4) * 0.15);
-    dummy.scale.set(rs * 1.25, rs * 0.82, rs);
-    dummy.updateMatrix();
-    mfRocksMesh.setMatrixAt(mfRockCount, dummy.matrix);
-    mfRockCount++;
-    colliders.push({ type: 'circle', x: rx, z: rz, radius: rs * 1.5, label: 'Batu Besar Berlumut' });
+  let mfRocksMesh: THREE.InstancedMesh;
+  if (cachedProps?.mfRocks instanceof Float32Array) {
+    mfRocksMesh = restoreInstancedLayer(mfRockGeo, matMossStone, cachedProps.mfRocks);
+    const arr = cachedProps.mfRocks;
+    for (let i = 0; i < mfRocksMesh.count; i++) {
+      const o = i * 16;
+      const sz = Math.hypot(arr[o + 8], arr[o + 9], arr[o + 10]) || 1;
+      colliders.push({ type: 'circle', x: arr[o + 12], z: arr[o + 14], radius: sz * 1.5, label: 'Batu Besar Berlumut' });
+    }
+  } else {
+    mfRocksMesh = new THREE.InstancedMesh(mfRockGeo, matMossStone, MF_ROCK_MAX);
+    let mfRockCount = 0;
+    for (let i = 0; i < 65 && mfRockCount < MF_ROCK_MAX; i++) {
+      const ang = i * 1.91;
+      const rad = 10 + ((i * 19) % 62);
+      const rx = mfCx + Math.cos(ang) * rad;
+      const rz = mfCz + Math.sin(ang) * rad;
+      if (!isValidDryLand(rx, rz, 1.8) || getDistanceToNearestRoad(rx, rz) < 7.0) continue;
+      const ry = getTerrainHeight(rx, rz);
+      const rs = 0.85 + (i % 5) * 0.32;
+      dummy.position.set(rx, ry + rs * 0.5, rz);
+      dummy.rotation.set((i % 3) * 0.25, i * 0.8, (i % 4) * 0.15);
+      dummy.scale.set(rs * 1.25, rs * 0.82, rs);
+      dummy.updateMatrix();
+      mfRocksMesh.setMatrixAt(mfRockCount, dummy.matrix);
+      mfRockCount++;
+      colliders.push({ type: 'circle', x: rx, z: rz, radius: rs * 1.5, label: 'Batu Besar Berlumut' });
+    }
+    mfRocksMesh.count = mfRockCount;
+    mfRocksMesh.instanceMatrix.needsUpdate = true;
   }
-  mfRocksMesh.count = mfRockCount;
-  mfRocksMesh.instanceMatrix.needsUpdate = true;
+  mfRocksMesh.castShadow = false;
   mistForestGroup.add(mfRocksMesh);
 
   const MF_FERN_MAX = 140;
   const mfFernGeo = new THREE.ConeGeometry(0.85, 0.72, 5);
   mfFernGeo.translate(0, 0.36, 0);
-  const mfFernsMesh = new THREE.InstancedMesh(mfFernGeo, matDarkFern, MF_FERN_MAX);
+  let mfFernsMesh: THREE.InstancedMesh;
+  if (cachedProps?.mfFerns instanceof Float32Array) {
+    mfFernsMesh = restoreInstancedLayer(mfFernGeo, matDarkFern, cachedProps.mfFerns);
+  } else {
+    mfFernsMesh = new THREE.InstancedMesh(mfFernGeo, matDarkFern, MF_FERN_MAX);
+    let mfFernCount = 0;
+    for (let i = 0; i < 200 && mfFernCount < MF_FERN_MAX; i++) {
+      await checkEnvYield();
+      const ang = i * 2.39996 + 0.3;
+      const rad = 6 + Math.sqrt((i + 1) / 200) * 68;
+      const fx = mfCx + Math.cos(ang) * rad;
+      const fz = mfCz + Math.sin(ang) * rad;
+      if (!isValidDryLand(fx, fz, 1.0) || getDistanceToNearestRoad(fx, fz) < 5.0) continue;
+      const fy = getTerrainHeight(fx, fz);
+      const fs = 0.75 + (i % 5) * 0.2;
+      dummy.position.set(fx, fy - 0.05, fz);
+      dummy.rotation.set(0, i * 0.7, 0);
+      dummy.scale.set(fs * 1.25, fs, fs * 1.25);
+      dummy.updateMatrix();
+      mfFernsMesh.setMatrixAt(mfFernCount, dummy.matrix);
+      mfFernCount++;
+    }
+    mfFernsMesh.count = mfFernCount;
+    mfFernsMesh.instanceMatrix.needsUpdate = true;
+  }
   mfFernsMesh.castShadow = false;
   mfFernsMesh.userData.noCastShadow = true;
-  let mfFernCount = 0;
-  for (let i = 0; i < 200 && mfFernCount < MF_FERN_MAX; i++) {
-    const ang = i * 2.39996 + 0.3;
-    const rad = 6 + Math.sqrt((i + 1) / 200) * 68;
-    const fx = mfCx + Math.cos(ang) * rad;
-    const fz = mfCz + Math.sin(ang) * rad;
-    if (!isValidDryLand(fx, fz, 1.0) || getDistanceToNearestRoad(fx, fz) < 5.0) continue;
-    const fy = getTerrainHeight(fx, fz);
-    const fs = 0.75 + (i % 5) * 0.2;
-    dummy.position.set(fx, fy - 0.05, fz);
-    dummy.rotation.set(0, i * 0.7, 0);
-    dummy.scale.set(fs * 1.25, fs, fs * 1.25);
-    dummy.updateMatrix();
-    mfFernsMesh.setMatrixAt(mfFernCount, dummy.matrix);
-    mfFernCount++;
-  }
-  mfFernsMesh.count = mfFernCount;
-  mfFernsMesh.instanceMatrix.needsUpdate = true;
   mistForestGroup.add(mfFernsMesh);
 
   const MF_SHROOM_MAX = 72;
   const mfShroomGeo = new THREE.ConeGeometry(0.26, 0.24, 6);
   mfShroomGeo.translate(0, 0.26, 0);
-  const mfShroomsMesh = new THREE.InstancedMesh(mfShroomGeo, matGlowMushroom, MF_SHROOM_MAX);
+  let mfShroomsMesh: THREE.InstancedMesh;
+  if (cachedProps?.mfShrooms instanceof Float32Array) {
+    mfShroomsMesh = restoreInstancedLayer(mfShroomGeo, matGlowMushroom, cachedProps.mfShrooms);
+  } else {
+    mfShroomsMesh = new THREE.InstancedMesh(mfShroomGeo, matGlowMushroom, MF_SHROOM_MAX);
+    let mfShroomCount = 0;
+    for (let i = 0; i < 110 && mfShroomCount < MF_SHROOM_MAX; i++) {
+      await checkEnvYield();
+      const ang = i * 2.13;
+      const rad = 7 + ((i * 17) % 58);
+      const sx = mfCx + Math.cos(ang) * rad;
+      const sz = mfCz + Math.sin(ang) * rad;
+      if (!isValidDryLand(sx, sz, 1.0) || getDistanceToNearestRoad(sx, sz) < 4.8) continue;
+      const sy = getTerrainHeight(sx, sz);
+      const ss = 0.8 + (i % 4) * 0.3;
+      dummy.position.set(sx, sy, sz);
+      dummy.rotation.set(0, i * 1.1, 0);
+      dummy.scale.set(ss, ss, ss);
+      dummy.updateMatrix();
+      mfShroomsMesh.setMatrixAt(mfShroomCount, dummy.matrix);
+      mfShroomCount++;
+    }
+    mfShroomsMesh.count = mfShroomCount;
+    mfShroomsMesh.instanceMatrix.needsUpdate = true;
+  }
   mfShroomsMesh.castShadow = false;
   mfShroomsMesh.userData.noCastShadow = true;
-  let mfShroomCount = 0;
-  for (let i = 0; i < 110 && mfShroomCount < MF_SHROOM_MAX; i++) {
-    const ang = i * 2.13;
-    const rad = 7 + ((i * 17) % 58);
-    const sx = mfCx + Math.cos(ang) * rad;
-    const sz = mfCz + Math.sin(ang) * rad;
-    if (!isValidDryLand(sx, sz, 1.0) || getDistanceToNearestRoad(sx, sz) < 4.8) continue;
-    const sy = getTerrainHeight(sx, sz);
-    const ss = 0.8 + (i % 4) * 0.3;
-    dummy.position.set(sx, sy, sz);
-    dummy.rotation.set(0, i * 1.1, 0);
-    dummy.scale.set(ss, ss, ss);
-    dummy.updateMatrix();
-    mfShroomsMesh.setMatrixAt(mfShroomCount, dummy.matrix);
-    mfShroomCount++;
-  }
-  mfShroomsMesh.count = mfShroomCount;
-  mfShroomsMesh.instanceMatrix.needsUpdate = true;
   mistForestGroup.add(mfShroomsMesh);
 
   // 3. Lentera Batu Kuno Tepi Jalan Hutan Kabut (Emissive ringan, 0 PointLight)
@@ -4910,8 +4956,23 @@ export async function buildWorldEnvironmentAsync(
 
   // Barat & Barat-Laut Astraea
   populateOpenSector(295, 475, -565, -345, mwTreeTrunks, mwTreeCrowns, mwFlowers, mwRocks, openMeadowWestGroup, [396, -455]);
+  await checkEnvYield();
   // Lereng Luar Sekitar Val-Kragor
   populateOpenSector(440, 725, 25, 235, vkTreeTrunks, vkTreeCrowns, vkFlowers, vkRocks, openMeadowValGroup, [468, 92]);
+
+  if (capturedPropMatrices) {
+    const sliceExtra = (mesh: THREE.InstancedMesh): Float32Array =>
+      (mesh.instanceMatrix.array as Float32Array).slice(0, mesh.count * 16);
+    capturedPropMatrices.mfPine = capturedPropMatrices.mfPine ?? sliceExtra(mfPineTrunks);
+    capturedPropMatrices.mfOld = capturedPropMatrices.mfOld ?? sliceExtra(mfOldTrunks);
+    capturedPropMatrices.mfRocks = capturedPropMatrices.mfRocks ?? sliceExtra(mfRocksMesh);
+    capturedPropMatrices.mfFerns = capturedPropMatrices.mfFerns ?? sliceExtra(mfFernsMesh);
+    capturedPropMatrices.mfShrooms = capturedPropMatrices.mfShrooms ?? sliceExtra(mfShroomsMesh);
+    capturedPropMatrices.eastFlower = capturedPropMatrices.eastFlower ?? sliceExtra(eastFlowerInst);
+    capturedPropMatrices.eastBerry = capturedPropMatrices.eastBerry ?? sliceExtra(eastBerryInst);
+    capturedPropMatrices.eastGrove = capturedPropMatrices.eastGrove ?? sliceExtra(eastGroveTrunks);
+    capturedPropMatrices.eastOre = capturedPropMatrices.eastOre ?? sliceExtra(eastOreHostInst);
+  }
 
   envGroup.add(openMeadowWestGroup, openMeadowValGroup);
   await checkEnvYield();
