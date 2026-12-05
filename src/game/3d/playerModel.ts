@@ -802,12 +802,12 @@ function buildFemaleKunoichiModel(mats: {
   headGroup.add(hairGroup);
   root.add(headGroup);
 
-  // 6. Slender Tapered Kunoichi Arms Seated Snug into Shoulders + Natural Elbow Bend
+  // 6. Slender Tapered Kunoichi Arms Seated Snug into Shoulders (+14% healthy upper arm thickness) + Natural Elbow Bend
   const kunoUpperArmGeo = createTaperedLimbGeo({
     length: 0.235,
-    radiusTop: 0.044,
-    radiusMid: 0.038,
-    radiusBot: 0.031,
+    radiusTop: 0.050,
+    radiusMid: 0.044,
+    radiusBot: 0.036,
     midFraction: 0.45,
     segments: 10,
   });
@@ -829,7 +829,7 @@ function buildFemaleKunoichiModel(mats: {
     armGroup.userData.basePos = new THREE.Vector3(armX, 1.475, 0.005);
     armGroup.userData.defaultPos = armGroup.userData.basePos.clone();
 
-    attachFemaleShoulderJoint(armGroup, skinMat, 0.78);
+    attachFemaleShoulderJoint(armGroup, skinMat, 0.84);
 
     const armPose = new THREE.Group();
     armPose.name = isLeft ? 'LeftArmPose' : 'RightArmPose';
@@ -840,7 +840,7 @@ function buildFemaleKunoichiModel(mats: {
     // Tapered athletic bare upper arm + crimson armlet
     const upperArm = new THREE.Mesh(kunoUpperArmGeo, skinMat);
     disableMeshShadows(upperArm);
-    const armRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.044, 0.026, 10), matCrimsonSilk);
+    const armRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.050, 0.026, 10), matCrimsonSilk);
     armRibbon.position.set(0, -0.068, 0);
 
     // Tapered forearm with subtle natural elbow bend & fingerless shinobi combat gloves

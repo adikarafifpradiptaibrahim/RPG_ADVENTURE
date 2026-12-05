@@ -976,15 +976,15 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
 
   const makeWingFin = (sign: 1 | -1) => {
     const finGroup = new THREE.Group();
-    finGroup.position.set(sign * 0.150, 0.006, -0.010);
-    finGroup.rotation.set(-0.18, sign * 0.46, -sign * 0.74);
+    finGroup.position.set(sign * 0.156, 0.016, 0.008);
+    finGroup.rotation.set(-0.14, sign * 0.28, -sign * 0.48);
     const upperBlade = new THREE.Mesh(fGeos.tiaraWingGeo, fMats.valkyrieGoldMat);
-    upperBlade.position.set(0, 0.044, -0.028);
-    upperBlade.scale.set(0.70, 0.66, 0.70);
+    upperBlade.position.set(0, 0.056, -0.024);
+    upperBlade.scale.set(0.88, 0.84, 0.88);
     const lowerBlade = new THREE.Mesh(fGeos.tiaraWingTipGeo, fMats.silverTrimMat);
-    lowerBlade.position.set(sign * 0.006, 0.010, -0.050);
-    lowerBlade.rotation.x = -0.24;
-    lowerBlade.scale.set(0.72, 0.70, 0.72);
+    lowerBlade.position.set(sign * 0.008, 0.014, -0.048);
+    lowerBlade.rotation.x = -0.22;
+    lowerBlade.scale.set(0.90, 0.86, 0.90);
     finGroup.add(upperBlade, lowerBlade);
     return finGroup;
   };

@@ -50,10 +50,10 @@ const FEMALE_FACE_PALETTES: Record<FemaleFaceRole, FemaleFacePalette> = {
     skinBase: '#fce0ca',
     skinHex: 0xfce0ca,
     browColor: '#1e2030',
-    lashColor: '#0e0f17',
-    irisDeep: '#7f1d1d',
-    irisMid: '#dc2626',
-    irisGlow: '#fca5a5',
+    lashColor: '#0c0d14',
+    irisDeep: '#991b1b',
+    irisMid: '#ef4444',
+    irisGlow: '#ffe4e6',
     blushRgba: 'rgba(224, 96, 116, 0.10)',
     lipUpper: '#991b33',
     lipLower: '#c42746',
@@ -285,10 +285,10 @@ function buildSculptedOvalVHeadGeo(): THREE.BufferGeometry {
     const ny = oy / hy;
     const nz = oz / hz;
 
-    // Smooth ellipsoidal cranium projection with clean gentle planar front-cheek zone
+    // Smooth ellipsoidal cranium with soft oval cheeks (avoids sharp diamond cheek break)
     const maxC = Math.max(Math.abs(nx), Math.abs(ny), Math.abs(nz)) || 1;
     const rad = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-    const ovalWeight = ny > 0.15 ? 0.84 : nz > 0.40 ? 0.62 : 0.78;
+    const ovalWeight = ny > 0.15 ? 0.85 : nz > 0.40 ? 0.74 : 0.80;
     const rScale = THREE.MathUtils.lerp(1.0, maxC / rad, ovalWeight);
 
     let vx = ox * rScale;
@@ -298,25 +298,24 @@ function buildSculptedOvalVHeadGeo(): THREE.BufferGeometry {
     // Graceful upper temple slimming for adult anime head silhouette
     if (ny > 0.05) {
       const upperT = smoothstep01((ny - 0.05) / 0.95);
-      vx *= 1.0 - 0.06 * upperT;
+      vx *= 1.0 - 0.055 * upperT;
     }
 
-    // Continuous smooth oval-to-soft-V jaw & chin curve (no sharp shield crease!)
-    if (oy < 0.01) {
-      const jawT = smoothstep01((0.01 - oy) / (hy + 0.01));
-      // Smooth progressive narrowing from cheek down to delicate rounded chin
-      const xTaper = 1.0 - 0.50 * Math.pow(jawT, 1.28);
+    // Continuous silky oval-V cheekbone-to-chin curve (zero abrupt diamond jaw corner)
+    if (oy < 0.035) {
+      const jawT = smoothstep01((0.035 - oy) / (hy + 0.035));
+      const xTaper = 1.0 - 0.42 * Math.pow(jawT, 1.48);
       vx *= xTaper;
 
-      // Tuck outer jaw back subtly so lower cheeks look refined & photogenic
+      // Soft lower-cheek depth tuck
       const sideFactor = smoothstep01(Math.abs(nx));
-      vz *= 1.0 - 0.18 * jawT * sideFactor;
+      vz *= 1.0 - 0.14 * jawT * sideFactor;
 
-      // Gentle chin apex elongation & smooth front-chin curve
-      const centerChin = Math.pow(Math.max(0, 1.0 - Math.abs(nx) * 1.45), 1.4);
-      vy -= 0.014 * Math.pow(jawT, 1.35) * centerChin;
+      // Subtle rounded V-chin curve
+      const centerChin = Math.pow(Math.max(0, 1.0 - Math.abs(nx) * 1.35), 1.35);
+      vy -= 0.012 * Math.pow(jawT, 1.40) * centerChin;
       if (oz > 0) {
-        vz -= 0.018 * Math.pow(jawT, 1.55);
+        vz -= 0.015 * Math.pow(jawT, 1.60);
       }
     }
 
@@ -535,34 +534,39 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
   drawCheekTint(120, 316, -0.18);
   drawCheekTint(392, 316, 0.18);
 
-  // Sleek Adult Tsurime / Feline Almond Eyes
+  // Sleek Adult Tsurime / Feline Almond Eyes (+15% larger, ~9% closer together)
   const drawEye = (cx: number, isRightFace: boolean) => {
     const s = isRightFace ? 1 : -1;
     const cy = 248;
 
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1.15, 1.15);
+    ctx.translate(-cx, -cy);
+
     // 1. Expressive poised arched eyebrow closer to eye
     ctx.strokeStyle = palette.browColor;
-    ctx.lineWidth = role === 'rogue' ? 6.0 : 5.4;
+    ctx.lineWidth = role === 'rogue' ? 5.6 : 5.0;
     ctx.lineCap = 'round';
     ctx.beginPath();
     if (role === 'rogue') {
       // Sharp angled femme-fatale Kunoichi brow
-      ctx.moveTo(cx - 46 * s, cy - 46);
-      ctx.quadraticCurveTo(cx + 8 * s, cy - 58, cx + 52 * s, cy - 66);
+      ctx.moveTo(cx - 44 * s, cy - 45);
+      ctx.quadraticCurveTo(cx + 8 * s, cy - 56, cx + 50 * s, cy - 63);
     } else if (role === 'mage') {
       // Graceful sensual arched Mystic brow
-      ctx.moveTo(cx - 46 * s, cy - 48);
-      ctx.quadraticCurveTo(cx + 4 * s, cy - 66, cx + 48 * s, cy - 52);
+      ctx.moveTo(cx - 44 * s, cy - 47);
+      ctx.quadraticCurveTo(cx + 4 * s, cy - 63, cx + 46 * s, cy - 50);
     } else {
-      // Resolute regal Valkyrie brow
-      ctx.moveTo(cx - 46 * s, cy - 47);
-      ctx.quadraticCurveTo(cx + 6 * s, cy - 62, cx + 50 * s, cy - 56);
+      // Gentle lifted confident Valkyrie brow (soft & approachable)
+      ctx.moveTo(cx - 44 * s, cy - 50);
+      ctx.quadraticCurveTo(cx + 4 * s, cy - 64, cx + 47 * s, cy - 54);
     }
     ctx.stroke();
 
     // Fine upper eyelid crease shadow
     ctx.strokeStyle = 'rgba(155, 92, 76, 0.28)';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(cx - 42 * s, cy - 30);
     ctx.quadraticCurveTo(cx + 2 * s, cy - 42, cx + 48 * s, cy - 28);
@@ -598,7 +602,7 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
 
     const irisGrad = ctx.createRadialGradient(irisCx, irisCy + 10, 3, irisCx, irisCy - 2, 32);
     irisGrad.addColorStop(0, palette.irisGlow);
-    irisGrad.addColorStop(0.36, palette.irisMid);
+    irisGrad.addColorStop(role === 'rogue' ? 0.42 : 0.36, palette.irisMid);
     irisGrad.addColorStop(0.80, palette.irisDeep);
     irisGrad.addColorStop(1, '#090714');
 
@@ -609,12 +613,12 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
 
     // Crisp outer dark limbal ring
     ctx.strokeStyle = 'rgba(8, 6, 18, 0.72)';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3.0;
     ctx.stroke();
 
     // Subtle luminous lower crescent highlight inside iris
     ctx.fillStyle = palette.irisGlow;
-    ctx.globalAlpha = 0.56;
+    ctx.globalAlpha = role === 'rogue' ? 0.72 : 0.56;
     ctx.beginPath();
     ctx.ellipse(irisCx, irisCy + 13, 15, 7, 0, 0, Math.PI);
     ctx.fill();
@@ -626,10 +630,10 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.ellipse(irisCx, irisCy - 1, 10.5, 13.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Single sharp diamond/petal light reflection (NO big round chibi highlight bubbles!)
+    // Single sharp diamond/petal light reflection (punchier on Assassin)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.ellipse(irisCx - 10.5, irisCy - 10.5, 5.4, 3.8, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(irisCx - 10.5, irisCy - 10.5, role === 'rogue' ? 6.2 : 5.4, role === 'rogue' ? 4.4 : 3.8, -0.45, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -639,7 +643,6 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Thick tapered upper lash line rising into sharp outer wing
     ctx.beginPath();
     ctx.moveTo(cx - 50 * s, cy + 6);
     ctx.bezierCurveTo(cx - 22 * s, cy - 28, cx + 24 * s, cy - 30, cx + 62 * s, cy - 17);
@@ -649,8 +652,7 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.fillStyle = palette.lashColor;
     ctx.fill();
 
-    // 2 delicate upward outer eyelash flicks
-    ctx.lineWidth = 3.0;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(cx + 55 * s, cy - 16);
     ctx.lineTo(cx + 69 * s, cy - 31);
@@ -658,17 +660,18 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
     ctx.lineTo(cx + 58 * s, cy - 33);
     ctx.stroke();
 
-    // Crisp outer lower tightline shading for sleek feline framing
     ctx.strokeStyle = 'rgba(46, 24, 34, 0.48)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(cx - 34 * s, cy + 16);
     ctx.quadraticCurveTo(cx + 4 * s, cy + 21, cx + 49 * s, cy + 6);
     ctx.stroke();
+
+    ctx.restore();
   };
 
-  drawEye(146, false);
-  drawEye(366, true);
+  drawEye(156, false);
+  drawEye(356, true);
 
   // Subtle Sculpted Nose Bridge Shadow & Tip Accent (adds mature 3D plane separation)
   ctx.strokeStyle = 'rgba(192, 120, 102, 0.28)';
@@ -691,36 +694,38 @@ function buildFemaleFaceTextures(role: FemaleFaceRole): {
   ctx.ellipse(257, 318, 4.2, 2.2, 0.15, 0, Math.PI * 2);
   ctx.fill();
 
-  // Well-Defined Colored Adult Lips with Cupid's Bow & Confident Subtle Smirk
+  // Well-Defined Colored Adult Lips with Cupid's Bow & Confident Smile
   const ly = 380;
+  const lipLeftLift = role === 'knight' ? -2.5 : 0;
+  const lipRightLift = role === 'knight' ? -4.0 : -4.5;
   // Soft tinted lower lip fullness
   ctx.fillStyle = palette.lipLower;
   ctx.beginPath();
-  ctx.moveTo(222, ly);
-  ctx.quadraticCurveTo(256, ly + 5, 291, ly - 3);
-  ctx.bezierCurveTo(278, ly + 17, 234, ly + 17, 222, ly);
+  ctx.moveTo(222, ly + lipLeftLift);
+  ctx.quadraticCurveTo(256, ly + 6, 291, ly + lipRightLift);
+  ctx.bezierCurveTo(278, ly + 17, 234, ly + 17, 222, ly + lipLeftLift);
   ctx.closePath();
   ctx.fill();
 
-  // Upper lip with crisp cupid's bow & slightly uplifted smirk corner on right
+  // Upper lip with crisp cupid's bow & confident lifted corners
   ctx.fillStyle = palette.lipUpper;
   ctx.beginPath();
-  ctx.moveTo(220, ly);
+  ctx.moveTo(220, ly + lipLeftLift);
   ctx.quadraticCurveTo(240, ly - 9, 250, ly - 8);
   ctx.lineTo(256, ly - 4);
   ctx.lineTo(262, ly - 8);
-  ctx.quadraticCurveTo(273, ly - 9, 293, ly - 4);
-  ctx.quadraticCurveTo(256, ly + 5, 220, ly);
+  ctx.quadraticCurveTo(273, ly - 9, 293, ly + lipRightLift);
+  ctx.quadraticCurveTo(256, ly + 6, 220, ly + lipLeftLift);
   ctx.closePath();
   ctx.fill();
 
-  // Lip parting line & confident corner lift
+  // Lip parting line & confident smile curve
   ctx.strokeStyle = palette.lipCrease;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.3;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(219, ly);
-  ctx.quadraticCurveTo(256, ly + 5, 294, ly - 4.5);
+  ctx.moveTo(219, ly + lipLeftLift);
+  ctx.quadraticCurveTo(256, ly + 6.5, 294, ly + lipRightLift - 1);
   ctx.stroke();
 
   // Lower lip glossy catchlight
@@ -850,15 +855,20 @@ export function attachFemaleHeadDetails(
     bangRight.rotation.set(-0.24, -0.24, 0.24);
     bangsGroup.add(bangCenter, bangLeft, bangRight);
   } else if (style === 'rogue_sharp') {
-    // Sharp low asymmetric slanted Kunoichi bangs covering forehead + sleek pointy cheek-frame accent
-    const bangSlash = new THREE.Mesh(geos.bangMainGeo, options.hairMat);
-    bangSlash.position.set(-0.020, 0.090, 0.148);
-    bangSlash.rotation.set(-0.24, 0.06, -0.36);
-    bangSlash.scale.set(0.96, 1.04, 0.92);
-    const bangAccent = new THREE.Mesh(geos.bangSideGeo, backHairMat);
-    bangAccent.position.set(0.094, 0.084, 0.136);
-    bangAccent.rotation.set(-0.20, 0.36, 0.28);
-    bangsGroup.add(bangSlash, bangAccent);
+    // Sleek overlapping side-swept Kunoichi bangs across forehead + wispy cheek-framing accents (0 stiff V gap!)
+    const bangSweepMain = new THREE.Mesh(geos.bangMainGeo, options.hairMat);
+    bangSweepMain.position.set(-0.022, 0.095, 0.148);
+    bangSweepMain.rotation.set(-0.23, 0.04, -0.26);
+    bangSweepMain.scale.set(1.06, 1.04, 0.92);
+    const bangSweepOver = new THREE.Mesh(geos.bangSideGeo, backHairMat);
+    bangSweepOver.position.set(0.048, 0.092, 0.146);
+    bangSweepOver.rotation.set(-0.22, 0.14, -0.34);
+    bangSweepOver.scale.set(1.04, 1.04, 0.92);
+    const cheekWispR = new THREE.Mesh(geos.bangSideGeo, options.hairMat);
+    cheekWispR.position.set(-0.114, 0.058, 0.114);
+    cheekWispR.rotation.set(-0.08, -0.32, 0.10);
+    cheekWispR.scale.set(0.76, 1.15, 0.85);
+    bangsGroup.add(bangSweepMain, bangSweepOver, cheekWispR);
   } else {
     // Lowered layered diagonal swept Witch bangs framing amethyst eyes softly
     const bangMain = new THREE.Mesh(geos.bangMainGeo, options.hairMat);

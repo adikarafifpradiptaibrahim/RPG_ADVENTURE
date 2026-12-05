@@ -714,12 +714,12 @@ function getFemaleWitchGeometries(): FemaleWitchGeometryCache {
       segments: 10,
     });
 
-    // Organically tapered bare upper arm (zero uniform stick) & slender +14% stocking legs
+    // Organically tapered bare upper arm (+14% radius for healthy heroine silhouette) & slender +14% stocking legs
     const armUpperBareGeo = createTaperedLimbGeo({
       length: 0.24,
-      radiusTop: 0.044,
-      radiusMid: 0.038,
-      radiusBot: 0.032,
+      radiusTop: 0.050,
+      radiusMid: 0.044,
+      radiusBot: 0.037,
       midFraction: 0.45,
       segments: 10,
     });
