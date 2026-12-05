@@ -13557,4 +13557,7807 @@ export class GameEngine {
           .add(new THREE.Vector3(0, 0.9 + Math.random() * 0.7, 0));
 
         const color = i % 3 === 0 ? 0x00f5ff : i % 3 === 1 ? 0x38bdf8 : 0x00e5ff;
-... [truncated for diff preview]
+        this.spawnCrescentSlash(spawnPos, offsetFwd, (Math.random() - 0.5) * 1.6, color, 1.2, Math.PI * 0.7);
+        this.spawnSparks(spawnPos, color, 7, 3.8);
+        this.triggerCameraShake(0.08);
+      }, i * 55);
+    }
+  }
+
+  // 11. Rogue Shadow Step VFX (Pooled Shadow Decoy Silhouettes with fading smoke trails)
+  private spawnRogueShadowStepVfx(startPos: THREE.Vector3, fwd: THREE.Vector3) {
+    for (let i = 1; i <= 4; i++) {
+      this._scratchVec1.copy(startPos).addScaledVector(fwd, i * 3.0);
+      if (this.shadowStepPool.length > 0) {
+        const item = this.shadowStepPool[this.shadowStepNextIndex];
+        this.shadowStepNextIndex = (this.shadowStepNextIndex + 1) % this.shadowStepPool.length;
+        item.group.position.set(this._scratchVec1.x, this._scratchVec1.y + 0.85, this._scratchVec1.z);
+        item.group.rotation.set(0, this.playerRotationY, 0);
+        item.group.scale.set(1, 1, 1);
+        item.mat.opacity = 0.75;
+        item.elapsed = 0;
+        item.duration = 0.4;
+        item.active = true;
+        item.group.visible = true;
+      }
+
+      this.spawnFootstepVfx('shadow');
+      this._scratchVec2.set(this._scratchVec1.x, this._scratchVec1.y + 0.8, this._scratchVec1.z);
+      this.spawnSparks(this._scratchVec2, 0x10b981, 4, 2.0);
+    }
+  }
+
+  // 12. Bom Asap / Smoke Veil VFX (Pooled volumetric gray smoke cloud, radius ~6.5u, duration 3.5s, floor decals stay readable)
+  private spawnRogueSmokeCloakVfx(origin: THREE.Vector3 = this.playerPos) {
+    const puffCount = Math.min(26, this.smokePuffPool.length);
+    for (let i = 0; i < puffCount; i++) {
+      const item = this.smokePuffPool[this.smokePuffNextIndex];
+      this.smokePuffNextIndex = (this.smokePuffNextIndex + 1) % this.smokePuffPool.length;
+
+      const angle = (i / puffCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+      const startDist = 0.35 + Math.random() * 1.8;
+      const heightOffset = 0.55 + Math.random() * 1.45;
+      const puffScale = 0.75 + Math.random() * 0.65;
+
+      item.mesh.position.set(
+        origin.x + Math.cos(angle) * startDist,
+        origin.y + heightOffset,
+        origin.z + Math.sin(angle) * startDist
+      );
+      item.mesh.scale.set(puffScale, puffScale * 0.85, puffScale);
+      item.mat.color.setHex(i % 2 === 0 ? 0x9ca3af : 0x6b7280);
+      item.baseOpacity = i < 8 ? 0.55 : 0.66;
+      item.mat.opacity = item.baseOpacity;
+      item.vx = Math.cos(angle) * (2.6 + Math.random() * 2.2);
+      item.vz = Math.sin(angle) * (2.6 + Math.random() * 2.2);
+      item.riseSpeed = 0.32 + Math.random() * 0.25;
+      item.growRate = 0.52;
+      item.elapsed = 0;
+      item.duration = 3.5;
+      item.active = true;
+      item.mesh.visible = true;
+    }
+
+    this.spawnShockwaveRing(origin, 0x9ca3af, 6.5, 0.7);
+    this._scratchVec1.set(origin.x, origin.y + 0.7, origin.z);
+    this.spawnSparks(this._scratchVec1, 0xd1d5db, 14, 3.8);
+    this.triggerCameraShake(0.16);
+  }
+
+  private spawnShadowDecoyDispelPuffs(pos: THREE.Vector3) {
+    const count = Math.min(10, this.smokePuffPool.length);
+    for (let i = 0; i < count; i++) {
+      const item = this.smokePuffPool[this.smokePuffNextIndex];
+      this.smokePuffNextIndex = (this.smokePuffNextIndex + 1) % this.smokePuffPool.length;
+      const angle = (i / count) * Math.PI * 2;
+      item.mesh.position.set(
+        pos.x + Math.cos(angle) * 0.35,
+        pos.y + 0.55 + Math.random() * 0.9,
+        pos.z + Math.sin(angle) * 0.35
+      );
+      item.mesh.scale.setScalar(0.5 + Math.random() * 0.35);
+      item.mat.color.setHex(i % 3 === 0 ? 0x67e8f9 : i % 2 === 0 ? 0x9ca3af : 0x6b7280);
+      item.baseOpacity = 0.56;
+      item.mat.opacity = 0.56;
+      item.vx = Math.cos(angle) * (1.5 + Math.random() * 1.1);
+      item.vz = Math.sin(angle) * (1.5 + Math.random() * 1.1);
+      item.riseSpeed = 0.65;
+      item.growRate = 0.75;
+      item.elapsed = 0;
+      item.duration = 0.9;
+      item.active = true;
+      item.mesh.visible = true;
+    }
+  }
+
+  // Helper to dynamically align player facing direction to active movement or closest 360° enemy
+  private alignPlayerOrientationToInputOrTarget(maxTargetRange = 18): void {
+    if (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active && this.mobileAimWorldDir.lengthSq() > 0.01) {
+      this.playerRotationY = Math.atan2(this.mobileAimWorldDir.x, this.mobileAimWorldDir.z);
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+      }
+      return;
+    }
+
+    let inputForward = 0;
+    let inputRight = 0;
+    if (this.isKeyPressed('w', 'arrowup')) inputForward += 1;
+    if (this.isKeyPressed('s', 'arrowdown')) inputForward -= 1;
+    if (this.isKeyPressed('a', 'arrowleft')) inputRight -= 1;
+    if (this.isKeyPressed('d', 'arrowright')) inputRight += 1;
+
+    const joyX = this.joystickVector?.x || 0;
+    const joyY = this.joystickVector?.y || 0;
+    const joyMag = Math.hypot(joyX, joyY);
+    if (joyMag > 0.12) {
+      inputRight += joyX;
+      inputForward -= joyY;
+    }
+
+    const camFwdX = -Math.sin(this.cameraAngleH);
+    const camFwdZ = -Math.cos(this.cameraAngleH);
+    const camRightX = Math.cos(this.cameraAngleH);
+    const camRightZ = -Math.sin(this.cameraAngleH);
+
+    const moveDirX = camFwdX * inputForward + camRightX * inputRight;
+    const moveDirZ = camFwdZ * inputForward + camRightZ * inputRight;
+    const inputMag = Math.hypot(moveDirX, moveDirZ);
+
+    if (inputMag > 0.08) {
+      // Direct attack to movement direction (depan, belakang, kiri, kanan)
+      this.playerRotationY = Math.atan2(moveDirX, moveDirZ);
+      this.playerMesh.group.rotation.y = this.playerRotationY;
+      return;
+    }
+
+    // If standing still, lock onto closest enemy in full 360 degrees
+    let closestEnemy: (typeof this.enemies)[0] | null = null;
+    let minDistance = maxTargetRange;
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const dist = this.playerPos.distanceTo(enemy.mesh.position);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestEnemy = enemy;
+      }
+    }
+
+    if (closestEnemy) {
+      const dx = closestEnemy.mesh.position.x - this.playerPos.x;
+      const dz = closestEnemy.mesh.position.z - this.playerPos.z;
+      this.playerRotationY = Math.atan2(dx, dz);
+      this.playerMesh.group.rotation.y = this.playerRotationY;
+    }
+  }
+
+  // 360-degree blade spin VFX (pooled full circular cutting discs, radial energy spikes & sparks)
+  private spawn360BladeSpinVfx(color: number, radius = 3.8, customCenter?: THREE.Vector3) {
+    const origin = customCenter || this.playerPos;
+    const centerPos = this._scratchVec1.copy(origin);
+    centerPos.y += 1.1;
+
+    if (this.bladeSpin360Pool.length > 0) {
+      const item = this.bladeSpin360Pool[this.bladeSpin360NextIndex];
+      this.bladeSpin360NextIndex = (this.bladeSpin360NextIndex + 1) % this.bladeSpin360Pool.length;
+      item.group.position.copy(centerPos);
+      item.baseRadius = radius;
+      item.group.scale.set(0.6 * radius, 0.6 * radius, 0.6 * radius);
+      item.matOuter.color.setHex(color);
+      item.spokeMat.color.setHex(color);
+      item.matOuter.opacity = 0.9;
+      item.matInner.opacity = 0.95;
+      item.spokeMat.opacity = 0.85;
+      item.elapsed = 0;
+      item.duration = 0.32;
+      item.active = true;
+      item.group.visible = true;
+    }
+
+    this.spawnShockwaveRing(origin, color, radius * 1.25, 0.38);
+    this.spawnSparks(centerPos, color, 18, 5.5);
+    this.spawnSparks(centerPos, 0xffffff, 8, 4.0);
+    if (!customCenter) {
+      this.triggerCameraShake(0.24);
+    }
+  }
+
+  // Hunter Arrow Projectile Spawner (Aerodynamic Wind Spiral and sonic muzzle pop)
+  private spawnHunterArrow(
+    aimDirection?: THREE.Vector3,
+    isSkill = false,
+    bonusDmgMult = 1.0,
+    customSpawnPos?: THREE.Vector3,
+    isRemote = false,
+    customSpeed?: number,
+    isPiercing = false,
+    isCripplingSlow = false,
+    forceAmbushCrit = false
+  ) {
+    const fwd = aimDirection
+      ? aimDirection.clone().normalize()
+      : new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+
+    const spawnPos = customSpawnPos
+      ? customSpawnPos.clone().add(fwd.clone().multiplyScalar(0.6)).add(new THREE.Vector3(0, 1.4, 0))
+      : this.playerPos.clone().add(fwd.clone().multiplyScalar(1.0)).add(new THREE.Vector3(0, 1.4, 0));
+
+    const speed = customSpeed || (isSkill ? 32.0 : 28.0);
+    const pooled = this.acquirePooledArrow(isPiercing);
+    const arrowObj = pooled.root;
+    arrowObj.position.copy(spawnPos);
+    arrowObj.rotation.y = Math.atan2(fwd.x, fwd.z);
+    arrowObj.rotation.x = -Math.atan2(fwd.y, Math.hypot(fwd.x, fwd.z));
+
+    if (isRemote) {
+      this.activeProjectiles.push({
+        object: arrowObj,
+        direction: fwd,
+        speed,
+        lifetime: isPiercing ? 1.5 : 1.1,
+        damage: 0,
+        isCrit: false,
+        vfxType: isSkill ? 'hunter_arrow_rain' : 'hunter_arrow',
+        isPiercing,
+        hitEnemyIds: isPiercing ? new Set<string>() : undefined,
+        distanceTraveled: 0,
+        pooledArrow: pooled,
+        isCripplingSlow,
+      });
+      return;
+    }
+
+    const stats = this.currentStats;
+    // Wind-Piercer Full Charge grants +25% Bonus Critical Chance; Stealth Ambush forces Crit
+    const rogueCritBonus = this.charClass === 'rogue' ? Math.min(0.15, (stats.level - 1) * 0.002) : 0;
+    const critChance = Math.min(0.85, (isPiercing ? 0.47 : 0.22) + stats.agility * 0.015 + rogueCritBonus);
+    const isCrit = forceAmbushCrit || Math.random() < critChance;
+    const tierMult = 1 + (this.playerTier - 1) * 0.25;
+    const rangerDmgMult = this.charClass === 'rogue' && this.getActiveSubclass() === 'astral_ranger' ? 1.20 : 1.0;
+    const baseDmg = (stats.baseAttack + stats.agility * 2.2) * tierMult * bonusDmgMult * this.getSkillPowerMult('basic') * rangerDmgMult;
+    const finalDmg = Math.round(isCrit ? baseDmg * 1.85 : baseDmg);
+
+    this.activeProjectiles.push({
+      object: arrowObj,
+      direction: fwd,
+      speed,
+      lifetime: isPiercing ? 1.5 : 1.1,
+      damage: finalDmg,
+      isCrit,
+      vfxType: isSkill ? 'hunter_arrow_rain' : 'hunter_arrow',
+      isPiercing,
+      hitEnemyIds: isPiercing ? new Set<string>() : undefined,
+      distanceTraveled: 0,
+      pooledArrow: pooled,
+      isCripplingSlow,
+    });
+  }
+
+  private getBossBodyRadiusBonus(enemy: (typeof this.enemies)[0]): number {
+    if (enemy.data.id === 'boss_titan') return 3.6;
+    if (enemy.data.id === 'boss_dragonfang') return 2.8;
+    return 0;
+  }
+
+  private isPointHittingEnemy(
+    point: THREE.Vector3,
+    enemy: (typeof this.enemies)[0],
+    baseRadius: number
+  ): boolean {
+    const ePos = enemy.mesh.position;
+    const maxH =
+      enemy.data.id === 'boss_titan'
+        ? 21.0
+        : enemy.data.id === 'boss_dragonfang'
+          ? 14.0
+          : enemy.data.id === 'boss_jarrus'
+            ? 10.0
+            : 4.5;
+    const dy = point.y - ePos.y;
+    if (dy < -1.5 || dy > maxH) return false;
+    return Math.hypot(point.x - ePos.x, point.z - ePos.z) <= baseRadius + this.getBossBodyRadiusBonus(enemy);
+  }
+
+  private executeMeleeAttack(params: {
+    range: number;
+    coneAngle?: number;
+    is360?: boolean;
+    dmgMultiplier: number;
+    critBonus: number;
+    knockback: number;
+    microStagger?: number;
+    isKnockUp?: boolean;
+    skillSlotKey?: SkillSlotKey;
+  }) {
+    const playerForward = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      this.playerRotationY
+    );
+
+    const stats = this.currentStats;
+    const rogueCritBonus = this.charClass === 'rogue' ? Math.min(0.15, (stats.level - 1) * 0.002) : 0;
+    const critChance = Math.min(0.85, 0.15 + stats.agility * 0.01 + rogueCritBonus + params.critBonus);
+    const isCrit = Math.random() < critChance;
+    let statScaling = stats.strength * 1.5;
+    if (this.charClass === 'rogue') {
+      statScaling = stats.agility * 1.4 + stats.strength * 0.6;
+    }
+    const tierMult = 1 + (this.playerTier - 1) * 0.25;
+    const skillMult = this.getSkillPowerMult(params.skillSlotKey ?? 'basic');
+    const baseDmg = (stats.baseAttack + statScaling) * params.dmgMultiplier * tierMult * skillMult;
+    const finalDmg = Math.round(isCrit ? baseDmg * 1.85 : baseDmg);
+    const effectiveRange = params.range * this.getAwakeningScale();
+
+    this.enemies.forEach((enemy) => {
+      if (enemy.data.isDead) return;
+      const enemyPos = enemy.mesh.position;
+      const effectiveDist =
+        Math.hypot(this.playerPos.x - enemyPos.x, this.playerPos.z - enemyPos.z) -
+        this.getBossBodyRadiusBonus(enemy);
+      const dy = Math.abs(this.playerPos.y - enemyPos.y);
+
+      if (effectiveDist <= effectiveRange && dy <= (enemy.data.id === 'boss_titan' ? 14.0 : 8.0)) {
+        const toEnemy = new THREE.Vector3().subVectors(enemyPos, this.playerPos).normalize();
+        const dot = playerForward.dot(toEnemy);
+
+        // 360-degree hit detection:
+        // 1. If is360 is true (or combo 3 spin finisher), hits all 360Ã‚Â° (front, left, right, back!)
+        // 2. In close combat radius (<= 2.4m), hits all 360Ã‚Â° regardless of angle
+        // 3. Otherwise for extended reach, covers a wide sweeping ~220Ã‚Â° arc (dot > -0.35)
+        const hit =
+          params.is360 ||
+          effectiveDist <= 2.4 ||
+          (params.coneAngle !== undefined ? dot > params.coneAngle : dot > -0.35);
+
+        if (hit) {
+          let hitDmg = finalDmg;
+          let hitCrit = isCrit;
+          if (this.charClass === 'rogue' && this.hunterWeaponMode === 'dagger' && this.isBackstabAngle(enemy, this.playerPos)) {
+            const sub = this.getActiveSubclass();
+            const bsCritChance = Math.min(0.95, critChance + 0.30);
+            if (!hitCrit && Math.random() < bsCritChance) {
+              hitCrit = true;
+              hitDmg = Math.round(baseDmg * (sub === 'shadowblade' ? 2.05 : 1.85));
+            } else if (hitCrit && sub === 'shadowblade') {
+              hitDmg = Math.round(hitDmg * 1.20);
+            }
+            hitDmg = Math.round(hitDmg * 1.25);
+            this.callbacks.onAddFloatingText('BACKSTAB! 🗡️', '#c084fc', 'crit');
+          }
+          if (this.charClass === 'warrior' && this.getActiveSubclass() === 'templar') {
+            this.triggerTemplarComboHeal(stats);
+            this.spawnShockwaveRing(enemyPos.clone(), 0xfde047, 2.2, 0.25);
+          }
+          this.damageEnemy(enemy, hitDmg, hitCrit, params.knockback);
+          if (params.microStagger) {
+            enemy.attackCooldown = Math.max(enemy.attackCooldown, params.microStagger);
+            enemy.staggerTimer = params.microStagger;
+          }
+          if (params.isKnockUp) {
+            enemy.mesh.position.y += 1.8;
+          }
+          const sparkCol =
+            this.charClass === 'warrior' && this.getActiveSubclass() === 'templar'
+              ? 0xfde047
+              : hitCrit
+                ? 0xfacc15
+                : 0xff5252;
+          this.spawnSparks(enemyPos.clone().add(new THREE.Vector3(0, 1.2, 0)), sparkCol, 6, 3);
+        }
+      }
+    });
+  }
+
+  // --- Warrior & Hunter Combat Actions & Skills ---
+  public startBasicAttack() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+
+    // Pemburu (Hunter) Bow Tap-or-Hold Charge Handler (izinkan tembakan cepat tanpa deadlock oleh pose follow-through)
+    if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      if (!this.devSettings.zeroCooldown && this.bowShotCooldownTimer > 0) return;
+      this.unsheatheHunterWeapon();
+      this.alignPlayerOrientationToInputOrTarget(22);
+      this.isHoldingBowAttack = true;
+      this.bowPressStartTime = performance.now();
+      this.isAimingBow = false;
+      this.bowChargeRatio = 0;
+      this.bowCombatStanceTimer = Math.max(this.bowCombatStanceTimer, 0.35);
+      this.playerMesh?.setHunterBowInHand?.(true);
+      soundManager.playBowDraw();
+      return;
+    }
+
+    if (this.isAttacking) return;
+    if (this.charClass === 'rogue') {
+      this.unsheatheHunterWeapon();
+    }
+    this.alignPlayerOrientationToInputOrTarget(16);
+
+    if (this.charClass !== 'warrior') {
+      this.performBasicAttack();
+      return;
+    }
+
+    this.isChargingAttack = true;
+    this.chargeTimer = 0;
+    this.chargeParticleTimer = 0;
+  }
+
+  public releaseBasicAttack() {
+    // Pemburu (Hunter) Bow Release Attack Handler
+    if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      if (!this.isHoldingBowAttack && !this.isAimingBow) return;
+      const holdDuration = (performance.now() - this.bowPressStartTime) / 1000;
+      const ratio = this.bowChargeRatio;
+
+      // Tap Cepat (< 0.20s â€” Quick Shot instan) vs Tahan (>= 0.20s â€” Charged Wind-Piercer):
+      if (!this.isAimingBow && holdDuration < 0.20) {
+        this.fireQuickBowArrow();
+      } else {
+        this.fireChargedBowArrow(ratio);
+      }
+      return;
+    }
+
+    if (this.charClass !== 'warrior') {
+      return;
+    }
+    if (!this.isChargingAttack) {
+      return;
+    }
+
+    const holdTime = this.chargeTimer;
+    this.isChargingAttack = false;
+    this.chargeTimer = 0;
+    if (this.playerMesh) {
+      resetKnightBladeGlow(this.playerMesh);
+    }
+
+    if (holdTime < 1.0) {
+      this.performWarriorComboAttack();
+    } else {
+      this.executeWarriorChargeCleave(holdTime);
+    }
+  }
+
+  public performWarriorComboAttack() {
+    if (this.isControlsLocked || this.isAttacking || this.isCasting) return;
+    this.alignPlayerOrientationToInputOrTarget(16);
+
+    const now = performance.now();
+    if (now - this.lastAttackTime > 1000) {
+      this.warriorComboIndex = 0;
+    }
+    this.lastAttackTime = now;
+    const currentCombo = this.warriorComboIndex;
+    this.warriorComboIndex = (this.warriorComboIndex + 1) % 4;
+
+    this.isAttacking = true;
+
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: `warrior_combo_${currentCombo + 1}`,
+        charClass: this.charClass,
+        x: Math.round(this.playerPos.x * 100) / 100,
+        y: Math.round(this.playerPos.y * 100) / 100,
+        z: Math.round(this.playerPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+
+    const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+
+    if (currentCombo === 0) {
+      // Hit 1: Tebasan pedang diagonal kanan-ke-kiri (jangkauan 3.2m)
+      this.attackType = 'warrior_combo_1';
+      this.attackDuration = 0.32;
+      this.attackTimer = 0.32;
+      soundManager.playWarriorCleave(1);
+      this.spawnWarriorSlashVfx(0);
+      this.executeMeleeAttack({
+        range: 3.2,
+        coneAngle: -0.35,
+        dmgMultiplier: 1.25,
+        critBonus: 0.05,
+        knockback: 0.4,
+      });
+      this.callbacks.onAddFloatingText('Tebasan 1! âš”ï¸', '#fbbf24', 'info');
+    } else if (currentCombo === 1) {
+      // Hit 2: Tebasan pedang diagonal kiri-ke-kanan (jangkauan 3.2m)
+      this.attackType = 'warrior_combo_2';
+      this.attackDuration = 0.32;
+      this.attackTimer = 0.32;
+      soundManager.playWarriorCleave(2);
+      this.spawnWarriorSlashVfx(1);
+      this.executeMeleeAttack({
+        range: 3.2,
+        coneAngle: -0.35,
+        dmgMultiplier: 1.45,
+        critBonus: 0.10,
+        knockback: 0.45,
+      });
+      this.callbacks.onAddFloatingText('Tebasan 2! âš”ï¸', '#fbbf24', 'info');
+    } else if (currentCombo === 2) {
+      // Hit 3 (Shield Bash): Mendorong perisai ke depan dengan langkah maju pendek (micro-stagger 0.2s)
+      this.attackType = 'warrior_combo_3_shield';
+      this.attackDuration = 0.35;
+      this.attackTimer = 0.35;
+      soundManager.playWarriorShieldSlam();
+      this.playerVel.add(forward.clone().multiplyScalar(5.5));
+      this.spawnShockwaveRing(this.playerPos.clone().add(forward.clone().multiplyScalar(0.8)), 0xf59e0b, 2.8, 0.3);
+      this.spawnSparks(this.playerPos.clone().add(forward.clone().multiplyScalar(1.2)).add(new THREE.Vector3(0, 1.2, 0)), 0xfbbf24, 12, 3.5);
+      this.executeMeleeAttack({
+        range: 2.8,
+        coneAngle: 0.0,
+        dmgMultiplier: 1.5,
+        critBonus: 0.12,
+        knockback: 0.8,
+        microStagger: 0.2,
+      });
+      this.callbacks.onAddFloatingText('Shield Bash! ðŸ›¡ï¸ (Stagger 0.2s)', '#f59e0b', 'crit');
+    } else {
+      // Hit 4 (Thrust Pierce Finisher): Tusukan pedang lurus ke depan (jangkauan 4.2m, garis lurus, bonus crit tinggi)
+      this.attackType = 'warrior_combo_4_thrust';
+      this.attackDuration = 0.40;
+      this.attackTimer = 0.40;
+      soundManager.playWarriorCleave(3);
+      this.spawnWarriorThrustVfx(forward);
+      this.executeMeleeAttack({
+        range: 4.2,
+        coneAngle: 0.65,
+        dmgMultiplier: 2.2,
+        critBonus: 0.40,
+        knockback: 1.2,
+      });
+      this.callbacks.onAddFloatingText('Thrust Pierce Finisher! âš¡', '#ffd700', 'crit');
+    }
+  }
+
+  private executeWarriorChargeCleave(holdTime: number) {
+    if (this.isControlsLocked || this.isAttacking || this.isCasting) return;
+    this.alignPlayerOrientationToInputOrTarget(16);
+
+    const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+    this.isAttacking = true;
+
+    if (holdTime < 1.0) {
+      this.attackType = 'warrior_charge_release_quick';
+      this.attackDuration = 0.32;
+      this.attackTimer = 0.32;
+      soundManager.playWarriorCleave(1);
+      this.spawnWarriorSlashVfx(0);
+      this.executeMeleeAttack({
+        range: 3.2,
+        dmgMultiplier: 1.0,
+        critBonus: 0.05,
+        knockback: 0.4,
+      });
+      this.callbacks.onAddFloatingText('Tebas Cepat!', '#fbbf24', 'info');
+    } else if (holdTime < 2.5) {
+      // Tier 1: Tebasan vertikal, damage 1.8x, Retakan Petir 8.75m (2.5x lipat), Kipas ~36Â°
+      this.attackType = 'warrior_charge_release_tier1';
+      this.attackDuration = 0.42;
+      this.attackTimer = 0.42;
+      soundManager.playWarriorCleave(2);
+      this.spawnWarriorFissureVfx(this.playerPos.clone(), fwd, 8.75, 1);
+      this.executeMeleeAttack({
+        range: 8.75,
+        coneAngle: 0.88,
+        dmgMultiplier: 1.8,
+        critBonus: 0.15,
+        knockback: 0.6,
+      });
+      this.triggerCameraShake(0.14, 0.14);
+      this.callbacks.onAddFloatingText('Tebasan Retakan Petir Tier 1 (8.75m)! ðŸ”¥', '#f59e0b', 'crit');
+    } else if (holdTime < 5.0) {
+      // Tier 2: Tebasan bertenaga, damage 2.8x, knockback sedang, Retakan Kipas Petir 15.0m (2.5x lipat), Kipas ~54Â°
+      this.attackType = 'warrior_charge_release_tier2';
+      this.attackDuration = 0.48;
+      this.attackTimer = 0.48;
+      soundManager.playWarriorCleave(3);
+      soundManager.playWarriorShieldSlam();
+      this.spawnWarriorFissureVfx(this.playerPos.clone(), fwd, 15.0, 2);
+      this.spawnSparks(this.playerPos.clone().add(fwd.clone().multiplyScalar(6.0)), 0xffaa00, 24, 5.0);
+      this.executeMeleeAttack({
+        range: 15.0,
+        coneAngle: 0.82,
+        dmgMultiplier: 2.8,
+        critBonus: 0.25,
+        knockback: 1.1,
+      });
+      this.triggerCameraShake(0.24, 0.22);
+      this.callbacks.onAddFloatingText('Tebasan Retakan Kipas Petir Tier 2 (15.0m)! ðŸ’¥', '#ff9800', 'crit');
+    } else {
+      // Tier 3 Maksimal (>= 5.0s): Tebasan membelah tanah masif, damage 4.2x, efek knock-up, camera shake kuat, Retakan Kipas Petir 23.75m (2.5x lipat), Kipas 75Â° full cone
+      this.attackType = 'warrior_charge_release_tier3';
+      this.attackDuration = 0.55;
+      this.attackTimer = 0.55;
+      soundManager.playWarriorCleave(3);
+      soundManager.playWarriorShieldSlam();
+      this.spawnWarriorFissureVfx(this.playerPos.clone(), fwd, 23.75, 3);
+      this.spawnSparks(this.playerPos.clone().add(fwd.clone().multiplyScalar(10.0)), 0xffaa00, 40, 7.0);
+      this.spawnShockwaveRing(this.playerPos.clone().add(fwd.clone().multiplyScalar(4.0)), 0xffaa00, 8.0, 0.45);
+      this.executeMeleeAttack({
+        range: 23.75,
+        coneAngle: 0.79,
+        dmgMultiplier: 4.2,
+        critBonus: 0.45,
+        knockback: 2.5,
+        isKnockUp: true,
+      });
+      this.triggerCameraShake(0.45, 0.45);
+      this.callbacks.onAddFloatingText('RETISAN KIPAS PETIR MEMBELAH TANAH TIER 3 (23.75m)! âš¡âš”ï¸', '#ffd700', 'crit');
+    }
+  }
+
+  public performShieldDash() {
+    if (this.isControlsLocked || this.isDashing || this.isCasting || this.isSwimming) return;
+    const cdCheck = this.skillCooldownsManager.canUse('warrior_dash', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(
+        `Shield Dash Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+        '#fbbf24',
+        'info'
+      );
+      return;
+    }
+    const shieldDashCost = this.getScaledStaminaCost(15);
+    this.callbacks.onUpdateStats((stats) => {
+      if (!this.devSettings.infiniteEnergy && stats.stamina < shieldDashCost) {
+        this.callbacks.onAddFloatingText('Stamina Tidak Cukup!', '#ffb74d', 'info');
+        return stats;
+      }
+      this.skillCooldownsManager.consume('warrior_dash', this.isZeroCd());
+
+      const forward =
+        this.mobileAimActiveSlot === 'dash' && this.mobileAimNormalized.active
+          ? this.mobileAimWorldDir.clone().normalize()
+          : new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+      this.playerRotationY = Math.atan2(forward.x, forward.z);
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+      }
+
+      soundManager.playSkillTerjang();
+      this.isDashing = true;
+      this.dashTimer = 0.25;
+      this.isAttacking = true;
+      this.attackType = 'shield_dash';
+      this.attackDuration = 0.25;
+      this.attackTimer = 0.25;
+
+      // 4.5m forward in 0.25s: velocity = 18 m/s
+      this.playerVel.x = forward.x * 18;
+      this.playerVel.z = forward.z * 18;
+
+      this.spawnWarriorShieldChargeVfx();
+
+      setTimeout(() => {
+        if (!this.isRunning) return;
+        this.enemies.forEach((enemy) => {
+          if (enemy.data.isDead) return;
+          if (this.isPointHittingEnemy(this.playerPos, enemy, 3.2)) {
+            const dmg = Math.round(stats.baseAttack * 0.75 + stats.baseDefense * 0.8);
+            this.damageEnemy(enemy, dmg, false, 1.2);
+            this.spawnSparks(enemy.mesh.position, 0xfbbf24, 8, 3.5);
+          }
+        });
+      }, 100);
+
+      this.callbacks.onAddFloatingText('Shield Dash! 🛡️', '#fbbf24', 'info');
+      if (this.devSettings.infiniteEnergy) return stats;
+      return { ...stats, stamina: Math.max(0, stats.stamina - shieldDashCost) };
+    });
+  }
+
+  private castWarriorTripleCrescentGale() {
+    this.alignPlayerOrientationToInputOrTarget(16);
+    const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+
+    this.isAttacking = true;
+    this.attackDuration = 0.65;
+    this.attackTimer = 0.65;
+
+    // Swing 1 (0ms): Cross Left (-45° roll)
+    this.attackType = 'warrior_crescent_1';
+    soundManager.playWarriorCleave(1);
+    this.spawnCrescentProjectile(forward, -Math.PI / 4, 1.25, 1);
+
+    // Swing 2 (140ms): Cross Right (+45° roll, forming X-Cross Slash with swing 1)
+    setTimeout(() => {
+      if (!this.isRunning) return;
+      this.attackType = 'warrior_crescent_2';
+      soundManager.playWarriorCleave(2);
+      const curFwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+      this.spawnCrescentProjectile(curFwd, Math.PI / 4, 1.45, 2);
+    }, 140);
+
+    // Swing 3 (280ms): Horizontal Sweeping Finisher (0° mendatar rata sejajar tanah)
+    setTimeout(() => {
+      if (!this.isRunning) return;
+      this.attackType = 'warrior_crescent_3';
+      soundManager.playWarriorCleave(3);
+      soundManager.playSkillTebas360();
+      const curFwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+      this.spawnCrescentProjectile(curFwd, 0.0, 2.4, 3);
+      this.callbacks.onAddFloatingText('Triple Crescent Gale Finisher! 🌙⚡', '#ffd700', 'crit');
+    }, 280);
+  }
+
+  private triggerCataclysmicLandingImpact() {
+    if (!this.isRunning || this.cataclysmicLanded) return;
+    this.cataclysmicLanded = true;
+    this.cataclysmicLeaping = false;
+
+    // Hentikan dorongan horizontal saat mendarat
+    this.playerVel.x = 0;
+    this.playerVel.z = 0;
+
+    // Pose tebasan vertikal ke bawah saat pedang menghantam tanah
+    this.attackType = 'cataclysmic_slam';
+    this.attackDuration = 0.5;
+    this.attackTimer = 0.5;
+    this.isAttacking = true;
+
+    const impactPos = this.playerPos.clone();
+    soundManager.playWarriorShieldSlam();
+    this.triggerCameraShake(0.65, 0.50);
+
+    // Area of Effect (AoE) diperluas 1.8x lipat dari 7.5m menjadi 13.5m (+25% lebih lebar untuk Vanguard)
+    const aoeRadius = (this.getActiveSubclass() === 'vanguard' ? 13.5 * 1.25 : 13.5) * this.getAwakeningScale();
+    this.callbacks.onUpdateStats((stats) => {
+      const baseDmg = stats.baseAttack + stats.strength * 2.8;
+      const finalDmg = Math.round(baseDmg * 2.2);
+
+      this.enemies.forEach((enemy) => {
+        if (enemy.data.isDead) return;
+        if (this.isPointHittingEnemy(impactPos, enemy, aoeRadius)) {
+          this.damageEnemy(enemy, finalDmg, true, 2.2);
+          this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xffaa00, 16, 4.8);
+        }
+      });
+      return stats;
+    });
+
+    // Lingkaran cincin guncangan & retakan tanah berlapis dari titik pusat kawah
+    this.spawnShockwaveRing(impactPos, 0xfbbf24, aoeRadius, 0.65);
+    this.spawnShockwaveRing(impactPos, 0xff7700, aoeRadius * 0.65, 0.50);
+    this.spawnShockwaveRing(impactPos, 0xffffff, 4.5, 0.35);
+    this.spawnSparks(impactPos, 0xffd700, 48, 7.5);
+    this.spawnSparks(impactPos, 0xffffff, 20, 5.0);
+    this.spawnCataclysmicRockSpikesVfx(impactPos);
+    this.callbacks.onAddFloatingText('Cataclysmic Leap Slam! 💥⛰️', '#ffd700', 'crit');
+  }
+
+  private castWarriorCataclysmicLeap() {
+    this.alignPlayerOrientationToInputOrTarget(20);
+    const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+
+    soundManager.playSkillLompat();
+    this.isAttacking = true;
+    this.attackType = 'cataclysmic_leap';
+    this.attackDuration = 1.6;
+    this.attackTimer = 1.6;
+    this.isGrounded = false;
+    this.cataclysmicLeaping = true;
+    this.cataclysmicLanded = false;
+
+    // Parabolic leap diperjauh 1.65x (~23-25m forward, vy = 14.5, durasi terbang ~1.25s, forward vel = 19.5 m/s)
+    this.playerVel.y = 14.5;
+    this.playerVel.x = forward.x * 19.5;
+    this.playerVel.z = forward.z * 19.5;
+
+    // Fallback safety timeout jika karakter melompat ke dataran rendah / lembah
+    setTimeout(() => {
+      if (this.cataclysmicLeaping && !this.cataclysmicLanded) {
+        this.triggerCataclysmicLandingImpact();
+      }
+    }, 1400);
+  }
+
+  private castWarriorAegisRetribution() {
+    const cdCheck = this.skillCooldownsManager.canUse('warrior_r', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(
+        `Aegis Retribution Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+        '#f97316',
+        'info'
+      );
+      return;
+    }
+    this.callbacks.onUpdateStats((stats) => {
+      if (!this.devSettings.infiniteEnergy && (stats.mp < 25 || stats.stamina < 15)) {
+        this.callbacks.onAddFloatingText('Aura / Stamina Tidak Cukup (25 Aura + 15 Stm)!', '#e57373', 'info');
+        return stats;
+      }
+      this.skillCooldownsManager.consume('warrior_r', this.isZeroCd());
+
+      soundManager.playSkillBenteng();
+      this.isAttacking = true;
+      this.attackType = 'aegis_retribution';
+      this.attackDuration = 0.6;
+      this.attackTimer = 0.6;
+
+      this.aegisRetributionTimer = 5.0;
+      const vanguardShieldMult = this.getActiveSubclass() === 'vanguard' ? 1.35 : 1.0;
+      const shieldVal = Math.round((stats.maxHp * 0.25 + stats.baseDefense * 2.0) * vanguardShieldMult * this.getSkillPowerMult('r'));
+      this.playerShield = shieldVal;
+      this.playerMaxShield = shieldVal;
+      this.playerShieldTimer = 5.0;
+
+      this.spawnAegisRetributionBarrierVfx();
+      this.callbacks.onAddFloatingText(`Aegis Retribution (+${shieldVal} Shield | 35% Redux | 20% Reflect)! 🛡️✨`, '#ffd700', 'heal');
+
+      return {
+        ...stats,
+        mp: this.devSettings.infiniteEnergy ? stats.mp : Math.max(0, stats.mp - 25),
+        stamina: this.devSettings.infiniteEnergy ? stats.stamina : Math.max(0, stats.stamina - 15),
+        shield: shieldVal,
+        maxShield: shieldVal,
+        shieldDuration: 5.0,
+      };
+    });
+  }
+
+  // --- Role-Specific Combat Skills & Combos ---
+  public performBasicAttack() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      if (!this.devSettings.zeroCooldown && this.bowShotCooldownTimer > 0) return;
+      this.fireQuickBowArrow();
+      return;
+    }
+    if (this.isAttacking) return;
+    if (this.charClass === 'rogue') {
+      this.unsheatheHunterWeapon();
+    }
+
+    if (this.charClass === 'warrior') {
+      this.performWarriorComboAttack();
+      return;
+    }
+
+    // Align player facing to movement direction or closest 360Â° enemy
+    this.alignPlayerOrientationToInputOrTarget(16);
+
+    const now = performance.now();
+    if (now - this.lastAttackTime > (this.charClass === 'rogue' ? 900 : 1200)) {
+      this.attackComboIndex = 0;
+    }
+    this.lastAttackTime = now;
+    const currentCombo = this.attackComboIndex;
+    this.attackComboIndex = (this.attackComboIndex + 1) % (this.charClass === 'rogue' ? 4 : 3);
+
+    this.isAttacking = true;
+
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: 'basic',
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(this.playerPos.x * 100) / 100,
+        y: Math.round(this.playerPos.y * 100) / 100,
+        z: Math.round(this.playerPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+
+    if (this.charClass === 'mage') {
+      this.attackType = 'basic';
+      this.attackDuration = 1.0;
+      this.attackTimer = 1.0;
+      if (this.playerMesh) {
+        this.playerMesh.rightArm.rotation.set(-Math.PI / 2, 0, 0);
+        this.playerMesh.weapon.rotation.set(Math.PI, 0, 0);
+        this.playerMesh.body.rotation.set(0, 0, 0);
+        this.playerMesh.group.updateMatrixWorld(true);
+      }
+      soundManager.playArcaneBeam();
+      this.spawnMageArcaneLaserBeam();
+    } else if (this.charClass === 'rogue') {
+      // Mode Belati Revamp: Kombo 4-Hit Lincah ARPG + Backstab Passive (support instant Dash/Jump cancel)
+      const isStealthAmbush = this.consumeStealthForAmbush();
+      const ambushMult = isStealthAmbush ? 1.5 : 1.0;
+      const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+
+      if (currentCombo === 0) {
+        // Hit 1: Tebasan silang cepat kiri-kanan + langkah maju ringan
+        this.attackType = 'dagger_combo_1';
+        this.attackDuration = 0.20;
+        this.attackTimer = 0.20;
+        this.playerVel.x = fwd.x * 4.5;
+        this.playerVel.z = fwd.z * 4.5;
+        soundManager.playRogueDoubleSlash();
+        const slashPos = this.playerPos.clone().addScaledVector(fwd, 1.0).add(new THREE.Vector3(0, 1.15, 0));
+        this.spawnCrescentSlash(slashPos, fwd, 0.55, 0x38bdf8, 1.25, Math.PI * 0.72);
+        this.executeMeleeAttack({
+          range: 3.1,
+          coneAngle: -0.35,
+          dmgMultiplier: 1.22 * ambushMult,
+          critBonus: isStealthAmbush ? 5.0 : 0.25,
+          knockback: 0.2,
+        });
+      } else if (currentCombo === 1) {
+        // Hit 2: Sayatan putar rendah 360° yang luwes
+        this.attackType = 'dagger_combo_2';
+        this.attackDuration = 0.24;
+        this.attackTimer = 0.24;
+        soundManager.playRogueDoubleSlash();
+        this.spawn360BladeSpinVfx(0x22d3ee, 3.2);
+        this.executeMeleeAttack({
+          range: 3.2,
+          is360: true,
+          dmgMultiplier: 1.38 * ambushMult,
+          critBonus: isStealthAmbush ? 5.0 : 0.30,
+          knockback: 0.3,
+        });
+      } else if (currentCombo === 2) {
+        // Hit 3: Tusukan ganda kilat ke depan (Double Thrust)
+        this.attackType = 'dagger_combo_3';
+        this.attackDuration = 0.22;
+        this.attackTimer = 0.22;
+        this.playerVel.x = fwd.x * 5.2;
+        this.playerVel.z = fwd.z * 5.2;
+        soundManager.playRogueDoubleSlash();
+        const thrustPos = this.playerPos.clone().addScaledVector(fwd, 1.35).add(new THREE.Vector3(0, 1.15, 0));
+        this.spawnHitStarburst(thrustPos, 0x00f5ff, 1.0);
+        this.spawnSparks(thrustPos, 0x38bdf8, 10, 4.5);
+        this.executeMeleeAttack({
+          range: 3.4,
+          coneAngle: 0.15,
+          dmgMultiplier: 0.85 * ambushMult,
+          critBonus: isStealthAmbush ? 5.0 : 0.32,
+          knockback: 0.15,
+        });
+        setTimeout(() => {
+          if (!this.isRunning || this.charClass !== 'rogue') return;
+          soundManager.playHit();
+          this.spawnHitStarburst(thrustPos.clone().addScaledVector(fwd, 0.3), 0x67e8f9, 1.05);
+          this.executeMeleeAttack({
+            range: 3.4,
+            coneAngle: 0.15,
+            dmgMultiplier: 0.85 * ambushMult,
+            critBonus: 0.32,
+            knockback: 0.25,
+          });
+        }, 85);
+      } else {
+        // Hit 4: Tebasan X bercahaya cyan-biru lebar dengan dorongan maju kecil
+        this.attackType = 'dagger_combo_4';
+        this.attackDuration = 0.27;
+        this.attackTimer = 0.27;
+        this.playerVel.x = fwd.x * 6.2;
+        this.playerVel.z = fwd.z * 6.2;
+        soundManager.playRogueDoubleSlash();
+        this.spawnRogueXSlashVfx();
+        this.executeMeleeAttack({
+          range: 3.6,
+          coneAngle: -0.45,
+          dmgMultiplier: 1.78 * ambushMult,
+          critBonus: isStealthAmbush ? 5.0 : 0.45,
+          knockback: 0.6,
+        });
+      }
+    }
+  }
+
+  public castSkill(skillSlot: 1 | 2 | 3 | 4) {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    // Hanya Basic Attack, Skill Q (1), & Ultimate F (4) menghunus senjata; Dash (2) & Bom Asap (3) universal Dual Mode + Handless
+    if (this.charClass === 'rogue' && (skillSlot === 1 || skillSlot === 4)) {
+      this.unsheatheHunterWeapon();
+    }
+
+    if (skillSlot === 1 || skillSlot === 4) {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: `skill_${skillSlot}`,
+        skillSlot,
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(this.playerPos.x * 100) / 100,
+        y: Math.round(this.playerPos.y * 100) / 100,
+        z: Math.round(this.playerPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+
+    if (skillSlot === 1) {
+      if (this.charClass === 'warrior') {
+        const cdCheck = this.skillCooldownsManager.canUse('warrior_q', this.isZeroCd());
+        if (!cdCheck.ok) {
+          if (cdCheck.reason === 'no_charges') {
+            this.callbacks.onAddFloatingText(
+              `Triple Crescent Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+              '#fbbf24',
+              'info'
+            );
+          }
+          return;
+        }
+        this.callbacks.onUpdateStats((stats) => {
+          if (!this.devSettings.infiniteEnergy && stats.mp < 20) {
+            this.callbacks.onAddFloatingText('Aura Tidak Cukup (Butuh 20)!', '#e57373', 'info');
+            return stats;
+          }
+          this.skillCooldownsManager.consume('warrior_q', this.isZeroCd());
+          this.castWarriorTripleCrescentGale();
+          if (this.devSettings.infiniteEnergy) return stats;
+          return { ...stats, mp: Math.max(0, stats.mp - 20) };
+        });
+        return;
+      }
+
+      if (this.charClass === 'mage') {
+        this.executeGlacialCrystalBarrage();
+        return;
+      }
+
+      if (this.charClass === 'rogue') {
+        if (this.hunterWeaponMode === 'bow') {
+          if (this.isChargingAstralEagle || this.astralEagleAimState.isCharging) {
+            this.releaseAimAstralEagle(false);
+          } else {
+            this.quickCastAstralEagle();
+          }
+          return;
+        }
+        this.executeRogueShadowStep();
+        return;
+      }
+    } else if (skillSlot === 2) {
+      if (this.charClass === 'warrior') {
+        const cdCheck = this.skillCooldownsManager.canUse('warrior_ult', this.isZeroCd());
+        if (!cdCheck.ok) {
+          this.callbacks.onAddFloatingText(
+            `Cataclysmic Leap Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+            '#fbbf24',
+            'info'
+          );
+          return;
+        }
+        this.callbacks.onUpdateStats((stats) => {
+          if (!this.devSettings.infiniteEnergy && stats.mp < 30) {
+            this.callbacks.onAddFloatingText('Aura Tidak Cukup (Butuh 30)!', '#e57373', 'info');
+            return stats;
+          }
+          this.skillCooldownsManager.consume('warrior_ult', this.isZeroCd());
+          this.castWarriorCataclysmicLeap();
+          if (this.devSettings.infiniteEnergy) return stats;
+          return { ...stats, mp: Math.max(0, stats.mp - 30) };
+        });
+        return;
+      }
+
+      if (this.charClass === 'mage') {
+        this.castArcaneBlink();
+        return;
+      }
+
+      if (this.charClass === 'rogue') {
+        // Universal Dual Mode Dash: Bayangan Pengecoh (Belati / Busur / Santai)
+        this.performHunterShadowDecoyDash();
+        return;
+      }
+    } else if (skillSlot === 3) {
+      if (this.charClass === 'warrior') {
+        this.castWarriorAegisRetribution();
+        return;
+      }
+
+      if (this.charClass === 'mage') {
+        this.castCahayaSuci();
+        return;
+      }
+
+      if (this.charClass === 'rogue') {
+        // Universal Dual Mode Skill R: Bom Asap (Smoke Veil Stealth 3.0s)
+        this.performHunterSmokeVeil();
+        return;
+      }
+    } else if (skillSlot === 4) {
+      if (this.charClass === 'mage') {
+        this.startStarfallCasting();
+        return;
+      } else if (this.charClass === 'rogue') {
+        if (this.hunterWeaponMode === 'bow') {
+          if (!this.isAimingArrowVolley) {
+            this.quickCastArrowVolley();
+          } else {
+            this.fireArrowVolley();
+          }
+          return;
+        }
+        this.startJudgmentEclipseUltimate();
+        return;
+      }
+    }
+  }
+
+  public startDaggerQHold() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'dagger') return;
+    this.unsheatheHunterWeapon();
+    this.daggerQHoldState = {
+      isHolding: true,
+      pressStartTime: performance.now(),
+      cancelled: false,
+    };
+  }
+
+  public releaseDaggerQHold(isCancelled = false) {
+    if (!this.daggerQHoldState.isHolding) return;
+    const holdMs = performance.now() - this.daggerQHoldState.pressStartTime;
+    this.daggerQHoldState.isHolding = false;
+    if (isCancelled) {
+      this.daggerQHoldState.cancelled = true;
+      return;
+    }
+    if (holdMs < 240) {
+      this.executeRogueShadowStep();
+    } else {
+      this.executeRogueFanOfKnives();
+    }
+  }
+
+  private getDaggerQCooldownMult(): number {
+    return this.getActiveSubclass() === 'shadowblade' ? 0.85 : 1.0;
+  }
+
+  public executeRogueShadowStep() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass !== 'rogue') return;
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dagger_q', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(`Shadow Step Cooldown (${cdCheck.remaining.toFixed(1)}s)!`, '#a855f7', 'info');
+      return;
+    }
+    const qCost = this.getScaledCost(18, 'q');
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < qCost) {
+      this.callbacks.onAddFloatingText(`MP Tidak Cukup (Butuh ${qCost} MP)!`, '#e57373', 'info');
+      return;
+    }
+    this.unsheatheHunterWeapon();
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - qCost);
+      this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - qCost) }));
+    }
+    this.skillCooldownsManager.consume('rogue_dagger_q', this.isZeroCd(), this.getDaggerQCooldownMult());
+
+    // Find nearest enemy within 10 units
+    let nearest: (typeof this.enemies)[0] | null = null;
+    let nearestDist = 10.0;
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const dist = Math.hypot(enemy.mesh.position.x - this.playerPos.x, enemy.mesh.position.z - this.playerPos.z) - this.getBossBodyRadiusBonus(enemy);
+      if (dist <= nearestDist) {
+        nearestDist = dist;
+        nearest = enemy;
+      }
+    }
+
+    const startPos = this.playerPos.clone();
+    this.spawnSparks(startPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x6366f1, 14, 4.2);
+    this.spawnShockwaveRing(startPos, 0xa855f7, 2.2, 0.25);
+    soundManager.playShadowStep();
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 0.28;
+
+    if (nearest) {
+      const ePos = nearest.mesh.position;
+      const eRot = nearest.mesh.rotation.y || 0;
+      const backDist = 1.45 + this.getBossBodyRadiusBonus(nearest);
+      const destX = ePos.x - Math.sin(eRot) * backDist;
+      const destZ = ePos.z - Math.cos(eRot) * backDist;
+      const safeTarget = this.clampSafeTargetPosition(destX, destZ, startPos);
+      this.playerPos.copy(safeTarget);
+      this.playerMesh.group.position.copy(safeTarget);
+      this.playerRotationY = Math.atan2(ePos.x - safeTarget.x, ePos.z - safeTarget.z);
+      this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+      this.playerVel.set(0, 0, 0);
+    } else {
+      const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+      const safeTarget = this.clampSafeTargetPosition(startPos.x + fwd.x * 5.5, startPos.z + fwd.z * 5.5, startPos);
+      this.playerPos.copy(safeTarget);
+      this.playerMesh.group.position.copy(safeTarget);
+      this.playerVel.set(0, 0, 0);
+    }
+
+    const stats = this.currentStats;
+    const isAmbush = this.consumeStealthForAmbush();
+    const skillMult = this.getSkillPowerMult('q');
+    const sub = this.getActiveSubclass();
+    this.isAttacking = true;
+    this.attackType = 'dagger_combo_4';
+    this.attackDuration = 0.25;
+    this.attackTimer = 0.25;
+    this.spawnRogueXSlashVfx();
+
+    const baseDmg = (stats.baseAttack + stats.agility * 2.2) * (1 + (this.playerTier - 1) * 0.25) * 1.9 * skillMult * (isAmbush ? 1.5 : 1.0);
+    const bleedDps = Math.max(6, Math.round((stats.baseAttack + stats.agility * 1.5) * 0.35 * skillMult));
+
+    if (nearest && !nearest.data.isDead) {
+      const isBs = true; // Guaranteed Backstab strike behind enemy
+      const bsCritMult = sub === 'shadowblade' ? 2.05 : 1.85;
+      const finalDmg = Math.round(baseDmg * bsCritMult * 1.25);
+      this.damageEnemy(nearest, finalDmg, isBs, 0.35);
+      this.applyBleedToEnemy(nearest, bleedDps, 4.0);
+      this.spawnSparks(nearest.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xa855f7, 14, 4.5);
+      this.callbacks.onAddFloatingText('🌑 SHADOW STEP! BACKSTAB + BLEED!', '#c084fc', 'crit');
+    } else {
+      this.executeMeleeAttack({
+        range: 3.6,
+        coneAngle: -0.35,
+        dmgMultiplier: 1.65,
+        critBonus: 0.4,
+        knockback: 0.35,
+        skillSlotKey: 'q',
+      });
+      this.callbacks.onAddFloatingText('🌑 SHADOW STEP!', '#a855f7', 'crit');
+    }
+  }
+
+  private initFanOfKnivesPool() {
+    if (this.fanKnifePool.length > 0) return;
+    const knifeGeo = new THREE.ConeGeometry(0.08, 0.72, 4);
+    knifeGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < 15; i++) {
+      const root = new THREE.Group();
+      root.frustumCulled = false;
+      root.visible = false;
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const blade = new THREE.Mesh(knifeGeo, mat);
+      blade.frustumCulled = false;
+      root.add(blade);
+      this.scene.add(root);
+      this.fanKnifePool.push({
+        root,
+        mat,
+        active: false,
+        dir: new THREE.Vector3(),
+        speed: 32,
+        traveled: 0,
+        maxRange: 14,
+        damage: 10,
+        isCrit: false,
+        hitEnemyIds: new Set<string>(),
+      });
+    }
+  }
+
+  public executeRogueFanOfKnives() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass !== 'rogue') return;
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dagger_q', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(`Fan of Knives Cooldown (${cdCheck.remaining.toFixed(1)}s)!`, '#38bdf8', 'info');
+      return;
+    }
+    const qCost = this.getScaledCost(18, 'q');
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < qCost) {
+      this.callbacks.onAddFloatingText(`MP Tidak Cukup (Butuh ${qCost} MP)!`, '#e57373', 'info');
+      return;
+    }
+    this.unsheatheHunterWeapon();
+    this.alignPlayerOrientationToInputOrTarget(14);
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - qCost);
+      this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - qCost) }));
+    }
+    this.skillCooldownsManager.consume('rogue_dagger_q', this.isZeroCd(), this.getDaggerQCooldownMult());
+
+    this.initFanOfKnivesPool();
+    soundManager.playFanOfKnives();
+    this.isAttacking = true;
+    this.attackType = 'dagger_fan';
+    this.attackDuration = 0.25;
+    this.attackTimer = 0.25;
+
+    const stats = this.currentStats;
+    const isAmbush = this.consumeStealthForAmbush();
+    const skillMult = this.getSkillPowerMult('q');
+    const isCrit = isAmbush || Math.random() < Math.min(0.85, 0.25 + stats.agility * 0.015);
+    const baseDmg = (stats.baseAttack + stats.agility * 2.0) * (1 + (this.playerTier - 1) * 0.25) * 1.15 * skillMult * (isAmbush ? 1.5 : 1.0);
+    const dmgPerKnife = Math.max(6, Math.round(isCrit ? baseDmg * 1.8 : baseDmg));
+
+    const angles = [-0.56, -0.28, 0, 0.28, 0.56];
+    let spawned = 0;
+    for (let k = 0; k < this.fanKnifePool.length && spawned < angles.length; k++) {
+      const slot = this.fanKnifePool[k];
+      if (slot.active) continue;
+      const angle = this.playerRotationY + angles[spawned];
+      spawned++;
+      slot.active = true;
+      slot.traveled = 0;
+      slot.maxRange = 14 * this.getAwakeningScale();
+      slot.speed = 34;
+      slot.damage = dmgPerKnife;
+      slot.isCrit = isCrit;
+      slot.hitEnemyIds.clear();
+      slot.dir.set(Math.sin(angle), 0, Math.cos(angle)).normalize();
+      slot.root.position.set(
+        this.playerPos.x + slot.dir.x * 0.9,
+        this.playerPos.y + 1.25,
+        this.playerPos.z + slot.dir.z * 0.9
+      );
+      slot.root.rotation.set(0, angle, 0);
+      slot.mat.opacity = 0.95;
+      slot.root.visible = true;
+    }
+    this.callbacks.onAddFloatingText('🗡️ FAN OF KNIVES (5 BELATI + BLEED)!', '#38bdf8', 'crit');
+  }
+
+  private updateFanOfKnives(delta: number) {
+    if (this.fanKnifePool.length === 0) return;
+    const bleedDps = Math.max(5, Math.round((this.currentStats.baseAttack + this.currentStats.agility * 1.4) * 0.30 * this.getSkillPowerMult('q')));
+    for (let i = 0; i < this.fanKnifePool.length; i++) {
+      const k = this.fanKnifePool[i];
+      if (!k.active) continue;
+      const step = k.speed * delta;
+      k.root.position.addScaledVector(k.dir, step);
+      k.traveled += step;
+
+      for (let e = 0; e < this.enemies.length; e++) {
+        const enemy = this.enemies[e];
+        if (enemy.data.isDead) continue;
+        const eid = enemy.data.id || String(enemy.mesh.id);
+        if (k.hitEnemyIds.has(eid)) continue;
+        if (this.isPointHittingEnemy(k.root.position, enemy, 1.5)) {
+          k.hitEnemyIds.add(eid);
+          const isBs = this.isBackstabAngle(enemy, this.playerPos);
+          const hitDmg = isBs ? Math.round(k.damage * 1.25) : k.damage;
+          this.damageEnemy(enemy, hitDmg, k.isCrit || isBs, 0.25);
+          this.applyBleedToEnemy(enemy, bleedDps, 4.0);
+          if (isBs) {
+            this.callbacks.onAddFloatingText('BACKSTAB!', '#c084fc', 'crit');
+          }
+          this.spawnSparks(k.root.position, 0x38bdf8, 8, 3.8);
+        }
+      }
+
+      if (k.traveled >= k.maxRange) {
+        k.active = false;
+        k.root.visible = false;
+      }
+    }
+  }
+
+  private initJudgmentEclipsePool() {
+    if (this.eclipsePoolReady) return;
+    this.eclipsePoolReady = true;
+
+    const domeGroup = new THREE.Group();
+    domeGroup.frustumCulled = false;
+    domeGroup.visible = false;
+
+    // 1. Dark blue-violet translucent dimension dome (0 PointLights!)
+    const domeGeo = new THREE.SphereGeometry(1, 20, 14);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0x1e1b4b,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+    domeMesh.frustumCulled = false;
+
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x6366f1,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    const wireMesh = new THREE.Mesh(domeGeo, wireMat);
+    wireMesh.frustumCulled = false;
+    domeGroup.add(domeMesh, wireMesh);
+
+    // 2. 30 pre-allocated dimension slash lines (cyan-white-blue)
+    const slashGeo = new THREE.PlaneGeometry(0.11, 1.0);
+    const slashColors = [0xffffff, 0x38bdf8, 0x67e8f9, 0x818cf8];
+    for (let i = 0; i < 30; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: slashColors[i % slashColors.length],
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(slashGeo, mat);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      domeGroup.add(mesh);
+      this.eclipseSlashLines.push({
+        mesh,
+        mat,
+        baseRot: new THREE.Euler(),
+        basePos: new THREE.Vector3(),
+        revealAt: 0.35 + (i / 30) * 1.02,
+        revealed: false,
+      });
+    }
+
+    // 3. Horizontal shockwave ring
+    const ringGeo = new THREE.RingGeometry(0.78, 1.0, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.frustumCulled = false;
+    ringMesh.visible = false;
+    domeGroup.add(ringMesh);
+
+    // 4. 24 blue-violet crystal shards
+    const shardGeo = new THREE.OctahedronGeometry(0.24, 0);
+    const shardColors = [0x38bdf8, 0x818cf8, 0xc084fc, 0xe0f2fe];
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: shardColors[i % shardColors.length],
+        transparent: true,
+        opacity: 0,
+      });
+      const mesh = new THREE.Mesh(shardGeo, mat);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      domeGroup.add(mesh);
+      this.eclipseShards.push({
+        mesh,
+        mat,
+        vel: new THREE.Vector3(),
+      });
+    }
+
+    // 5. White 4-point star glint on dagger hilt
+    const glintGeo = new THREE.OctahedronGeometry(0.28, 0);
+    const glintMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glintMesh = new THREE.Mesh(glintGeo, glintMat);
+    glintMesh.frustumCulled = false;
+    glintMesh.visible = false;
+    this.scene.add(glintMesh);
+
+    this.scene.add(domeGroup);
+    this.eclipseDomeGroup = domeGroup;
+    this.eclipseDomeMesh = domeMesh;
+    this.eclipseDomeMat = domeMat;
+    this.eclipseWireMesh = wireMesh;
+    this.eclipseWireMat = wireMat;
+    this.eclipseShockwaveMesh = ringMesh;
+    this.eclipseShockwaveMat = ringMat;
+    this.eclipseHiltGlintMesh = glintMesh;
+    this.eclipseHiltGlintMat = glintMat;
+  }
+
+  public startJudgmentEclipseUltimate() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.eclipseRuntime.active) return;
+    if (this.charClass !== 'rogue') return;
+
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dagger_f', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(`Judgment Eclipse Cooldown (${cdCheck.remaining.toFixed(1)}s)!`, '#818cf8', 'info');
+      return;
+    }
+
+    const fCost = this.getScaledCost(35, 'f');
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < fCost) {
+      this.callbacks.onAddFloatingText(`MP Tidak Cukup (Butuh ${fCost} MP)!`, '#e57373', 'info');
+      return;
+    }
+
+    this.unsheatheHunterWeapon();
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - fCost);
+      this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - fCost) }));
+    }
+    this.skillCooldownsManager.consume('rogue_dagger_f', this.isZeroCd());
+
+    this.initJudgmentEclipsePool();
+    const isAmbush = this.consumeStealthForAmbush();
+
+    // Select nearest alive enemy in front/around player within 14u
+    let bestEnemy: (typeof this.enemies)[0] | null = null;
+    let bestDist = 14.0;
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const d = Math.hypot(enemy.mesh.position.x - this.playerPos.x, enemy.mesh.position.z - this.playerPos.z);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestEnemy = enemy;
+      }
+    }
+
+    const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+    const center = bestEnemy
+      ? bestEnemy.mesh.position.clone()
+      : this.playerPos.clone().addScaledVector(fwd, 5.5);
+    center.y = getSolidGroundHeight(center.x, center.z, this.playerPos.y);
+
+    const radius = 11.0 * this.getAwakeningScale();
+    this.eclipseRuntime = {
+      active: true,
+      elapsed: 0,
+      center: center.clone(),
+      radius,
+      primaryEnemy: bestEnemy,
+      wavesTriggered: 0,
+      sheatheClicked: false,
+      shattered: false,
+      ambushMult: isAmbush ? 1.5 : 1.0,
+      reappeared: false,
+      savedPlayerPos: this.playerPos.clone(),
+    };
+
+    // Position pooled Dome & randomize crisscross 3D slash lines inside dome
+    if (this.eclipseDomeGroup && this.eclipseDomeMesh && this.eclipseWireMesh && this.eclipseDomeMat && this.eclipseWireMat) {
+      this.eclipseDomeGroup.position.copy(center);
+      this.eclipseDomeGroup.visible = true;
+      this.eclipseDomeMesh.scale.setScalar(0.5);
+      this.eclipseWireMesh.scale.setScalar(0.52);
+      this.eclipseDomeMat.opacity = 0.42;
+      this.eclipseWireMat.opacity = 0.30;
+
+      for (let i = 0; i < this.eclipseSlashLines.length; i++) {
+        const sl = this.eclipseSlashLines[i];
+        sl.revealed = false;
+        sl.mesh.visible = false;
+        sl.mat.opacity = 0;
+        const rOff = (Math.random() - 0.5) * radius * 0.9;
+        const yOff = 0.8 + Math.random() * 4.5;
+        const zOff = (Math.random() - 0.5) * radius * 0.9;
+        sl.basePos.set(rOff, yOff, zOff);
+        sl.baseRot.set(
+          (Math.random() - 0.5) * 1.9,
+          Math.random() * Math.PI * 2,
+          (Math.random() - 0.5) * 2.2
+        );
+        sl.mesh.position.copy(sl.basePos);
+        sl.mesh.rotation.copy(sl.baseRot);
+        sl.mesh.scale.set(1.0 + Math.random() * 0.8, radius * (0.95 + Math.random() * 0.65), 1);
+      }
+
+      for (const sh of this.eclipseShards) {
+        sh.mesh.visible = false;
+        sh.mat.opacity = 0;
+      }
+      if (this.eclipseShockwaveMesh) {
+        this.eclipseShockwaveMesh.visible = false;
+      }
+    }
+
+    // Lock character briefly for choreography + Full iFrames
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 2.15;
+    this.isCasting = true;
+    this.castingDuration = 1.9;
+    this.castingTimer = 0;
+    this.isAttacking = true;
+    this.attackType = 'dagger_eclipse';
+    this.attackDuration = 2.0;
+    this.attackTimer = 2.0;
+    this.playerVel.set(0, 0, 0);
+
+    // Lock mobs inside dome with heavy slow
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      if (enemy.mesh.position.distanceTo(center) <= radius) {
+        if (enemy.data.type !== 'boss') {
+          enemy.slowFactor = Math.max(enemy.slowFactor || 0, 0.72);
+          enemy.slowTimer = Math.max(enemy.slowTimer || 0, 2.0);
+        }
+      }
+    }
+
+    soundManager.playShadowStep();
+    this.callbacks.onAddFloatingText('💠 JUDGMENT ECLIPSE!', '#38bdf8', 'crit');
+  }
+
+  private updateJudgmentEclipse(delta: number) {
+    const rt = this.eclipseRuntime;
+    if (!rt.active || !this.eclipseDomeGroup) return;
+
+    rt.elapsed += delta;
+    const t = rt.elapsed;
+
+    // Beat 1 (0.0s - 0.35s): Character vanishes at 0.16s, Space Lock dome expands smoothly
+    if (t >= 0.16 && t < 1.42 && this.playerMesh?.group) {
+      this.playerMesh.group.visible = false;
+    }
+    if (t < 0.35 && this.eclipseDomeMesh && this.eclipseWireMesh) {
+      const openRatio = Math.min(1, t / 0.35);
+      const curR = THREE.MathUtils.lerp(0.6, rt.radius, 1 - Math.pow(1 - openRatio, 3));
+      this.eclipseDomeMesh.scale.setScalar(curR);
+      this.eclipseWireMesh.scale.setScalar(curR * 1.01);
+    } else if (t >= 0.35 && !rt.shattered && this.eclipseDomeMesh && this.eclipseWireMesh) {
+      this.eclipseDomeMesh.scale.setScalar(rt.radius);
+      this.eclipseWireMesh.scale.setScalar(rt.radius * 1.01);
+    }
+
+    // Beat 2 (0.35s - 1.40s): 30 crisscross 3D slash lines & 6 rapid multi-hit waves
+    if (t >= 0.35 && t <= 1.40) {
+      for (let i = 0; i < this.eclipseSlashLines.length; i++) {
+        const sl = this.eclipseSlashLines[i];
+        if (!sl.revealed && t >= sl.revealAt) {
+          sl.revealed = true;
+          sl.mesh.visible = true;
+          sl.mat.opacity = 0.94;
+          soundManager.playDimensionSlashTick(i);
+        }
+      }
+
+      const expectedWave = Math.min(6, Math.floor((t - 0.35) / 0.175) + 1);
+      if (expectedWave > rt.wavesTriggered) {
+        rt.wavesTriggered = expectedWave;
+        const stats = this.currentStats;
+        const skillMult = this.getSkillPowerMult('f');
+        const waveDmg = Math.max(
+          8,
+          Math.round((stats.baseAttack + stats.agility * 2.2) * (1 + (this.playerTier - 1) * 0.25) * 0.42 * skillMult * rt.ambushMult)
+        );
+        for (const enemy of this.enemies) {
+          if (enemy.data.isDead) continue;
+          if (this.isPointHittingEnemy(rt.center, enemy, rt.radius)) {
+            this.damageEnemy(enemy, waveDmg, rt.wavesTriggered % 2 === 0, 0);
+          }
+        }
+      }
+    }
+
+    // Beat 3 (1.40s - 1.78s): Silent freeze (~0.35s), reappear behind target, sheathe *SHING... KLIK!* + Star Glint
+    if (t >= 1.42 && !rt.reappeared) {
+      rt.reappeared = true;
+      const target = rt.primaryEnemy && !rt.primaryEnemy.data.isDead ? rt.primaryEnemy : null;
+      if (target) {
+        const ePos = target.mesh.position;
+        const eRot = target.mesh.rotation.y || 0;
+        const distBack = 1.65 + this.getBossBodyRadiusBonus(target);
+        const safePos = this.clampSafeTargetPosition(
+          ePos.x - Math.sin(eRot) * distBack,
+          ePos.z - Math.cos(eRot) * distBack,
+          rt.center
+        );
+        this.playerPos.copy(safePos);
+        this.playerRotationY = Math.atan2(ePos.x - safePos.x, ePos.z - safePos.z);
+      }
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.position.copy(this.playerPos);
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+        this.playerMesh.group.visible = true;
+      }
+    }
+
+    if (t >= 1.62 && !rt.sheatheClicked) {
+      rt.sheatheClicked = true;
+      soundManager.playBladeSheatheClick();
+      if (this.eclipseHiltGlintMesh && this.eclipseHiltGlintMat) {
+        const sideRight = new THREE.Vector3(Math.cos(this.playerRotationY), 0, -Math.sin(this.playerRotationY));
+        this.eclipseHiltGlintMesh.position
+          .copy(this.playerPos)
+          .addScaledVector(sideRight, 0.35)
+          .add(new THREE.Vector3(0, 1.15, 0));
+        this.eclipseHiltGlintMesh.scale.set(1.6, 0.35, 1.6);
+        this.eclipseHiltGlintMat.opacity = 1.0;
+        this.eclipseHiltGlintMesh.visible = true;
+      }
+    }
+
+    if (this.eclipseHiltGlintMesh && this.eclipseHiltGlintMesh.visible && this.eclipseHiltGlintMat) {
+      this.eclipseHiltGlintMesh.rotation.y += delta * 9;
+      if (t >= 1.80) {
+        this.eclipseHiltGlintMat.opacity = Math.max(0, this.eclipseHiltGlintMat.opacity - delta * 6);
+        if (this.eclipseHiltGlintMat.opacity <= 0.01) this.eclipseHiltGlintMesh.visible = false;
+      }
+    }
+
+    // Beat 4 (1.80s): Simultaneous Dimension Shatter Burst + Crystal Shards + Shockwave Ring
+    if (t >= 1.80 && !rt.shattered) {
+      rt.shattered = true;
+      soundManager.playDimensionShatter();
+      this.triggerCameraShake(0.45, 0.38);
+
+      const stats = this.currentStats;
+      const skillMult = this.getSkillPowerMult('f');
+      const burstDmg = Math.max(
+        25,
+        Math.round((stats.baseAttack + stats.agility * 2.5) * (1 + (this.playerTier - 1) * 0.25) * 3.15 * skillMult * rt.ambushMult)
+      );
+      for (const enemy of this.enemies) {
+        if (enemy.data.isDead) continue;
+        if (this.isPointHittingEnemy(rt.center, enemy, rt.radius)) {
+          this.damageEnemy(enemy, burstDmg, true, 1.1);
+        }
+      }
+
+      if (this.eclipseShockwaveMesh && this.eclipseShockwaveMat) {
+        this.eclipseShockwaveMesh.position.set(0, 0.25, 0);
+        this.eclipseShockwaveMesh.scale.setScalar(1.0);
+        this.eclipseShockwaveMat.opacity = 0.95;
+        this.eclipseShockwaveMesh.visible = true;
+      }
+
+      for (let i = 0; i < this.eclipseShards.length; i++) {
+        const sh = this.eclipseShards[i];
+        const ang = (i / this.eclipseShards.length) * Math.PI * 2;
+        sh.mesh.position.set(Math.cos(ang) * 1.5, 1.5 + (i % 4) * 0.6, Math.sin(ang) * 1.5);
+        sh.vel.set(Math.cos(ang) * (12 + (i % 3) * 4), 5 + (i % 5) * 2.2, Math.sin(ang) * (12 + (i % 3) * 4));
+        sh.mat.opacity = 0.95;
+        sh.mesh.visible = true;
+      }
+
+      // Unlock player cleanly right after shatter
+      this.isCasting = false;
+      this.isAttacking = false;
+      this.attackType = null;
+      this.attackTimer = 0;
+    }
+
+    // Shatter fade-out (1.80s - 2.35s)
+    if (rt.shattered) {
+      const ft = Math.max(0, 1 - (t - 1.80) / 0.55);
+      if (this.eclipseDomeMat) this.eclipseDomeMat.opacity = 0.42 * ft;
+      if (this.eclipseWireMat) this.eclipseWireMat.opacity = 0.30 * ft;
+      for (const sl of this.eclipseSlashLines) {
+        sl.mat.opacity = 0.94 * ft;
+        sl.mesh.scale.x = 0.11 * (0.4 + ft * 0.6);
+      }
+      if (this.eclipseShockwaveMesh && this.eclipseShockwaveMat) {
+        const s = THREE.MathUtils.lerp(1.0, rt.radius * 1.15, 1 - ft);
+        this.eclipseShockwaveMesh.scale.setScalar(s);
+        this.eclipseShockwaveMat.opacity = 0.95 * ft;
+      }
+      for (const sh of this.eclipseShards) {
+        sh.mesh.position.addScaledVector(sh.vel, delta);
+        sh.vel.y -= 18 * delta;
+        sh.mesh.rotation.x += delta * 6;
+        sh.mesh.rotation.y += delta * 8;
+        sh.mat.opacity = 0.95 * ft;
+      }
+
+      if (t >= 2.35) {
+        rt.active = false;
+        this.eclipseDomeGroup.visible = false;
+        if (this.eclipseHiltGlintMesh) this.eclipseHiltGlintMesh.visible = false;
+      }
+    }
+  }
+
+  // ============================================================================
+  // OPEN-WORLD HUNTER WEAPON SYSTEM: SIAGA (DRAWN) VS SANTAI (HANDLESS / SHEATHED)
+  // ============================================================================
+  private syncHunterWeaponModel(): void {
+    if (this.charClass !== 'rogue' || !this.playerMesh) return;
+    if (this.playerMesh.setHunterWeaponDrawn) {
+      this.playerMesh.setHunterWeaponDrawn(this.isWeaponDrawn);
+    } else if (this.playerMesh.setHunterSheathed) {
+      this.playerMesh.setHunterSheathed(!this.isWeaponDrawn);
+    } else if (this.playerMesh.group) {
+      updateHunterWeaponStance(
+        this.playerMesh.group,
+        this.hunterWeaponMode,
+        !this.isWeaponDrawn,
+        this.isWeaponDrawn && this.hunterWeaponMode === 'bow' && (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
+      );
+    }
+  }
+
+  public ensureWeaponDrawn(): void {
+    if (this.charClass !== 'rogue') return;
+    this.combatIdleTimer = 7.0;
+    if (!this.isWeaponDrawn) {
+      this.isWeaponDrawn = true;
+      this.isHunterSheathed = false;
+      this.weaponDrawTransitionTimer = 0.12;
+      if (this.hunterWeaponMode === 'bow') {
+        soundManager.playBowDraw();
+      } else {
+        soundManager.playRogueDoubleSlash();
+      }
+      this.syncHunterWeaponModel();
+      this.callbacks.onWeaponDrawnChange?.(true);
+    }
+  }
+
+  public toggleWeaponDrawn(forceState?: boolean, silent = false): void {
+    if (this.charClass !== 'rogue' || this.isControlsLocked || this.isCasting) return;
+    const nextDrawn = forceState !== undefined ? forceState : !this.isWeaponDrawn;
+    if (nextDrawn === this.isWeaponDrawn) {
+      if (nextDrawn) this.combatIdleTimer = 7.0;
+      return;
+    }
+
+    if (!nextDrawn) {
+      if (this.isAimingArrowVolley || this.arrowVolleyAimState.isCharging) {
+        this.cancelArrowVolleyAim(false);
+      }
+      if (this.isHoldingBowAttack || this.isAimingBow) {
+        this.cancelBowAim();
+      }
+      this.bowCombatStanceTimer = 0;
+      this.weaponDrawTransitionTimer = 0;
+      this.combatIdleTimer = 0;
+    } else {
+      this.combatIdleTimer = 7.0;
+      this.weaponDrawTransitionTimer = 0.12;
+    }
+
+    this.isWeaponDrawn = nextDrawn;
+    this.isHunterSheathed = !nextDrawn;
+    this.syncHunterWeaponModel();
+    this.callbacks.onWeaponDrawnChange?.(this.isWeaponDrawn);
+
+    if (!nextDrawn && this.playerMesh) {
+      if (this.playerMesh.body) this.playerMesh.body.rotation.set(0, 0, 0);
+      if (this.playerMesh.head) this.playerMesh.head.rotation.set(0, 0, 0);
+      if (this.playerMesh.leftArm) {
+        this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+        this.playerMesh.leftArm.rotation.set(0, 0, 0);
+      }
+      if (this.playerMesh.rightArm) {
+        this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+        this.playerMesh.rightArm.rotation.set(0, 0, 0);
+      }
+    }
+
+    if (!silent) {
+      if (nextDrawn) {
+        this.hunterWeaponMode === 'bow' ? soundManager.playBowDraw() : soundManager.playRogueDoubleSlash();
+        this.callbacks.onAddFloatingText(
+          this.hunterWeaponMode === 'bow' ? 'Mode Siaga: Busur Diangkat 🏹' : 'Mode Siaga: Belati Terhunus 🗡️',
+          '#34d399',
+          'info'
+        );
+      } else {
+        this.callbacks.onAddFloatingText('Mode Santai: Senjata Disarungkan', '#94a3b8', 'info');
+      }
+    }
+  }
+
+  public unsheatheHunterWeapon(): void {
+    this.ensureWeaponDrawn();
+  }
+
+  private initHunterAfterimagePool() {
+    if (this.hunterAfterimagePool.length > 0) return;
+    for (let i = 0; i < 5; i++) {
+      const { group, materials } = this.createHunterAfterimageMesh();
+      group.visible = false;
+      group.frustumCulled = false;
+      this.scene.add(group);
+      this.hunterAfterimagePool.push({
+        group,
+        materials,
+        active: false,
+        timer: 0,
+        maxDuration: 0.35,
+      });
+    }
+  }
+
+  private createHunterAfterimageMesh(): { group: THREE.Group; materials: THREE.MeshBasicMaterial[] } {
+    const group = new THREE.Group();
+    group.name = 'HunterNinjaAfterimage';
+
+    // Translucent emerald green (#064e3b / #10b981)
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const materials = [mat];
+
+    // Siluet Tubuh Pemburu Pose Lari Cepat (Shinobi Run Silhouette):
+    // 1. Torso condong ke depan 0.56 rad (32 derajat)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.58, 0.32), mat);
+    torso.position.set(0, 1.18, 0);
+    torso.rotation.x = 0.56;
+    group.add(torso);
+
+    // 2. Kepala dengan cowl/tudung menatap lurus ke depan (-0.476 rad)
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.42), mat);
+    head.position.set(0, 1.45, 0.16);
+    head.rotation.x = -0.476;
+    group.add(head);
+
+    // 3. Jubah melayang ke belakang tertiup angin
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.95, 0.04), mat);
+    cape.position.set(0, 1.48, -0.20);
+    cape.rotation.x = 0.78;
+    group.add(cape);
+
+    // 4. Kaki kiri & kanan membelah langkah cepat
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.58, 0.20), mat);
+    legL.position.set(-0.15, 0.38, 0.12);
+    legL.rotation.x = 0.45;
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.58, 0.20), mat);
+    legR.position.set(0.15, 0.38, -0.12);
+    legR.rotation.x = -0.45;
+    group.add(legL, legR);
+
+    // 5. Kedua lengan membentang lurus ke belakang melewati pinggul (Shinobi Arm Sweep)
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, 0.12), mat);
+    armL.position.set(-0.44, 1.40, 0.10);
+    armL.rotation.set(1.05, 0.05, -0.22);
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, 0.12), mat);
+    armR.position.set(0.44, 1.40, 0.10);
+    armR.rotation.set(1.05, -0.05, 0.22);
+    group.add(armL, armR);
+
+    return { group, materials };
+  }
+
+  private spawnHunterAfterimage() {
+    this.initHunterAfterimagePool();
+    // Cari slot yang tidak aktif atau dengan timer tersisa paling sedikit
+    let candidate = this.hunterAfterimagePool.find((item) => !item.active);
+    if (!candidate) {
+      candidate = this.hunterAfterimagePool.reduce((prev, curr) => (curr.timer < prev.timer ? curr : prev));
+    }
+    if (!candidate) return;
+
+    candidate.group.position.copy(this.playerPos);
+    candidate.group.rotation.y = this.playerRotationY;
+    candidate.active = true;
+    candidate.timer = 0.35;
+    candidate.maxDuration = 0.35;
+    candidate.group.visible = true;
+    for (const m of candidate.materials) {
+      m.opacity = 0.45;
+    }
+  }
+
+  private updateHunterAfterimages(delta: number) {
+    if (this.hunterAfterimagePool.length === 0) return;
+    for (let i = 0; i < this.hunterAfterimagePool.length; i++) {
+      const item = this.hunterAfterimagePool[i];
+      if (!item.active) continue;
+      item.timer -= delta;
+      if (item.timer <= 0) {
+        item.active = false;
+        item.group.visible = false;
+        for (const m of item.materials) {
+          m.opacity = 0;
+        }
+      } else {
+        const progress = Math.max(0, item.timer / item.maxDuration);
+        for (const m of item.materials) {
+          m.opacity = 0.45 * progress;
+        }
+      }
+    }
+  }
+
+  // ============================================================================
+  // DUAL MODE ASSASSIN: BAYANGAN PENGECOH (DASH 2 CHARGES) & BOM ASAP (STEALTH 3s)
+  // ============================================================================
+  private isZeroCd(): boolean {
+    return Boolean(this.devSettings.enabled && this.devSettings.zeroCooldown);
+  }
+
+  private initShadowDecoyPool() {
+    if (this.shadowDecoyPool.length > 0) return;
+
+    const decoyBodyMat = new THREE.MeshLambertMaterial({
+      color: 0x1e293b,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const decoyEyeMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.65,
+    });
+    const decoyRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.shadowDecoySharedMats.push(decoyBodyMat, decoyEyeMat, decoyRingMat);
+
+    for (let i = 0; i < 2; i++) {
+      const decoyGroup = this.createShadowDecoyMesh(decoyBodyMat, decoyEyeMat, decoyRingMat);
+      decoyGroup.visible = false;
+      decoyGroup.frustumCulled = false;
+      decoyGroup.traverse((child) => {
+        child.frustumCulled = false;
+      });
+      this.scene.add(decoyGroup);
+      this.shadowDecoyPool.push(decoyGroup);
+    }
+  }
+
+  private createShadowDecoyMesh(
+    bodyMat: THREE.Material,
+    eyeMat: THREE.Material,
+    ringMat: THREE.Material
+  ): THREE.Group {
+    const silhouette = createHunterModel();
+    silhouette.name = 'HunterShadowDecoy';
+
+    silhouette.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        // Sembunyikan senjata agar klon tampil statis dalam siluet tudung gelap rapi
+        if (mesh.name === 'HandDagger' || mesh.parent?.name === 'HandDagger' || mesh.parent?.name === 'SegmentedBow') {
+          mesh.visible = false;
+        }
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach((m) => m.dispose?.());
+        } else {
+          mesh.material?.dispose?.();
+        }
+        mesh.material = bodyMat;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.frustumCulled = false;
+      }
+    });
+
+    // Pastikan tidak ada senjata tersisa di grup decoy
+    ['BackBow', 'HandBow', 'HandDaggerL', 'HandDaggerR', 'HipDaggerSheathL', 'HipDaggerSheathR'].forEach((n) => {
+      const obj = silhouette.getObjectByName(n);
+      if (obj) obj.visible = false;
+    });
+
+    // Sorot mata cyan redup tepat di bawah tepi tudung wajah
+    const eyeGeo = new THREE.PlaneGeometry(0.068, 0.022);
+    const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+    leftEye.position.set(-0.052, 1.655, 0.168);
+    leftEye.rotation.z = -0.14;
+    const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+    rightEye.position.set(0.052, 1.655, 0.168);
+    rightEye.rotation.z = 0.14;
+    silhouette.add(leftEye, rightEye);
+
+    const groundRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.85, 24), ringMat);
+    groundRing.rotation.x = -Math.PI / 2;
+    groundRing.position.y = 0.05;
+    silhouette.add(groundRing);
+
+    return silhouette;
+  }
+
+  private spawnShadowDecoy(pos: THREE.Vector3, rotY: number) {
+    this.initShadowDecoyPool();
+
+    if (this.activeShadowDecoy && this.activeShadowDecoy.active) {
+      this.dismissActiveShadowDecoy(true);
+    }
+
+    const group = this.shadowDecoyPool[this.shadowDecoyCursor];
+    this.shadowDecoyCursor = (this.shadowDecoyCursor + 1) % this.shadowDecoyPool.length;
+    const activeRoom = this.world?.interiorManager?.activeRoom;
+    if (activeRoom) {
+      const interiorFloorY = activeRoom.getFloorHeight(pos.x, pos.y, pos.z);
+      group.position.set(pos.x, interiorFloorY, pos.z);
+    } else {
+      const solidY = getSolidGroundHeight(pos.x, pos.z, pos.y);
+      group.position.set(pos.x, Math.max(pos.y, solidY), pos.z);
+    }
+    group.rotation.set(0, rotY, 0);
+    group.visible = true;
+
+    this.activeShadowDecoy = {
+      group,
+      pos: group.position.clone(),
+      timer: 2.8,
+      active: true,
+    };
+  }
+
+  public dismissActiveShadowDecoy(silent = false) {
+    if (!this.activeShadowDecoy || !this.activeShadowDecoy.active) return;
+    const decoyPos = this.activeShadowDecoy.pos;
+
+    this.activeShadowDecoy.active = false;
+    this.activeShadowDecoy.group.visible = false;
+
+    if (!silent) {
+      soundManager.playRogueSmoke();
+      this.spawnShadowDecoyDispelPuffs(decoyPos);
+      this.spawnSparks(decoyPos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0x67e8f9, 10, 3.2);
+    }
+
+    this.activeShadowDecoy = null;
+  }
+
+  private applyPlayerStealthMaterials(stealthed: boolean) {
+    if (this.playerMatSnapshots.length === 0) {
+      this.capturePlayerMaterialSnapshots();
+    }
+    for (const snap of this.playerMatSnapshots) {
+      const m = snap.mat;
+      if (stealthed) {
+        m.transparent = true;
+        m.opacity = 0.35;
+        if ((m as any).color && snap.colorHex !== undefined) {
+          (m as any).color.setHex(snap.colorHex).multiplyScalar(0.55);
+        }
+      } else {
+        m.transparent = snap.transparent;
+        m.opacity = snap.opacity;
+        if ((m as any).color && snap.colorHex !== undefined) {
+          (m as any).color.setHex(snap.colorHex);
+        }
+      }
+      m.needsUpdate = false;
+    }
+  }
+
+  private endPlayerStealth(reason: 'expired' | 'ambush' | 'damaged' | 'reset') {
+    if (!this.isPlayerStealthed && this.stealthTimer <= 0) return;
+    this.isPlayerStealthed = false;
+    this.stealthTimer = 0;
+    this.applyPlayerStealthMaterials(false);
+    this.callbacks.onStealthChange?.(false, 0);
+
+    if (reason === 'damaged') {
+      this.callbacks.onAddFloatingText('⚠️ STEALTH TERBONGKAR!', '#ef4444', 'crit');
+    }
+  }
+
+  private consumeStealthForAmbush(): boolean {
+    if (!this.isPlayerStealthed) return false;
+    this.endPlayerStealth('ambush');
+    soundManager.playRogueShadowFlurry();
+    this.spawnHitStarburst(this.playerPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xfde047, 1.6);
+    this.callbacks.onAddFloatingText('💥 AMBUSH CRIT!', '#fde047', 'crit');
+    return true;
+  }
+
+  private handlePlayerTookDamage(actualDamage: number) {
+    if (actualDamage > 0) {
+      this.combatInactivityTimer = 6.0;
+    }
+    if (actualDamage > 0 && this.isPlayerStealthed) {
+      this.endPlayerStealth('damaged');
+    }
+  }
+
+  public performHunterSmokeVeil() {
+    if (this.isControlsLocked || this.isCasting) return;
+    if (this.charClass !== 'rogue') return;
+
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_smoke_r', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(
+        `Bom Asap Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+        '#9ca3af',
+        'info'
+      );
+      return;
+    }
+
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < 20) {
+      this.callbacks.onAddFloatingText('MP Tidak Cukup (Butuh 20 MP)!', '#e57373', 'info');
+      return;
+    }
+
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - 20);
+      this.callbacks.onUpdateStats((s) => ({
+        ...s,
+        mp: Math.max(0, s.mp - 20),
+      }));
+    }
+
+    this.skillCooldownsManager.consume('rogue_smoke_r', this.isZeroCd());
+
+    soundManager.playRogueSmoke();
+    this.spawnRogueSmokeCloakVfx(this.playerPos);
+
+    this.isAttacking = true;
+    this.attackType = 'smoke_bomb';
+    this.attackDuration = 0.35;
+    this.attackTimer = 0.35;
+
+    // Stealth 3.0 detik: transparansi karakter ~0.35, +20% Speed, Aggro Drop total
+    this.isPlayerStealthed = true;
+    this.stealthTimer = 3.0;
+    this.applyPlayerStealthMaterials(true);
+    this.callbacks.onStealthChange?.(true, 3.0);
+    this.callbacks.onAddFloatingText('💨 BOM ASAP! STEALTH AKTIF (3.0s)', '#d1d5db', 'info');
+  }
+
+  public performHunterShadowDecoyDash() {
+    if (this.isControlsLocked || this.isCasting || this.isDashing || this.isSwimming) return;
+    // Instant animation cancel from Dagger 4-hit combo
+    if (this.charClass === 'rogue' && this.isAttacking && this.attackType?.startsWith('dagger_combo_')) {
+      this.isAttacking = false;
+      this.attackType = null;
+      this.attackTimer = 0;
+    }
+
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dash', this.isZeroCd());
+    if (!cdCheck.ok) {
+      if (cdCheck.reason === 'no_charges') {
+        this.callbacks.onAddFloatingText(
+          `Bayangan Pengecoh Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+          '#67e8f9',
+          'info'
+        );
+      }
+      return;
+    }
+
+    const rogueDashCost = this.getScaledStaminaCost(12);
+    if (!this.devSettings.infiniteEnergy && this.currentStats.stamina < rogueDashCost) {
+      this.callbacks.onAddFloatingText(`Stamina Habis (Butuh ${rogueDashCost} Stm)!`, '#ffb74d', 'info');
+      return;
+    }
+
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.stamina = Math.max(0, this.currentStats.stamina - rogueDashCost);
+      this.callbacks.onUpdateStats((stats) => ({
+        ...stats,
+        stamina: Math.max(0, stats.stamina - rogueDashCost),
+      }));
+    }
+
+    this.skillCooldownsManager.consume('rogue_dash', this.isZeroCd());
+    this.executeHunterShadowDecoyDash();
+  }
+
+  private executeHunterShadowDecoyDash() {
+    soundManager.playDash();
+    soundManager.playRogueSmoke();
+
+    const dashDir = this.getPlayerMovementDirection();
+    const startPos = this.playerPos.clone();
+    const prevRotY = this.playerRotationY;
+
+    // Melesat cepat ~9.5 unit dengan Raycaster / solid collider obstacle check
+    let maxDist = 9.5;
+    const inInterior = this.playerPos.y < -10;
+    for (const col of (this.world?.interiorManager?.activeRoom?.colliders ?? this.world.colliders)) {
+      const isInteriorCollider = col.maxY !== undefined && col.maxY < 0;
+      if (inInterior !== isInteriorCollider) continue;
+
+      if (col.type === 'box' && col.minX !== undefined && col.maxX !== undefined && col.minZ !== undefined && col.maxZ !== undefined) {
+        const hit = this.intersectRayAABB2D(startPos.x, startPos.z, dashDir.x, dashDir.z, col.minX, col.maxX, col.minZ, col.maxZ);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.6, hit - 0.7));
+        }
+      } else if (col.type === 'circle' && col.x !== undefined && col.z !== undefined && col.radius !== undefined) {
+        const hit = this.intersectRayCircle2D(startPos.x, startPos.z, dashDir.x, dashDir.z, col.x, col.z, col.radius);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.6, hit - 0.7));
+        }
+      }
+    }
+
+    let targetX = startPos.x + dashDir.x * maxDist;
+    let targetZ = startPos.z + dashDir.z * maxDist;
+    const activeDashRoom = this.world?.interiorManager?.activeRoom ?? null;
+    if (activeDashRoom) {
+      const clampedDash = activeDashRoom.clampInsideWalls(targetX, targetZ, 0.65);
+      targetX = clampedDash.x;
+      targetZ = clampedDash.z;
+    } else {
+      targetX = Math.max(WORLD_BOUNDS.minX + 5, Math.min(WORLD_BOUNDS.maxX - 5, targetX));
+      targetZ = Math.max(WORLD_BOUNDS.minZ + 5, Math.min(WORLD_BOUNDS.maxZ - 5, targetZ));
+    }
+
+    // Jika sedang dalam Boss Arena, cegah dash keluar menembus batas arena
+    for (const zone of Object.values(BOSS_ARENA_ZONES)) {
+      const startInZone = Math.hypot(startPos.x - zone.center.x, startPos.z - zone.center.z) <= zone.radius - 1.5;
+      if (startInZone) {
+        const endDist = Math.hypot(targetX - zone.center.x, targetZ - zone.center.z);
+        if (endDist > zone.radius - 1.5) {
+          const clampRatio = (zone.radius - 1.5) / endDist;
+          targetX = zone.center.x + (targetX - zone.center.x) * clampRatio;
+          targetZ = zone.center.z + (targetZ - zone.center.z) * clampRatio;
+        }
+        break;
+      }
+    }
+
+    const resolved = this.resolveCollisions(targetX, targetZ);
+    const targetPos = new THREE.Vector3(
+      resolved.x,
+      this.getActiveGroundHeight(resolved.x, this.playerPos.y, resolved.z),
+      resolved.z
+    );
+
+    // 0.3s Invulnerability iFrames
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 0.30;
+    this.isDashing = false;
+    this.dashTimer = 0;
+    this.isAttacking = true;
+    this.attackType = 'hunter_phantom_decoy';
+    this.attackDuration = 0.25;
+    this.attackTimer = 0.25;
+
+    // Tinggalkan Bayangan Pengecoh statis di titik asal selama 2.8 detik menghadap arah terakhir
+    this.spawnShadowDecoy(startPos, prevRotY);
+
+    // Pindahkan pemain ke posisi tujuan dash (9.5u aman)
+    this.playerPos.copy(targetPos);
+    this.playerMesh.group.position.copy(targetPos);
+    this.playerRotationY = Math.atan2(dashDir.x, dashDir.z);
+    this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+    this.playerVel.set(0, 0, 0);
+
+    // VFX jejak bayangan & asap ringan cyan-abu
+    this.spawnRogueShadowStepVfx(startPos, targetPos);
+    this.spawnShadowDecoyDispelPuffs(startPos);
+    this.spawnShockwaveRing(targetPos, 0x38bdf8, 2.6, 0.28);
+
+    this.callbacks.onAddFloatingText('👥 Bayangan Pengecoh!', '#67e8f9', 'info');
+  }
+
+  public performHunterGaleVault() {
+    this.performHunterShadowDecoyDash();
+  }
+
+  public performHunterPhantomDecoyStep() {
+    this.performHunterShadowDecoyDash();
+  }
+
+  // --- MAGE MOBILITY: ARCANE BLINK (Shift) ---
+  public performMageBlink() {
+    if (this.isControlsLocked || this.isCasting || this.isDashing || this.isSwimming) return;
+
+    const cdCheck = this.skillCooldownsManager.canUse('mage_e', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(
+        `Arcane Blink Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+        '#06b6d4',
+        'info'
+      );
+      return;
+    }
+
+    const mageBlinkCost = this.getScaledStaminaCost(15);
+    if (!this.devSettings.infiniteEnergy && this.playerStamina < mageBlinkCost) {
+      this.callbacks.onAddFloatingText(`Stamina Habis (Butuh ${mageBlinkCost})!`, '#ffb74d', 'info');
+      return;
+    }
+
+    if (!this.devSettings.infiniteEnergy) {
+      this.callbacks.onUpdateStats((stats) => {
+        if (stats.stamina < mageBlinkCost) return stats;
+        return { ...stats, stamina: Math.max(0, stats.stamina - mageBlinkCost) };
+      });
+    }
+    this.skillCooldownsManager.consume('mage_e', this.isZeroCd());
+
+    // Mage: Langkah Dimensi (Instant Blink Teleport with Dual Runic Circles, Afterimages & Enemy Penetration)
+    soundManager.playMageBlink();
+    const startPos = this._scratchOrigin.copy(this.playerPos);
+    const blinkDir = this.getPlayerMovementDirection();
+
+    let maxDist = 12.0;
+
+    // Raycast Layer Mask: ONLY detect solid environment (buildings, walls, rocks, towers)
+    // EXCLUDE enemies, monsters, NPCs, and bosses so player can penetrate through enemies
+    const inInterior = this.playerPos.y < -10;
+    for (const col of (this.world?.interiorManager?.activeRoom?.colliders ?? this.world.colliders)) {
+      const isInteriorCollider = col.maxY !== undefined && col.maxY < 0;
+      if (inInterior !== isInteriorCollider) continue;
+
+      if (col.type === 'box' && col.minX !== undefined && col.maxX !== undefined && col.minZ !== undefined && col.maxZ !== undefined) {
+        const hit = this.intersectRayAABB2D(startPos.x, startPos.z, blinkDir.x, blinkDir.z, col.minX, col.maxX, col.minZ, col.maxZ);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.6, hit - 0.7));
+        }
+      } else if (col.type === 'circle' && col.x !== undefined && col.z !== undefined && col.radius !== undefined) {
+        const hit = this.intersectRayCircle2D(startPos.x, startPos.z, blinkDir.x, blinkDir.z, col.x, col.z, col.radius);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.6, hit - 0.7));
+        }
+      }
+    }
+
+    // Clamp to active interior bounds or expanded world boundaries
+    let targetX = startPos.x + blinkDir.x * maxDist;
+    let targetZ = startPos.z + blinkDir.z * maxDist;
+    const activeBlinkRoom = this.world?.interiorManager?.activeRoom ?? null;
+    if (activeBlinkRoom) {
+      const clampedBlink = activeBlinkRoom.clampInsideWalls(targetX, targetZ, 0.65);
+      targetX = clampedBlink.x;
+      targetZ = clampedBlink.z;
+    } else {
+      targetX = Math.max(WORLD_BOUNDS.minX + 5, Math.min(WORLD_BOUNDS.maxX - 5, targetX));
+      targetZ = Math.max(WORLD_BOUNDS.minZ + 5, Math.min(WORLD_BOUNDS.maxZ - 5, targetZ));
+    }
+
+    // Resolve collisions so player never blinks inside walls or buildings
+    const resolved = this.resolveCollisions(targetX, targetZ);
+    const targetPos = this._scratchTarget.set(
+      resolved.x,
+      this.getActiveGroundHeight(resolved.x, this.playerPos.y, resolved.z),
+      resolved.z
+    );
+
+    // Invulnerability (iFrame) during dimension shift (0.2s)
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 0.2;
+    this.isDashing = true;
+    this.dashTimer = 0.2;
+    this.attackType = 'blink';
+    this.attackDuration = 0.2;
+    this.attackTimer = 0.2;
+
+    // Torso leans forward in blink direction
+    if (this.playerMesh && this.playerMesh.body) {
+      this.playerMesh.body.rotation.x = 0.40;
+    }
+
+    // Align rotation to blink direction
+    this.playerRotationY = Math.atan2(blinkDir.x, blinkDir.z);
+    this.playerMesh.group.rotation.y = this.playerRotationY;
+
+    // Immediately teleport player coordinates
+    this.playerPos.copy(targetPos);
+    this.playerMesh.group.position.copy(targetPos);
+    this.playerVel.set(0, 0, 0);
+
+    // Hide original player mesh during the 0.18s leap so only ethereal afterimages are visible
+    this.playerMesh.group.visible = false;
+
+    // Spawn pooled VFX
+    this.spawnMageBlinkVfx(startPos, targetPos);
+    // TODO: Kembalikan cooldown normal setelah pengujian selesai (Normal: 2.0s)
+    this.mageBlinkCooldownTimer = this.devSettings.zeroCooldown ? 0 : SKILL_COOLDOWNS.ARCANE_BLINK;
+    this.callbacks.onAddFloatingText('Langkah Dimensi!', '#38bdf8', 'info');
+  }
+
+  public castArcaneBlink() {
+    this.performMageBlink();
+  }
+
+  // Slot 3 (R): Cahaya Suci / Sanctuary (Heal, Cleanse, Overheal Shield, & +30 MP)
+  public castCahayaSuci() {
+    if (this.isControlsLocked || this.isCasting) return;
+    if (this.charClass !== 'mage') return;
+
+    const cdCheck = this.skillCooldownsManager.canUse('mage_r', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(
+        `Cahaya Suci Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+        '#38bdf8',
+        'info'
+      );
+      return;
+    }
+
+    this.callbacks.onUpdateStats((stats) => {
+      if (!this.devSettings.infiniteEnergy && stats.mp < 25) {
+        this.callbacks.onAddFloatingText('MP Tidak Cukup (Butuh 25 MP)!', '#e57373', 'info');
+        return stats;
+      }
+
+      soundManager.playMageCelestialHeal();
+      this.spawnMageCelestialHealVfx();
+      this.skillCooldownsManager.consume('mage_r', this.isZeroCd());
+      this.mageCahayaSuciCooldownTimer = this.isZeroCd() ? 0 : SKILL_COOLDOWNS.CAHAYA_SUCI;
+      this.isAttacking = true;
+      this.attackType = 'celestial_heal';
+      this.attackDuration = 0.8;
+      this.attackTimer = 0.8;
+
+      // 1. Cleanse Debuff: removes 1 negative status effect (Burn / Stun / Poison / Slow)
+      const cleansed = this.bossManager?.cleanseDebuff();
+      if (cleansed) {
+        this.callbacks.onAddFloatingText(`✨ Debuff [${cleansed}] Dibersihkan!`, '#76ff03', 'info');
+      }
+
+      // 2. Heal Formula: round(75 + (stats.intelligence * 4.5))
+      const sageMult = this.getActiveSubclass() === 'arcane_sage' ? 1.25 : 1.0;
+      const healAmt = Math.round((75 + stats.intelligence * 4.5) * sageMult * this.getSkillPowerMult('r'));
+      const currentHp = stats.hp;
+      const maxHp = stats.maxHp;
+      const potentialHp = currentHp + healAmt;
+      const newHp = Math.min(maxHp, potentialHp);
+
+      // 3. Overheal-to-Shield: Convert 50% of overflowing heal into 6-second Arcane Shield
+      const overflowHeal = Math.max(0, potentialHp - maxHp);
+      let shieldGain = 0;
+      if (overflowHeal > 0) {
+        shieldGain = Math.round(overflowHeal * 0.5);
+        this.arcaneShieldHp = Math.min(Math.round(maxHp * 0.75), this.arcaneShieldHp + shieldGain);
+        this.arcaneShieldTimer = 6.0;
+      }
+
+      if (this.getActiveSubclass() === 'arcane_sage') {
+        const sageAuraShield = Math.round(maxHp * 0.14);
+        this.arcaneShieldHp = Math.min(Math.round(maxHp * 0.75), this.arcaneShieldHp + sageAuraShield);
+        this.arcaneShieldTimer = 6.0;
+        this.spawnShockwaveRing(this.playerPos, 0xfacc15, 7.5, 0.5);
+        if (this.gameMode === 'multiplayer' && Object.keys(this.remotePlayers).length > 0) {
+          this.callbacks.onAddFloatingText('✨ Aura Sanctuary Cahaya Emas (+Heal & Shield Tim)!', '#facc15', 'heal');
+        }
+      }
+
+      // 4. Mana Battery (+30 MP, net +5 MP after 25 MP cost)
+      const newMp = this.devSettings.infiniteEnergy ? stats.maxMp : Math.min(stats.maxMp, stats.mp - 25 + 30);
+
+      if (shieldGain > 0 && newHp > currentHp) {
+        const actualHealed = newHp - currentHp;
+        this.callbacks.onAddFloatingText(`+${actualHealed} HP & +${shieldGain} Perisai Astral (6s)!`, '#38bdf8', 'heal');
+      } else if (shieldGain > 0) {
+        this.callbacks.onAddFloatingText(`HP Penuh! +${shieldGain} Perisai Astral (6s)`, '#38bdf8', 'heal');
+      } else {
+        this.callbacks.onAddFloatingText(`+${healAmt} HP & +30 Mana Astral`, '#38bdf8', 'heal');
+      }
+
+      return { ...stats, mp: newMp, hp: newHp };
+    });
+  }
+
+  public startArcaneBeam() {
+    this.startBasicAttack();
+  }
+
+  public jump() {
+    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isSwimming) {
+      if (this.swimSurfaceHopCooldown <= 0) {
+        this.swimSurfaceHopCooldown = 0.9;
+        this.playerVel.y = 6.5;
+        this.isGrounded = false;
+        this.world?.waterSystem?.spawnSplashBurst(this.playerPos.x, this.activeWaterSurfaceY, this.playerPos.z, 9, 1.0, 1.0);
+        this.world?.waterSystem?.spawnRipple(this.playerPos.x, this.playerPos.z, this.activeWaterSurfaceY, this.activeWaterType, 3.6, 0.75);
+        soundManager.playWaterSplash(0.85);
+      }
+      return;
+    }
+    if (this.isGrounded) {
+      if (this.charClass === 'rogue' && this.isAttacking && this.attackType?.startsWith('dagger_combo_')) {
+        this.isAttacking = false;
+        this.attackType = null;
+        this.attackTimer = 0;
+      }
+      if (this.charClass === 'warrior') {
+        this.playerVel.y = 8.2;
+        this.spawnFootstepVfx('dust');
+        soundManager.playSkillLompat();
+      } else if (this.charClass === 'mage') {
+        this.playerVel.y = 9.2; // Floaty celestial leap
+        this.spawnShockwaveRing(this.playerPos, 0x38bdf8, 2.0, 0.35);
+      } else if (this.charClass === 'rogue') {
+        this.playerVel.y = 9.8; // Acrobatic ninja jump
+        this.spawnFootstepVfx('shadow');
+        soundManager.playDash();
+      }
+      this.isGrounded = false;
+    }
+  }
+
+  public performDash() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass === 'warrior') {
+      this.performShieldDash();
+    } else if (this.charClass === 'mage') {
+      this.performMageBlink();
+    } else {
+      this.castSkill(2);
+    }
+  }
+
+  public jumpOrDodge() {
+    this.jump();
+  }
+
+  private damageEnemy(
+    enemy: (typeof this.enemies)[0],
+    rawDamage: number,
+    isCrit: boolean,
+    knockback = 0.4,
+    allowWeaponPassive = true
+  ) {
+    if (!enemy.isIndoorDummy) {
+      this.combatInactivityTimer = 6.0;
+    }
+    const gapMod = computeLevelGapModifiers(this.currentStats.level, enemy.data.level || 1);
+    const activeSub = this.getActiveSubclass();
+    const isUndeadOrBoss =
+      enemy.data.type === 'boss' ||
+      enemy.data.id.startsWith('boss_') ||
+      enemy.data.type === 'skeleton' ||
+      enemy.data.type === 'skeleton_mage';
+    const templarBonus = this.charClass === 'warrior' && activeSub === 'templar' && isUndeadOrBoss ? 1.15 : 1.0;
+
+    const activeWeapon = allowWeaponPassive ? this.getActiveCombatWeapon() : undefined;
+    const weaponPassive = activeWeapon?.passiveEffect;
+    const setBonus = this.charClass === 'rogue' ? this.equippedWeaponsState.setBonus : null;
+    const buffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+
+    let effectiveCrit = isCrit;
+    let critSurgeMult = 1.0;
+    if (allowWeaponPassive && weaponPassive?.type === 'crit_surge' && Math.random() < weaponPassive.chance) {
+      effectiveCrit = true;
+      critSurgeMult = 1 + (weaponPassive.value || 0.35);
+    } else if (
+      allowWeaponPassive &&
+      !effectiveCrit &&
+      buffs.critChanceBonus > 0 &&
+      Math.random() < buffs.critChanceBonus
+    ) {
+      effectiveCrit = true;
+    }
+
+    const totalCritBonus = effectiveCrit
+      ? 1 + (setBonus?.critDamageBonus || 0) + (buffs.critDamageBonus || 0)
+      : 1.0;
+    const scaledRawDamage = this.devSettings.superDamage
+      ? rawDamage * 10
+      : rawDamage * templarBonus * critSurgeMult * totalCritBonus * buffs.atkMult;
+
+    const pierceRatio = setBonus?.armorPierceBonus ? Math.max(0, 1 - setBonus.armorPierceBonus) : 1.0;
+    const defense = enemy.data.defense * pierceRatio;
+    let actualDamage = Math.max(3, scaledRawDamage - defense);
+    if (enemy.brittleTimer && enemy.brittleTimer > 0) {
+      actualDamage = Math.round(actualDamage * 1.20); // Brittle: +20% Damage Taken
+    }
+    if (enemy.armorBreakTimer && enemy.armorBreakTimer > 0) {
+      actualDamage = Math.round(actualDamage * (1 + (enemy.armorBreakBonus || 0.15))); // Armor Break: +15% Damage Taken
+    }
+    if (!this.devSettings.superDamage && gapMod.playerDamageMult < 1.0) {
+      actualDamage = Math.max(1, Math.round(actualDamage * gapMod.playerDamageMult));
+    }
+    if (enemy.isIndoorDummy) {
+      const dummyHitPos = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.3, 0));
+      this.spawnSparks(dummyHitPos, effectiveCrit ? 0x38bdf8 : 0xfbbf24, effectiveCrit ? 12 : 7, 4.5);
+      this.callbacks.onAddFloatingText(
+        effectiveCrit ? `⚡ CRIT -${actualDamage}!` : `-${actualDamage}`,
+        effectiveCrit ? '#38bdf8' : '#fef08a',
+        effectiveCrit ? 'crit' : 'damage'
+      );
+      soundManager.playHit();
+      enemy.data.hp = enemy.data.maxHp;
+      enemy.attackAnimTimer = 0.28;
+      return;
+    }
+
+    enemy.data.hp -= actualDamage;
+
+    if ((enemy.data.type === 'boss' || BOSS_ARENA_ZONES[enemy.data.id]) && enemy.data.hp > 0) {
+      this.notifyBossDamaged(enemy.data.id);
+    }
+
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalMonsterHit?.({
+        monsterId: enemy.data.id,
+        damage: actualDamage,
+        isCrit: effectiveCrit,
+        attackerName: this.playerName,
+        newHp: Math.max(0, enemy.data.hp),
+      });
+    }
+
+    const hitPos = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+
+    if (effectiveCrit) {
+      soundManager.playHeavySkill();
+      this.spawnHitStarburst(hitPos, 0xffea00, 1.2);
+      this.spawnSparks(hitPos, 0xffea00, 16, 5.0);
+      this.spawnSparks(hitPos, 0xffffff, 8, 4.0);
+      this.triggerCameraShake(0.24);
+    } else {
+      soundManager.playHit();
+      this.spawnHitStarburst(hitPos, 0xff5252, 0.7);
+      this.spawnSparks(hitPos, 0xff5252, 8, 3.5);
+      this.triggerCameraShake(0.06);
+    }
+
+    // Visual knockback & hurt flash (World Bosses ignore knockback displacement so they never desync from ground/spine)
+    const effectiveKnockback = enemy.data.type === 'boss' ? 0 : knockback;
+    if (effectiveKnockback > 0) {
+      const knockDir = new THREE.Vector3()
+        .subVectors(enemy.mesh.position, this.playerPos)
+        .normalize();
+      enemy.mesh.position.add(knockDir.multiplyScalar(effectiveKnockback));
+    }
+
+    // Floating text (shows "TERLALU KUAT" if Red Skull level gap >= 8)
+    if (!this.devSettings.superDamage && gapMod.isRedSkull) {
+      this.callbacks.onAddFloatingText(`TERLALU KUAT (-${actualDamage})`, '#9ca3af', 'info');
+    } else {
+      this.callbacks.onAddFloatingText(
+        `${actualDamage}${effectiveCrit ? ' CRIT!' : ''}`,
+        effectiveCrit ? '#ffea00' : '#ff5252',
+        effectiveCrit ? 'crit' : 'damage'
+      );
+    }
+
+    // Trigger active weapon passive effect (Burn, Frostbite, Lifesteal, Armor Shred, Chain Lightning)
+    if (allowWeaponPassive && weaponPassive && weaponPassive.type !== 'crit_surge') {
+      this.triggerWeaponPassiveEffect(enemy, actualDamage, weaponPassive);
+    }
+
+    // If dead
+    if (enemy.data.hp <= 0 && !enemy.data.isDead) {
+      enemy.data.isDead = true;
+      enemy.data.hp = 0;
+      this.handleEnemyDefeat(enemy);
+    }
+  }
+
+  private handleEnemyDefeat(enemy: (typeof this.enemies)[0]) {
+    const isBoss =
+      enemy.data.type === 'boss' ||
+      enemy.data.id === 'boss_titan' ||
+      enemy.data.id === 'boss_dragonfang' ||
+      enemy.data.id === 'boss_jarrus';
+
+    if (isBoss) {
+      const bossName = enemy.data.nameId || enemy.data.name;
+      this.bossManager?.notifyBossDefeated(enemy.data.id);
+      soundManager.playBossVictory(bossName);
+      this.callbacks.onBossDefeated?.(bossName);
+    } else {
+      soundManager.playEnemyDeath();
+    }
+
+    // Reward EXP and Gold using Lv. 1-100 progression curve
+    this.callbacks.onUpdateStats((stats) => {
+      const { nextStats, levelsGained, newLevel } = grantPlayerExp(
+        stats,
+        enemy.data.expReward,
+        enemy.data.goldReward
+      );
+      if (levelsGained > 0) {
+        soundManager.playLevelUp();
+        this.callbacks.onAddFloatingText(`LEVEL UP! Level ${newLevel}`, '#ffd700', 'crit');
+      }
+      return nextStats;
+    });
+
+    // Corpse persistence: stays collapsed on ground for ~3.6s, then gently sinks into ground and dissolves
+    enemy.isReturning = false;
+    enemy.deathTimer = 3.6;
+    enemy.mesh.rotation.x = -Math.PI / 2.2;
+    enemy.mesh.rotation.z = (Math.random() - 0.5) * 0.4;
+    const corpseGroundY = this.world.getTerrainHeight(enemy.mesh.position.x, enemy.mesh.position.z);
+    enemy.mesh.position.y = corpseGroundY + 0.12;
+    if (enemy.data.id === 'boss_dragonfang') {
+      this.bossCombatStates.delete(enemy.data.id);
+      this.bossManager?.setBossCombatActive('boss_dragonfang', false);
+      this.clearIgnisPhase2AuraParticles();
+    }
+
+    // Drop guaranteed boss & monster crafting materials + Batu Tempa
+    if (isBoss) {
+      const bossMat =
+        enemy.data.id === 'boss_jarrus'
+          ? MONSTER_MATERIALS.boss_jarrus
+          : enemy.data.id === 'boss_dragonfang'
+            ? MONSTER_MATERIALS.boss_ignis
+            : MONSTER_MATERIALS.boss_titan;
+      if (bossMat) {
+        this.spawnLootPickup(bossMat, enemy.mesh.position);
+      }
+      // Guaranteed 2x Enhance Stones on every World Boss kill
+      this.spawnLootPickup(MATERIAL_CATALOG.mat_enhance_stone, enemy.mesh.position);
+      this.spawnLootPickup(MATERIAL_CATALOG.mat_enhance_stone, enemy.mesh.position);
+      if (enemy.data.id === 'boss_titan' || enemy.data.id === 'boss_dragonfang') {
+        this.spawnLootPickup(MATERIAL_CATALOG.mat_obsidian_shard, enemy.mesh.position);
+      }
+    } else {
+      const material = MONSTER_MATERIALS[enemy.data.type];
+      if (material) {
+        this.spawnLootPickup(material, enemy.mesh.position);
+      }
+      const mobLevel = enemy.data.level || 1;
+      // Enhance Stones & Core Ore/Mana drops proportional to monster tier
+      const stoneChance = mobLevel >= 15 ? 0.34 : 0.18;
+      if (Math.random() <= stoneChance) {
+        this.spawnLootPickup(MATERIAL_CATALOG.mat_enhance_stone, enemy.mesh.position);
+      }
+      if (Math.random() <= 0.32) {
+        const secondaryMat =
+          enemy.data.type === 'skeleton_mage' || enemy.data.type === 'frost_wolf'
+            ? MATERIAL_CATALOG.mat_mana_crystal
+            : MATERIAL_CATALOG.mat_iron_ore;
+        this.spawnLootPickup(secondaryMat, enemy.mesh.position);
+      }
+      if (mobLevel >= 16 && Math.random() <= 0.18) {
+        this.spawnLootPickup(MATERIAL_CATALOG.mat_obsidian_shard, enemy.mesh.position);
+      }
+      // Cooking & Herbal Ingredients ready for Tavern Kitchen / Phase 3 Hunting
+      if ((enemy.data.type === 'frost_wolf' || enemy.data.type === 'swamp_crawler') && Math.random() <= 0.45) {
+        this.spawnLootPickup(COOKING_INGREDIENTS.mat_raw_meat, enemy.mesh.position);
+      } else if (enemy.data.type === 'goblin' && Math.random() <= 0.35) {
+        const dropCook = Math.random() < 0.5 ? COOKING_INGREDIENTS.mat_wheat_flour : COOKING_INGREDIENTS.mat_solaria_spice;
+        this.spawnLootPickup(dropCook, enemy.mesh.position);
+      } else if ((enemy.data.type === 'spider' || enemy.data.type === 'slime') && Math.random() <= 0.28) {
+        this.spawnLootPickup(COOKING_INGREDIENTS.mat_herbal_leaf, enemy.mesh.position);
+      }
+      // Occasional Potion drop from field monsters
+      if (Math.random() <= 0.12) {
+        const potDrop =
+          mobLevel >= 20
+            ? CONSUMABLE_CATALOG.potion_hp_medium
+            : Math.random() < 0.65
+              ? CONSUMABLE_CATALOG.potion_hp_small
+              : CONSUMABLE_CATALOG.potion_mp_small;
+        this.spawnLootPickup(potDrop, enemy.mesh.position);
+      }
+    }
+
+    // Additional chance-based loot drops (potions / equipment)
+    enemy.data.dropItems.forEach((drop) => {
+      if (drop?.item && Math.random() <= drop.chance) {
+        this.spawnLootPickup(drop.item, enemy.mesh.position);
+      }
+    });
+
+    // Update quest progress
+    this.callbacks.onUpdateQuests((quests) => {
+      return quests.map((q) => {
+        if (!q.completed && q.targetEnemy === enemy.data.type) {
+          const nextCount = q.currentCount + 1;
+          const completed = nextCount >= q.targetCount;
+          if (completed) {
+            this.callbacks.onAddFloatingText(`Misi Selesai: ${q.titleId}!`, '#69f0ae', 'crit');
+            soundManager.playChestOpen();
+          }
+          return { ...q, currentCount: nextCount, completed };
+        }
+        return q;
+      });
+    });
+
+    // Standard monsters respawn in 30 seconds; Bosses respawn in 180 seconds (3 minutes)
+    enemy.respawnTimer = enemy.data.type === 'boss' ? 180 : 30;
+    if (!enemy.spawnPos) {
+      enemy.spawnPos = new THREE.Vector3(...enemy.data.position);
+    }
+  }
+
+  private createLootPickupMesh(item: Item): THREE.Group {
+    const group = new THREE.Group();
+
+    const rarityColor =
+      item.rarity === 'legendary' ? 0xf59e0b :
+        item.rarity === 'epic' ? 0xa855f7 :
+          item.rarity === 'rare' ? 0x38bdf8 :
+            item.type === 'material' ? 0x10b981 : 0xd97706;
+
+    // Glowing core crystal
+    const gemGeo = new THREE.OctahedronGeometry(0.24, 0);
+    const gemMat = new THREE.MeshStandardMaterial({
+      color: rarityColor,
+      emissive: rarityColor,
+      emissiveIntensity: 0.8,
+      roughness: 0.15,
+      metalness: 0.85,
+      flatShading: true,
+    });
+    const gem = new THREE.Mesh(gemGeo, gemMat);
+    gem.position.y = 0.28;
+    group.add(gem);
+
+    // Glowing orbit ring
+    const ringGeo = new THREE.TorusGeometry(0.36, 0.03, 6, 16);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: rarityColor,
+      transparent: true,
+      opacity: 0.8,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.28;
+    group.add(ring);
+
+    // Ground projection circle
+    const glowGeo = new THREE.CircleGeometry(0.42, 12);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: rarityColor,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const glow = new THREE.Mesh(glowGeo, glowMat);
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.04;
+    group.add(glow);
+
+    return group;
+  }
+
+  private spawnLootPickup(item: Item, pos: THREE.Vector3) {
+    const mesh = this.createLootPickupMesh(item);
+    const offsetX = (Math.random() - 0.5) * 1.0;
+    const offsetZ = (Math.random() - 0.5) * 1.0;
+    const px = pos.x + offsetX;
+    const pz = pos.z + offsetZ;
+    const py = this.world.getTerrainHeight(px, pz);
+    mesh.position.set(px, py, pz);
+    this.scene.add(mesh);
+
+    this.activeLootPickups.push({
+      mesh,
+      item,
+      pos: new THREE.Vector3(px, py, pz),
+      creationTime: performance.now(),
+      collected: false,
+    });
+  }
+
+  private updateLootPickups(delta: number) {
+    if (this.activeLootPickups.length === 0) return;
+
+    const now = performance.now();
+    for (let i = this.activeLootPickups.length - 1; i >= 0; i--) {
+      const pickup = this.activeLootPickups[i];
+      if (pickup.collected) {
+        this.scene.remove(pickup.mesh);
+        this.activeLootPickups.splice(i, 1);
+        continue;
+      }
+
+      // Floating bobbing & rotation animation
+      pickup.mesh.rotation.y += delta * 2.2;
+      const bob = Math.sin((now - pickup.creationTime) * 0.004) * 0.08;
+      pickup.mesh.position.y = pickup.pos.y + bob;
+
+      // Distance check to player
+      const dist = this.playerPos.distanceTo(pickup.mesh.position);
+      if (dist < 2.6) {
+        pickup.collected = true;
+        this.callbacks.onAddItem(pickup.item);
+        soundManager.playChestOpen();
+        this.spawnSparks(pickup.mesh.position.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xfacc15, 8, 3.2);
+        this.callbacks.onAddFloatingText(`📦 +1 ${pickup.item.nameId}`, '#facc15', 'info');
+        this.scene.remove(pickup.mesh);
+        this.activeLootPickups.splice(i, 1);
+      } else if (now - pickup.creationTime > 90000) {
+        this.scene.remove(pickup.mesh);
+        this.activeLootPickups.splice(i, 1);
+      }
+    }
+  }
+
+  private animateEnemyWalk(enemy: (typeof this.enemies)[0], delta: number) {
+    if (enemy.data.id === 'boss_jarrus') {
+      // Controlled by BossManager Follow-the-Leader spine kinematics
+      return;
+    }
+    if (enemy.data.id === 'boss_dragonfang') {
+      if (enemy.parts.leftWing && enemy.parts.rightWing) {
+        const flap = Math.sin(enemy.walkCycle * 2);
+        enemy.parts.leftWing.rotation.z = flap * 0.35;
+        enemy.parts.rightWing.rotation.z = -flap * 0.35;
+        if (enemy.parts.leftElbow && enemy.parts.rightElbow) {
+          enemy.parts.leftElbow.rotation.z = Math.sin(enemy.walkCycle * 2 - 0.45) * 0.22;
+          enemy.parts.rightElbow.rotation.z = -Math.sin(enemy.walkCycle * 2 - 0.45) * 0.22;
+        }
+      }
+      if (enemy.parts.tail) {
+        enemy.parts.tail.rotation.y = Math.sin(enemy.walkCycle * 0.8) * 0.32;
+      }
+      if (Array.isArray(enemy.parts.tailSegments)) {
+        for (let tIdx = 0; tIdx < enemy.parts.tailSegments.length; tIdx++) {
+          const seg = enemy.parts.tailSegments[tIdx];
+          if (seg?.rotation) {
+            seg.rotation.y = Math.sin(enemy.walkCycle * 1.1 - tIdx * 0.45) * 0.14;
+          }
+        }
+      }
+      if (enemy.parts.jaw) {
+        enemy.parts.jaw.rotation.x = 0.08 + Math.max(0, Math.sin(enemy.walkCycle * 0.9)) * 0.12;
+      }
+      if (enemy.parts.frontLeftLeg && enemy.parts.frontRightLeg) {
+        enemy.parts.frontLeftLeg.rotation.x = Math.sin(enemy.walkCycle * 0.8) * 0.35;
+        enemy.parts.frontRightLeg.rotation.x = -Math.sin(enemy.walkCycle * 0.8) * 0.35;
+      }
+      if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+        enemy.parts.leftLeg.rotation.x = -Math.sin(enemy.walkCycle * 0.8) * 0.35;
+        enemy.parts.rightLeg.rotation.x = Math.sin(enemy.walkCycle * 0.8) * 0.35;
+      }
+      if (enemy.parts.neck) {
+        enemy.parts.neck.rotation.x = Math.sin(enemy.walkCycle * 0.6) * 0.1;
+      }
+      return;
+    }
+    if (enemy.data.type === 'slime' || enemy.data.type === 'magma_slime') {
+      enemy.mesh.position.y += Math.abs(Math.sin(enemy.walkCycle)) * 0.45;
+      const stretch = 1 + Math.sin(enemy.walkCycle * 2) * 0.15;
+      enemy.mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+    } else if (enemy.data.type === 'spider') {
+      for (let legIdx = 1; legIdx <= 8; legIdx++) {
+        const leg = enemy.parts[`leg${legIdx}`];
+        if (leg) {
+          leg.rotation.x = Math.sin(enemy.walkCycle * 2.2 + legIdx * 0.9) * 0.4;
+        }
+      }
+    } else if (enemy.data.id === 'boss_titan') {
+      const phase = enemy.walkCycle * 0.55;
+      const swing = Math.sin(phase);
+      if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+        enemy.parts.leftLeg.rotation.x = swing * 0.36;
+        enemy.parts.rightLeg.rotation.x = -swing * 0.36;
+      }
+      if (enemy.parts.leftArm && enemy.parts.rightArm) {
+        enemy.parts.leftArm.rotation.x = -swing * 0.34;
+        enemy.parts.rightArm.rotation.x = swing * 0.34;
+      }
+      if (enemy.parts.torso) {
+        const baseY = enemy.parts.baseTorsoY ?? 8.4;
+        enemy.parts.torso.position.y = baseY + Math.abs(Math.cos(phase)) * 0.35;
+        enemy.parts.torso.rotation.y = swing * 0.08;
+      }
+      const curSign = swing >= 0 ? 1 : -1;
+      if (enemy.lastStepSign !== undefined && curSign !== enemy.lastStepSign) {
+        const footSideOffset = curSign > 0 ? 1.95 : -1.95;
+        const rotY = enemy.mesh.rotation.y;
+        const footPos = new THREE.Vector3(
+          enemy.mesh.position.x + Math.cos(rotY) * footSideOffset,
+          enemy.mesh.position.y + 0.15,
+          enemy.mesh.position.z - Math.sin(rotY) * footSideOffset
+        );
+        this.spawnSparks(footPos, 0x9ca3af, 6, 3.2);
+        if (this.playerPos.distanceTo(enemy.mesh.position) <= 44.0) {
+          this.triggerCameraShake(0.14);
+        }
+      }
+      enemy.lastStepSign = curSign;
+    } else if (enemy.data.type === 'golem' || enemy.data.type === 'boss') {
+      if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+        enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.35;
+        enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.35;
+      }
+      if (enemy.parts.leftArm && enemy.parts.rightArm) {
+        enemy.parts.leftArm.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.4;
+        enemy.parts.rightArm.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.4;
+      }
+    } else if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+      enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle) * 0.5;
+      enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle) * 0.5;
+    }
+  }
+
+  private resetEnemyPose(enemy: (typeof this.enemies)[0]) {
+    if (enemy.data.id === 'boss_dragonfang' && this.bossManager) {
+      this.bossManager.resetDragonSkeletonPose(enemy);
+      enemy.mesh.rotation.y = enemy.spawnRotY ?? Math.PI;
+      return;
+    }
+    const s = enemy.data.id === 'boss_dragonfang' ? 4.2 : ((enemy.data.id === 'boss_jarrus' || enemy.data.id === 'boss_titan') ? 1.0 : (enemy.data.type === 'boss' ? 3.5 : (enemy.data.type === 'golem' ? 1.35 : 1.0)));
+    enemy.mesh.scale.set(s, s, s);
+    if (enemy.parts) {
+      if (enemy.data.id === 'boss_titan' && enemy.parts.torso) {
+        enemy.parts.torso.position.set(0, enemy.parts.baseTorsoY ?? 8.4, 0);
+        enemy.parts.torso.rotation.set(0, 0, 0);
+      }
+      if (enemy.parts.leftLeg) enemy.parts.leftLeg.rotation.set(0, 0, 0);
+      if (enemy.parts.rightLeg) enemy.parts.rightLeg.rotation.set(0, 0, 0);
+      if (enemy.parts.leftArm) enemy.parts.leftArm.rotation.set(0, 0, 0);
+      if (enemy.parts.rightArm) enemy.parts.rightArm.rotation.set(0, 0, 0);
+      for (let i = 1; i <= 8; i++) {
+        if (enemy.parts[`leg${i}`]) enemy.parts[`leg${i}`].rotation.set(0, 0, 0);
+      }
+    }
+  }
+
+  public respawnEnemy(enemy: (typeof this.enemies)[0], explicitHp?: number) {
+    // 1. Reset HP, dead flag, & all combat status flags BEFORE AI runs
+    enemy.data.isDead = false;
+    enemy.data.hp = explicitHp ?? enemy.data.maxHp;
+    enemy.respawnTimer = 0;
+    enemy.deathTimer = 0;
+    enemy.isReturning = false;
+    enemy.isAttacking = false;
+    enemy.attackCooldown = 0;
+    enemy.stunTimer = 0;
+    enemy.slowTimer = 0;
+    enemy.brittleTimer = 0;
+    enemy.armorBreakTimer = 0;
+    enemy.velocity?.set(0, 0, 0);
+
+    // 2. Hard reset root transform & facing orientation (fixes crooked/tilted corpse after Ignis respawn)
+    const spawn = enemy.spawnPos || new THREE.Vector3(...enemy.data.position);
+    const spawnY = this.world.getTerrainHeight(spawn.x, spawn.z);
+    enemy.mesh.position.set(spawn.x, spawnY, spawn.z);
+    enemy.mesh.quaternion.identity();
+    enemy.mesh.rotation.order = 'XYZ';
+    enemy.mesh.rotation.set(0, enemy.spawnRotY ?? 0, 0);
+    const s = enemy.data.id === 'boss_dragonfang' ? 4.2 : ((enemy.data.id === 'boss_jarrus' || enemy.data.id === 'boss_titan') ? 1.0 : (enemy.data.type === 'boss' ? 3.5 : (enemy.data.type === 'golem' ? 1.35 : 1.0)));
+    enemy.mesh.scale.set(s, s, s);
+    enemy.mesh.visible = true;
+
+    // 3. Hard reset skeleton pose, Phase 1 materials, weather, and aura particles for Bosses
+    this.resetEnemyPose(enemy);
+    const isBoss =
+      enemy.data.type === 'boss' ||
+      enemy.data.id === 'boss_dragonfang' ||
+      enemy.data.id === 'boss_jarrus' ||
+      enemy.data.id === 'boss_titan';
+    if (isBoss) {
+      this.bossCombatStates.delete(enemy.data.id);
+      this.bossManager?.resetBoss(enemy.data.id, enemy);
+      if (enemy.data.id === 'boss_dragonfang') {
+        this.clearIgnisPhase2AuraParticles();
+      }
+    }
+
+    if (!this.scene.children.includes(enemy.mesh)) {
+      this.scene.add(enemy.mesh);
+    }
+
+    this.spawnShockwaveRing(new THREE.Vector3(spawn.x, spawnY + 0.1, spawn.z), isBoss ? 0xef4444 : 0x22c55e, isBoss ? 6.5 : 3.2, 0.8);
+    this.spawnHitStarburst(new THREE.Vector3(spawn.x, spawnY + 1.2, spawn.z), isBoss ? 0xff4500 : 0x4ade80, 2.2);
+
+    if (isBoss) {
+      this.callbacks.onAddFloatingText(`🔥 [BOSS RESPAWN] ${enemy.data.nameId} telah bangkit kembali!`, '#ef4444', 'crit');
+    }
+  }
+
+  private checkInteract(): boolean {
+    if (this.triggerActiveInteriorPortal()) {
+      return true;
+    }
+
+    // Execute nearby active prompt action (doors, portals, altars, NPCs, chests) immediately upon [F] key press
+    if (this.currentPromptAction) {
+      this.currentPromptAction();
+      return true;
+    }
+
+    const activeRoom = this.world?.interiorManager?.activeRoom ?? null;
+    if (activeRoom) {
+      for (const npc of activeRoom.npcs) {
+        if (npc.interactable === false) continue;
+        const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
+        if (dist < 4.2) {
+          this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+          this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
+          return true;
+        }
+      }
+      for (const chest of activeRoom.chests) {
+        if (!chest.opened) {
+          const dist = this.playerPos.distanceTo(new THREE.Vector3(...chest.position));
+          if (dist < 3.4) {
+            this.openChest(chest);
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Check all interactable NPCs in the village and world
+    if (this.world.npcs && this.world.npcs.length > 0) {
+      for (const npc of this.world.npcs) {
+        if (npc.interactable === false) continue;
+        const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
+        if (dist < 4.0) {
+          this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+          this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
+          return true;
+        }
+      }
+    } else if (this.world.npc) {
+      const distToNpc = this.playerPos.distanceTo(
+        new THREE.Vector3(...this.world.npc.position)
+      );
+      if (distToNpc < 4.0) {
+        this.callbacks.onInteractNPC(this.world.npc.id, this.world.npc.id);
+        return true;
+      }
+    }
+
+    // Check Chests distance
+    for (const chest of this.world.chests) {
+      if (!chest.opened) {
+        const dist = this.playerPos.distanceTo(
+          new THREE.Vector3(...chest.position)
+        );
+        if (dist < 3.0) {
+          this.openChest(chest);
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Calculates movement vector from WASD/Arrow keys or Virtual Joystick relative to Camera angle.
+   * If no input is active, defaults to player's facing direction.
+   */
+  private getPlayerMovementDirection(): THREE.Vector3 {
+    if (this.mobileAimActiveSlot === 'dash' && this.mobileAimNormalized.active && this.mobileAimWorldDir.lengthSq() > 0.01) {
+      return this.mobileAimWorldDir.clone().normalize();
+    }
+    const camAngle = this.cameraAngleH;
+    const fwdX = -Math.sin(camAngle);
+    const fwdZ = -Math.cos(camAngle);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    let inputForward = 0;
+    let inputRight = 0;
+
+    if (this.isKeyPressed('w', 'keyw', 'arrowup')) inputForward += 1;
+    if (this.isKeyPressed('s', 'keys', 'arrowdown')) inputForward -= 1;
+    if (this.isKeyPressed('d', 'keyd', 'arrowright')) inputRight += 1;
+    if (this.isKeyPressed('a', 'keya', 'arrowleft')) inputRight -= 1;
+
+    const joyX = this.joystickVector.x || 0;
+    const joyY = this.joystickVector.y || 0;
+    const joyMag = Math.hypot(joyX, joyY);
+    if (joyMag > 0.12) {
+      inputRight += joyX;
+      inputForward -= joyY;
+    }
+
+    const moveDirX = fwdX * inputForward + rightX * inputRight;
+    const moveDirZ = fwdZ * inputForward + rightZ * inputRight;
+    const mag = Math.hypot(moveDirX, moveDirZ);
+
+    if (mag > 0.08) {
+      return new THREE.Vector3(moveDirX / mag, 0, moveDirZ / mag);
+    }
+
+    // Default to player mesh facing direction
+    return new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+  }
+
+  /**
+   * Ray-AABB continuous intersection test in 2D (XZ plane)
+   * Used for Blink Raycast obstacle collision (walls, buildings)
+   */
+  private intersectRayAABB2D(
+    px: number, pz: number,
+    dx: number, dz: number,
+    minX: number, maxX: number,
+    minZ: number, maxZ: number
+  ): number | null {
+    let tmin = -Infinity;
+    let tmax = Infinity;
+
+    if (Math.abs(dx) > 1e-6) {
+      const tx1 = (minX - px) / dx;
+      const tx2 = (maxX - px) / dx;
+      tmin = Math.max(tmin, Math.min(tx1, tx2));
+      tmax = Math.min(tmax, Math.max(tx1, tx2));
+    } else {
+      if (px < minX || px > maxX) return null;
+    }
+
+    if (Math.abs(dz) > 1e-6) {
+      const tz1 = (minZ - pz) / dz;
+      const tz2 = (maxZ - pz) / dz;
+      tmin = Math.max(tmin, Math.min(tz1, tz2));
+      tmax = Math.min(tmax, Math.max(tz1, tz2));
+    } else {
+      if (pz < minZ || pz > maxZ) return null;
+    }
+
+    if (tmax >= tmin && tmax > 0) {
+      return tmin > 0 ? tmin : tmax;
+    }
+    return null;
+  }
+
+  /**
+   * Ray-Circle intersection test in 2D (XZ plane)
+   * Used for Blink Raycast obstacle collision (pillars, fountain, towers)
+   */
+  private intersectRayCircle2D(
+    px: number, pz: number,
+    dx: number, dz: number,
+    cx: number, cz: number,
+    radius: number
+  ): number | null {
+    const ox = px - cx;
+    const oz = pz - cz;
+    const a = dx * dx + dz * dz;
+    const b = 2 * (ox * dx + oz * dz);
+    const c = ox * ox + oz * oz - radius * radius;
+    const discr = b * b - 4 * a * c;
+    if (discr < 0) return null;
+    const sqrtD = Math.sqrt(discr);
+    const t1 = (-b - sqrtD) / (2 * a);
+    const t2 = (-b + sqrtD) / (2 * a);
+    if (t1 > 0) return t1;
+    if (t2 > 0) return t2;
+    return null;
+  }
+
+  // Prevents player from passing through buildings and obstacles
+  private resolveCollisions(candidateX: number, candidateZ: number): { x: number; z: number } {
+    const activeRoom = this.world?.interiorManager?.activeRoom ?? null;
+    if (activeRoom) {
+      const playerRadius = 0.65;
+      let resX = candidateX;
+      let resZ = candidateZ;
+      const inActiveStair = Boolean(
+        activeRoom.stairZones?.some((sz) => {
+          const curY = this.playerPos.y;
+          const minY = Math.min(sz.startY, sz.endY);
+          const maxY = Math.max(sz.startY, sz.endY);
+          if (curY < minY - 1.2 || curY > maxY + 1.4) return false;
+          if (sz.kind === 'linear') {
+            const mX = sz.axis === 'x' ? 0.8 : 0.2;
+            const mZ = sz.axis === 'z' ? 0.8 : 0.2;
+            return resX >= sz.minX - mX && resX <= sz.maxX + mX && resZ >= sz.minZ - mZ && resZ <= sz.maxZ + mZ;
+          }
+          const dxS = resX - sz.centerX;
+          const dzS = resZ - sz.centerZ;
+          const distR = Math.hypot(dxS, dzS);
+          if (distR < sz.minR - 0.15 || distR > sz.maxR + 0.15) return false;
+          const ang = Math.atan2(dzS, -dxS);
+          return ang >= sz.startAngle - 0.22 && ang <= sz.endAngle + 0.22;
+        })
+      );
+      for (let pass = 0; pass < 2; pass++) {
+        for (const col of activeRoom.colliders) {
+          if (
+            inActiveStair &&
+            (col.isStairFoundation ||
+              col.label?.includes('Fondasi') ||
+              col.label?.includes('Tepi Lubang Tangga'))
+          ) {
+            continue;
+          }
+          const playerMinY = this.playerPos.y;
+          const playerMaxY = playerMinY + 1.8;
+          if (col.maxY !== undefined && playerMinY >= col.maxY - 0.25) continue;
+          if (col.minY !== undefined && playerMaxY <= col.minY + 0.1) continue;
+          if (col.type === 'circle' && col.x !== undefined && col.z !== undefined && col.radius !== undefined) {
+            const dx = resX - col.x;
+            const dz = resZ - col.z;
+            const minDist = col.radius + playerRadius;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < minDist * minDist) {
+              const dist = Math.sqrt(distSq) || 0.001;
+              const overlap = minDist - dist;
+              resX += (dx / dist) * overlap;
+              resZ += (dz / dist) * overlap;
+            }
+          } else if (
+            col.type === 'box' &&
+            col.minX !== undefined &&
+            col.maxX !== undefined &&
+            col.minZ !== undefined &&
+            col.maxZ !== undefined
+          ) {
+            const closestX = Math.max(col.minX, Math.min(resX, col.maxX));
+            const closestZ = Math.max(col.minZ, Math.min(resZ, col.maxZ));
+            const dx = resX - closestX;
+            const dz = resZ - closestZ;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < playerRadius * playerRadius) {
+              const dist = Math.sqrt(distSq);
+              if (dist > 0.0001) {
+                const overlap = playerRadius - dist;
+                resX += (dx / dist) * overlap;
+                resZ += (dz / dist) * overlap;
+              } else {
+                const left = Math.abs(resX - col.minX);
+                const right = Math.abs(col.maxX - resX);
+                const top = Math.abs(resZ - col.minZ);
+                const bottom = Math.abs(col.maxZ - resZ);
+                const minEdge = Math.min(left, right, top, bottom);
+                if (minEdge === left) resX = col.minX - playerRadius;
+                else if (minEdge === right) resX = col.maxX + playerRadius;
+                else if (minEdge === top) resZ = col.minZ - playerRadius;
+                else resZ = col.maxZ + playerRadius;
+              }
+            }
+          }
+        }
+        const clamped = activeRoom.clampInsideWalls(resX, resZ, playerRadius);
+        resX = clamped.x;
+        resZ = clamped.z;
+      }
+      return { x: resX, z: resZ };
+    }
+
+    if (!this.world.colliders || this.world.colliders.length === 0) {
+      return { x: candidateX, z: candidateZ };
+    }
+
+    const playerRadius = 0.65;
+    let resX = candidateX;
+    let resZ = candidateZ;
+
+    // Two-pass resolution cleanly eliminates corner catching and penetrating walls
+    const inInterior = this.playerPos.y < -10;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const col of (this.world?.interiorManager?.activeRoom?.colliders ?? this.world.colliders)) {
+        const isInteriorCollider = col.maxY !== undefined && col.maxY < 0;
+        if (inInterior !== isInteriorCollider) continue;
+
+        // Check vertical height bounds (prevents collider bleed between stacked interior floors)
+        const extPlayerMinY = this.playerPos.y;
+        const extPlayerMaxY = extPlayerMinY + 1.8;
+        if (col.minY !== undefined && extPlayerMaxY <= col.minY + 0.1) continue;
+        if (col.maxY !== undefined && extPlayerMinY >= col.maxY - 0.25) continue;
+
+        if (
+          col.type === 'box' &&
+          col.minX !== undefined &&
+          col.maxX !== undefined &&
+          col.minZ !== undefined &&
+          col.maxZ !== undefined
+        ) {
+          const bMinX = col.minX - playerRadius;
+          const bMaxX = col.maxX + playerRadius;
+          const bMinZ = col.minZ - playerRadius;
+          const bMaxZ = col.maxZ + playerRadius;
+
+          if (resX >= bMinX && resX <= bMaxX && resZ >= bMinZ && resZ <= bMaxZ) {
+            const dLeft = Math.abs(resX - bMinX);
+            const dRight = Math.abs(bMaxX - resX);
+            const dBottom = Math.abs(resZ - bMinZ);
+            const dTop = Math.abs(bMaxZ - resZ);
+
+            const minD = Math.min(dLeft, dRight, dBottom, dTop);
+            if (minD === dLeft) resX = bMinX;
+            else if (minD === dRight) resX = bMaxX;
+            else if (minD === dBottom) resZ = bMinZ;
+            else resZ = bMaxZ;
+          }
+        } else if (
+          col.type === 'circle' &&
+          col.x !== undefined &&
+          col.z !== undefined &&
+          col.radius !== undefined
+        ) {
+          const dx = resX - col.x;
+          const dz = resZ - col.z;
+          const dist = Math.hypot(dx, dz);
+          const minDist = col.radius + playerRadius;
+
+          if (dist < minDist) {
+            if (dist > 0.001) {
+              resX = col.x + (dx / dist) * minDist;
+              resZ = col.z + (dz / dist) * minDist;
+            } else {
+              resX = col.x + minDist;
+            }
+          }
+        }
+      }
+    }
+
+    // Penyelarasan Perimeter Dinding Silinder Interior Mage Tower (Menjamin karakter tidak bisa tembus dinding)
+    if (isInsideMageTowerInterior(this.playerPos.x, this.playerPos.y, this.playerPos.z)) {
+      const constrained = constrainToMageTowerInterior(resX, resZ, playerRadius);
+      resX = constrained.x;
+      resZ = constrained.z;
+    }
+
+    return { x: resX, z: resZ };
+  }
+
+  private openChest(chest: WorldObjects['chests'][0]) {
+    chest.opened = true;
+    soundManager.playChestOpen();
+
+    // Animate lid rotating open
+    let rot = 0;
+    const lidAnim = setInterval(() => {
+      rot += 0.12;
+      chest.lid.rotation.x = -rot;
+      if (rot >= Math.PI / 1.7) {
+        clearInterval(lidAnim);
+      }
+    }, 30);
+
+    // Pick a random reward from chest pool
+    const itemIndex = Math.floor(Math.random() * CHEST_LOOT_POOL.length);
+    const rewardItem = CHEST_LOOT_POOL[itemIndex];
+    const goldFound = 35 + Math.floor(Math.random() * 50);
+
+    this.callbacks.onAddItem(rewardItem);
+    this.callbacks.onUpdateStats((stats) => ({ ...stats, gold: stats.gold + goldFound }));
+    this.callbacks.onAddFloatingText(`Peti Terbuka: ${rewardItem.name}!`, '#ffd700', 'crit');
+    this.callbacks.onAddFloatingText(`+${goldFound} Gold`, '#ffca28', 'exp');
+  }
+
+  private updatePlayer(delta: number) {
+    if (this.isSpectatorMode) {
+      this.updateSpectatorMovement(delta);
+      return;
+    }
+
+    // Freeze velocity & gravity during teleport transition grace period (prevents falling through void)
+    if (this.interiorTransitionCooldown > 0) {
+      this.interiorTransitionCooldown = Math.max(0, this.interiorTransitionCooldown - delta);
+    }
+
+    if (this.menuMode === 'gameplay' && !this.isTransitioningInterior && this.world?.interiorManager) {
+      const hitPortal = this.world.interiorManager.findClosestPortal(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      if (this.interiorRearmLocked) {
+        if (!hitPortal) {
+          this.interiorRearmLocked = false;
+        }
+        this.interiorAutoDwellTimer = 0;
+      } else if (this.interiorTransitionCooldown <= 0 && hitPortal && hitPortal.dist <= hitPortal.portal.autoRadius) {
+        this.interiorAutoDwellTimer += delta;
+        if (this.interiorAutoDwellTimer >= 0.4) {
+          this.interiorAutoDwellTimer = 0;
+          this.executePortalTransition(hitPortal.portal);
+          return;
+        }
+      } else {
+        this.interiorAutoDwellTimer = 0;
+      }
+    } else {
+      this.interiorAutoDwellTimer = 0;
+    }
+
+    if (this.teleportGraceTimer > 0) {
+      this.teleportGraceTimer -= delta;
+      this.playerVel.set(0, 0, 0);
+      this.isGrounded = true;
+      const activeGraceRoom = this.world?.interiorManager?.activeRoom ?? null;
+      if (activeGraceRoom) {
+        this.playerPos.y = activeGraceRoom.getFloorHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      } else if (isInsideMageTowerInterior(this.playerPos.x, this.playerPos.y, this.playerPos.z)) {
+        this.playerPos.y = getMageTowerFloorHeight(this.playerPos.y);
+      }
+      this.playerMesh.group.position.copy(this.playerPos);
+      return;
+    }
+
+    // Mage Glacial Barrage: Hold-to-Aim interactive aiming frame & strafe walk
+    if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
+      this.updateGlacialAimFrame(delta);
+    }
+
+    // Mobile Right-Thumb Drag Aim live per-frame sync (maintains aim while running / turning camera)
+    if (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active) {
+      if (this.mobileAimActiveSlot === 'basic' && this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+        this.updateMobileBowAimFrame(32.0, 0xfbbf24);
+      } else if (this.mobileAimActiveSlot === 'dash') {
+        const dashDist = this.charClass === 'mage' ? 12.0 : this.charClass === 'rogue' ? 9.5 : 4.5;
+        this.updateMobileDashAimFrame(dashDist);
+      } else if (this.mobileAimActiveSlot === 'ult' && this.charClass === 'mage') {
+        this.updateMobileStarfallAimFrame();
+      } else if (this.mobileAimActiveSlot === 'skill1' && this.charClass === 'warrior') {
+        this.updateMobileDashAimFrame(11.0);
+      } else if (this.mobileAimActiveSlot === 'ult' && this.charClass === 'warrior') {
+        this.updateMobileDashAimFrame(22.0);
+      }
+    }
+
+    // Hunter Bow: Hold-to-Aim progressive bow charge (>= 0.20s)
+    if (this.isHoldingBowAttack && this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      const holdDuration = (performance.now() - this.bowPressStartTime) / 1000;
+      if (holdDuration >= 0.20) {
+        this.isAimingBow = true;
+        this.bowChargeRatio = Math.min(1.0, (holdDuration - 0.20) / 0.65);
+        this.callbacks.onBowAimChange?.(true, this.bowChargeRatio);
+      }
+    }
+
+    // Hunter Bow Skill 1 (Q): Panah Rajawali Astral hold-to-charge (>= 220ms)
+    if (this.astralEagleAimState.isCharging && !this.astralEagleAimState.cancelled && this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      this.updateAstralEagleChargeFrame(delta);
+    }
+
+    // Hunter Bow Ultimate (F): Hold-to-Aim interactive Badai Panah Agung frame
+    if (this.isAimingArrowVolley) {
+      this.updateAimArrowVolleyFrame(delta);
+    }
+
+    // Casting State Handling (Movement Lock & Starfall Channeling - image_68.png)
+    // Casting State Handling (Movement Lock & Starfall Channeling)
+    if (this.isCasting) {
+      this.castingTimer += delta;
+      const progress = Math.min(1.0, this.castingTimer / this.castingDuration);
+      this.callbacks.onCastingUpdate?.({
+        isCasting: true,
+        progress,
+        text: `${this.castingSkillName || 'Casting'}... ${this.castingDuration.toFixed(1)}s`,
+      });
+
+      // Strict movement lock: velocity is 0, player strictly grounded to terrain
+      this.playerVel.x = 0;
+      this.playerVel.y = 0;
+      this.playerVel.z = 0;
+      const groundY = getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+      this.playerPos.y = groundY;
+      this.isGrounded = true;
+      this.playerMesh.group.position.copy(this.playerPos);
+
+      // Aimable tracking: allow player to steer facing direction during Glacial Barrage 0.45s cast
+      if (this.castingSkillName === 'Glacial Crystal Barrage') {
+        const inputForward = (this.isKeyPressed('w', 'arrowup') ? 1 : 0) - (this.isKeyPressed('s', 'arrowdown') ? 1 : 0) + (this.joystickVector?.y || 0);
+        const inputRight = (this.isKeyPressed('d', 'arrowright') ? 1 : 0) - (this.isKeyPressed('a', 'arrowleft') ? 1 : 0) + (this.joystickVector?.x || 0);
+        const camFwdX = -Math.sin(this.cameraAngleH);
+        const camFwdZ = -Math.cos(this.cameraAngleH);
+        const camRightX = Math.cos(this.cameraAngleH);
+        const camRightZ = -Math.sin(this.cameraAngleH);
+        const aimDirX = camFwdX * inputForward + camRightX * inputRight;
+        const aimDirZ = camFwdZ * inputForward + camRightZ * inputRight;
+        if (Math.hypot(aimDirX, aimDirZ) > 0.08) {
+          const targetAngle = Math.atan2(aimDirX, aimDirZ);
+          let diff = targetAngle - this.playerRotationY;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.playerRotationY += diff * 16 * delta;
+        } else {
+          // If no directional input, smoothly follow camera facing forward direction
+          const camFacingAngle = Math.atan2(camFwdX, camFwdZ);
+          let diff = camFacingAngle - this.playerRotationY;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.playerRotationY += diff * 12 * delta;
+        }
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+      }
+
+      // Celestial Apocalypse / Starfall Casting pose:
+      // Kaki berdiri tegak, badan condong mantap, dan kedua tangan mengangkat tongkat ke atas
+      if (this.charClass === 'mage' && this.playerMesh) {
+        this.playerMesh.leftLeg.rotation.set(0, 0, 0);
+        this.playerMesh.rightLeg.rotation.set(0, 0, 0);
+        this.playerMesh.body.rotation.set(-0.06, 0, 0);
+        // Lengan Kanan & Kiri: Mengangkat tongkat sihir ke langit menyalurkan energi kosmis
+        this.playerMesh.rightArm.rotation.set(-Math.PI * 0.85, -0.15, -0.20);
+        this.playerMesh.leftArm.rotation.set(-Math.PI * 0.70, 0.15, 0.20);
+        // Orientasi Tongkat: Bagian kristal dan cincin menunjuk tegak ke langit
+        this.playerMesh.weapon.rotation.set(Math.PI, 0, 0);
+        this.playerMesh.head.rotation.x = -0.35;
+      }
+
+      if (this.castingTimer >= this.castingDuration) {
+        if (this.castingSkillName === 'Glacial Crystal Barrage') {
+          this.completeGlacialCrystalBarrageCasting();
+        } else {
+          this.completeCelestialApocalypseCasting();
+        }
+      }
+      return;
+    }
+
+    if (this.isControlsLocked) {
+      this.playerVel.x = 0;
+      this.playerVel.z = 0;
+      this.playerVel.y -= 22 * delta;
+      this.playerPos.y += this.playerVel.y * delta;
+      const activeRoomLocked = this.world?.interiorManager?.activeRoom ?? null;
+      const groundY = activeRoomLocked
+        ? this.getActiveGroundHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z)
+        : getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+      if (this.playerPos.y <= groundY) {
+        if (!this.isGrounded && this.playerVel.y < -3.5 && this.charClass === 'warrior') {
+          soundManager.playSkillLompatLand();
+          this.spawnFootstepVfx('dust');
+        }
+        this.playerPos.y = groundY;
+        this.playerVel.y = 0;
+        this.isGrounded = true;
+      }
+      this.playerMesh.group.position.copy(this.playerPos);
+      return;
+    }
+
+    // 1. Calculate camera horizontal plane vectors
+    // Camera forward is from camera position towards player position on XZ plane
+    const camFwdX = this.playerPos.x - this.camera.position.x;
+    const camFwdZ = this.playerPos.z - this.camera.position.z;
+    const camLen = Math.hypot(camFwdX, camFwdZ);
+    const fwdX = camLen > 0.001 ? camFwdX / camLen : 0;
+    const fwdZ = camLen > 0.001 ? camFwdZ / camLen : -1;
+
+    // Camera right vector is perpendicular in XZ plane (rotate fwd by 90deg clockwise)
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    // 2. Read inputs (WASD, Arrow keys, Virtual Joystick)
+    let inputForward = 0; // W = forward (+), S = backward (-)
+    let inputRight = 0;   // D = right (+), A = left (-)
+
+    if (this.isKeyPressed('w', 'keyw', 'arrowup')) inputForward += 1;
+    if (this.isKeyPressed('s', 'keys', 'arrowdown')) inputForward -= 1;
+    if (this.isKeyPressed('d', 'keyd', 'arrowright')) inputRight += 1;
+    if (this.isKeyPressed('a', 'keya', 'arrowleft')) inputRight -= 1;
+
+    // Add joystick input (up on joystick is negative Y, meaning forward)
+    // Enforce deadzone so micro-drift never causes walking
+    const joyX = this.joystickVector.x || 0;
+    const joyY = this.joystickVector.y || 0;
+    const joyMag = Math.hypot(joyX, joyY);
+    if (joyMag > 0.12) {
+      inputRight += joyX;
+      inputForward -= joyY;
+    }
+
+    // 3. Compose world-space movement vector
+    let moveDirX = fwdX * inputForward + rightX * inputRight;
+    let moveDirZ = fwdZ * inputForward + rightZ * inputRight;
+    if (this.bossManager?.playerDebuffs?.isStunned) {
+      this.playerVel.x = 0;
+      this.playerVel.z = 0;
+      return;
+    }
+
+    const inputMagnitude = Math.hypot(moveDirX, moveDirZ);
+    const isMoving = inputMagnitude > 0.08;
+    this.isMoving = isMoving;
+
+    this.swimSurfaceHopCooldown = Math.max(0, this.swimSurfaceHopCooldown - delta);
+    const elapsedTimeNow = this.clock.getElapsedTime();
+    const activeRoomPre = this.world?.interiorManager?.activeRoom ?? null;
+    const walkableGroundPre = activeRoomPre
+      ? this.getActiveGroundHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z)
+      : getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+
+    const wInfo = this.world?.waterSystem?.getWaterInfoAt(
+      this.playerPos.x,
+      this.playerPos.z,
+      elapsedTimeNow,
+      { isInInterior: Boolean(activeRoomPre), walkableSurfaceY: walkableGroundPre }
+    );
+
+    if (!wInfo || !wInfo.inWater || activeRoomPre) {
+      if (this.isSwimming) {
+        this.isSwimming = false;
+        setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
+        if (this.charClass === 'rogue' && this.wasWeaponDrawnBeforeSwim) {
+          this.isWeaponDrawn = true;
+          this.syncHunterWeaponModel();
+          this.callbacks.onWeaponDrawnChange?.(true);
+        }
+        if (this.playerMesh?.group) {
+          this.playerMesh.group.rotation.x = 0;
+          this.playerMesh.group.rotation.z = 0;
+        }
+        if (this.playerMesh?.head) {
+          this.playerMesh.head.rotation.x = 0;
+        }
+      }
+      this.isWadingWater = false;
+      this.activeWaterType = 'none';
+      this.activeWaterFlowX = 0;
+      this.activeWaterFlowZ = 0;
+    } else {
+      this.activeWaterSurfaceY = wInfo.surfaceY;
+      this.activeWaterType = wInfo.waterType;
+      this.activeWaterFlowX = wInfo.flowDirX;
+      this.activeWaterFlowZ = wInfo.flowDirZ;
+
+      const jumpingOut = this.playerVel.y > 0.25 && this.playerPos.y > wInfo.surfaceY - 0.55;
+      if (!this.isSwimming) {
+        if (wInfo.depth > 0.85 && this.playerPos.y <= wInfo.surfaceY + 0.15 && !jumpingOut) {
+          const entryVelY = this.playerVel.y;
+          this.isSwimming = true;
+          this.isWadingWater = false;
+          this.isGrounded = false;
+          this.isAttacking = false;
+          this.isChargingAttack = false;
+          this.isDashing = false;
+          this.wasWeaponDrawnBeforeSwim = this.isWeaponDrawn;
+          if (this.charClass === 'rogue' && this.isWeaponDrawn) {
+            this.isWeaponDrawn = false;
+            this.syncHunterWeaponModel();
+            this.callbacks.onWeaponDrawnChange?.(false);
+          }
+          setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
+          this.playerVel.y = Math.max(-2.5, entryVelY * 0.25);
+
+          if (entryVelY < -3.0) {
+            this.world?.waterSystem?.spawnSplashBurst(this.playerPos.x, wInfo.surfaceY, this.playerPos.z, 14, 1.35, 1.3);
+            this.world?.waterSystem?.spawnRipple(this.playerPos.x, this.playerPos.z, wInfo.surfaceY, wInfo.waterType, 4.8, 0.9);
+            soundManager.playWaterSplash(1.25);
+          } else {
+            this.world?.waterSystem?.spawnSplashBurst(this.playerPos.x, wInfo.surfaceY, this.playerPos.z, 7, 0.9, 1.0);
+            this.world?.waterSystem?.spawnRipple(this.playerPos.x, this.playerPos.z, wInfo.surfaceY, wInfo.waterType, 3.6, 0.75);
+            soundManager.playWaterSplash(0.75);
+          }
+        } else {
+          this.isWadingWater = wInfo.depth > 0.05 && wInfo.depth <= 0.85 && this.playerPos.y <= wInfo.surfaceY + 0.25;
+        }
+      } else {
+        if (wInfo.depth < 0.72) {
+          this.isSwimming = false;
+          this.isWadingWater = wInfo.depth > 0.05;
+          setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
+          if (this.charClass === 'rogue' && this.wasWeaponDrawnBeforeSwim) {
+            this.isWeaponDrawn = true;
+            this.syncHunterWeaponModel();
+            this.callbacks.onWeaponDrawnChange?.(true);
+          }
+          if (this.playerMesh?.group) {
+            this.playerMesh.group.rotation.x = 0;
+            this.playerMesh.group.rotation.z = 0;
+          }
+          if (this.playerMesh?.head) {
+            this.playerMesh.head.rotation.x = 0;
+          }
+        } else {
+          this.isWadingWater = false;
+        }
+      }
+    }
+
+    const activeBuffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+
+    let baseSpeed = 7.0;
+    if (this.charClass === 'warrior') baseSpeed = 6.8;
+    else if (this.charClass === 'mage') baseSpeed = 7.3;
+    else if (this.charClass === 'rogue') {
+      baseSpeed = 8.8;
+      const setMoveBonus = this.equippedWeaponsState.setBonus?.moveSpeedBonus || 0;
+      if (setMoveBonus > 0) {
+        baseSpeed *= 1 + setMoveBonus;
+      }
+    }
+    baseSpeed *= activeBuffs.moveSpeedMult;
+
+    if (this.speedBuffTimer > 0) {
+      this.speedBuffTimer -= delta;
+      baseSpeed += 3.2;
+    }
+
+    // Sprint detection (land sprint vs deep-swim sprint)
+    const isShiftPressed = this.isKeyPressed('shift', 'shiftleft', 'shiftright');
+    const joyDist = Math.hypot(this.joystickVector.x, this.joystickVector.y);
+    const isJoySprint = joyDist > 0.80;
+    const hasStamina = this.playerStamina > 0;
+
+    if (this.isSwimming) {
+      if (isMoving && (isShiftPressed || isJoySprint) && hasStamina) {
+        this.isSprinting = true;
+        this.sprintDrainAccum += delta * 14 * activeBuffs.staminaCostMult;
+        if (this.sprintDrainAccum >= 1.0) {
+          const drain = Math.floor(this.sprintDrainAccum);
+          this.sprintDrainAccum -= drain;
+          this.callbacks.onUpdateStats((s) => ({
+            ...s,
+            stamina: Math.max(0, s.stamina - drain),
+          }));
+        }
+      } else {
+        this.isSprinting = false;
+        this.sprintDrainAccum = 0;
+      }
+    } else if (
+      !this.isAimGlacialActive &&
+      !this.isAimingBow &&
+      !this.isChargingAstralEagle &&
+      !this.isAimingArrowVolley &&
+      (this.charClass === 'warrior' || this.charClass === 'rogue' || this.charClass === 'mage') &&
+      isMoving &&
+      (isShiftPressed || isJoySprint) &&
+      hasStamina &&
+      !this.isDashing &&
+      !this.isChargingAttack
+    ) {
+      this.isSprinting = true;
+      this.sprintDrainAccum += delta * 12 * activeBuffs.staminaCostMult;
+      if (this.sprintDrainAccum >= 1.0) {
+        const drain = Math.floor(this.sprintDrainAccum);
+        this.sprintDrainAccum -= drain;
+        this.callbacks.onUpdateStats((s) => ({
+          ...s,
+          stamina: Math.max(0, s.stamina - drain),
+        }));
+      }
+
+      // Spawning Mage Astral Glide Magical Energy & Wind Stream
+      if (this.charClass === 'mage') {
+        this.spawnMageAstralGlideStream();
+      }
+    } else {
+      this.isSprinting = false;
+      this.sprintDrainAccum = 0;
+    }
+
+    // Sinkronkan stance senjata Pemburu (Siaga vs Handless tanpa override Sprint/Swim)
+    if (this.charClass === 'rogue' && !this.isSwimming) {
+      this.syncHunterWeaponModel();
+    }
+
+    // Cek zona Danau Lahar Kaldera Naga (radius 53.3..89.2 di luar jembatan & koridor masuk utara)
+    const distCalderaLava = Math.hypot(this.playerPos.x - 40, this.playerPos.z - 840);
+    const onCalderaBridge = isPointOnBridgeDeck(this.playerPos.x, this.playerPos.z, 0.3);
+    const inNorthBridgeEntry =
+      Math.abs(this.playerPos.x - 40) <= 5.4 && this.playerPos.z >= 742 && this.playerPos.z <= 795;
+    const inLavaMoatZone =
+      distCalderaLava >= 53.3 &&
+      distCalderaLava <= 89.2 &&
+      !onCalderaBridge &&
+      !inNorthBridgeEntry;
+    const isWadingInLava = inLavaMoatZone && this.playerPos.y <= 0.65;
+
+    let targetSpeed = baseSpeed;
+    if (this.isSwimming) {
+      targetSpeed = (this.isSprinting ? 9.0 : 5.8) * activeBuffs.swimSpeedMult;
+      if (this.bossManager?.playerDebuffs?.isSlowed) {
+        targetSpeed *= activeBuffs.coldResist ? 0.8 : 0.6;
+      }
+    } else if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
+      targetSpeed = baseSpeed * 0.55; // 55% normal movement speed while aiming Glacial Barrage
+    } else if (this.isAimingBow || this.isChargingAstralEagle || this.astralEagleAimState.isCharging) {
+      targetSpeed = baseSpeed * 0.65; // Strafe walk 65% speed while aiming / charging Hunter Bow
+    } else if (this.isAimingArrowVolley || this.arrowVolleyAimState.isCharging) {
+      targetSpeed = baseSpeed * 0.65; // Strafe walk 65% speed while aiming Ultimate Badai Panah Agung
+    } else {
+      if (this.isPlayerStealthed) {
+        targetSpeed *= 1.20; // Stealth Bom Asap: +20% Movement Speed
+      }
+      if (this.bossManager?.playerDebuffs?.isSlowed) {
+        // Sup Hangat Pegunungan (coldResist) menipiskan efek perlambatan dingin/slow dari -50% ke -22%
+        targetSpeed *= activeBuffs.coldResist ? 0.78 : 0.5;
+      }
+      if (isWadingInLava) {
+        targetSpeed *= 0.70; // Hambatan gerak lahar kental -30% (tetap bisa lompat/dash keluar)
+      } else if (this.isWadingWater) {
+        targetSpeed *= 0.88; // Shallow wading resistance (Zone 1)
+      }
+      if (this.isDashing) {
+        targetSpeed = this.charClass === 'rogue' ? 24.0 : this.charClass === 'warrior' ? 19.0 : 16.0;
+      } else {
+        if (this.isSprinting) {
+          targetSpeed *= (this.charClass === 'mage' ? 1.65 : 1.45); // Mage: Kecepatan gerak meningkat 1.65x lipat saat Terbang Cepat (Astral Glide)
+        }
+        if (isPointOnRoad(this.playerPos.x, this.playerPos.z)) {
+          // Buff Pergerakan Jalur Jalan (Movement Speed +15% saat berlari di atas jalan raya/setapak)
+          targetSpeed *= 1.15;
+        }
+      }
+    }
+
+    if (this.cataclysmicLeaping || this.isGaleVaulting) {
+      // Pertahankan momentum dorongan horizontal lompatan parabola Cataclysmic Leap / Gale Vault tanpa ditimpa input WASD / rapid stop
+    } else if (isMoving) {
+      // Normalize movement direction
+      moveDirX /= inputMagnitude;
+      moveDirZ /= inputMagnitude;
+
+      this.playerVel.x = moveDirX * targetSpeed;
+      this.playerVel.z = moveDirZ * targetSpeed;
+
+      const isAimingNow =
+        this.isAimGlacialActive ||
+        this.glacialAimState.isCharging ||
+        this.isAimingBow ||
+        this.isHoldingBowAttack ||
+        this.isChargingAstralEagle ||
+        this.astralEagleAimState.isCharging ||
+        this.isAimingArrowVolley ||
+        this.arrowVolleyAimState.isCharging ||
+        (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active);
+
+      // Rotate player mesh smoothly to facing direction or keep right-thumb drag aim orientation
+      if (isAimingNow) {
+        if (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active && this.mobileAimWorldDir.lengthSq() > 0.01) {
+          this.playerRotationY = Math.atan2(this.mobileAimWorldDir.x, this.mobileAimWorldDir.z);
+        } else {
+          const camFwdX = -Math.sin(this.cameraAngleH);
+          const camFwdZ = -Math.cos(this.cameraAngleH);
+          this.playerRotationY = Math.atan2(camFwdX, camFwdZ);
+        }
+        if (this.playerMesh?.group) {
+          this.playerMesh.group.rotation.y = this.playerRotationY;
+        }
+        if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
+          this.mageBankingRoll = THREE.MathUtils.lerp(this.mageBankingRoll, 0, Math.min(1.0, delta * 8.0));
+        }
+      } else {
+        // Player mesh front faces +Z (0, 0, 1), so angle is Math.atan2(moveDirX, moveDirZ)
+        const targetAngle = Math.atan2(moveDirX, moveDirZ);
+        let angleDiff = targetAngle - this.playerRotationY;
+        while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+        while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+        this.playerRotationY += angleDiff * 16 * delta;
+
+        // Kemiringan samping (banking roll) saat berbelok di udara bagi Mage
+        if (this.charClass === 'mage' && this.isSprinting) {
+          const desiredRoll = Math.max(-0.25, Math.min(0.25, angleDiff * 0.7));
+          this.mageBankingRoll = THREE.MathUtils.lerp(this.mageBankingRoll, desiredRoll, Math.min(1.0, delta * 10.0));
+        } else {
+          this.mageBankingRoll = THREE.MathUtils.lerp(this.mageBankingRoll, 0, Math.min(1.0, delta * 8.0));
+        }
+      }
+
+      // Spawn movement footsteps & swim SFX (water ripples spawned after position integration below)
+      if (this.isSwimming) {
+        this.swimStrokeSfxTimer -= delta;
+        if (this.swimStrokeSfxTimer <= 0) {
+          this.swimStrokeSfxTimer = this.isSprinting ? 0.34 : 0.48;
+          soundManager.playSwimStroke(this.isSprinting);
+        }
+      } else if (this.isGrounded && !this.isWadingWater) {
+        this.footstepTimer -= delta;
+        if (this.footstepTimer <= 0) {
+          this.footstepTimer = this.charClass === 'rogue' ? 0.22 : 0.32;
+          this.spawnFootstepVfx(this.charClass === 'mage' ? 'arcane' : this.charClass === 'rogue' ? 'shadow' : 'dust');
+        }
+      }
+    } else {
+      // Rapid stop: clamp velocity to 0 immediately when no movement input is active (kecuali Gale Vault)
+      if (!this.isGaleVaulting) {
+        this.playerVel.x *= 0.4;
+        this.playerVel.z *= 0.4;
+        if (Math.abs(this.playerVel.x) < 0.04) this.playerVel.x = 0;
+        if (Math.abs(this.playerVel.z) < 0.04) this.playerVel.z = 0;
+      }
+      if (
+        this.isAimGlacialActive ||
+        this.glacialAimState.isCharging ||
+        this.isAimingBow ||
+        this.isHoldingBowAttack ||
+        this.isChargingAstralEagle ||
+        this.astralEagleAimState.isCharging ||
+        this.isAimingArrowVolley ||
+        (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active)
+      ) {
+        if (this.mobileAimActiveSlot !== null && this.mobileAimNormalized.active && this.mobileAimWorldDir.lengthSq() > 0.01) {
+          this.playerRotationY = Math.atan2(this.mobileAimWorldDir.x, this.mobileAimWorldDir.z);
+        } else {
+          const camFwdX = -Math.sin(this.cameraAngleH);
+          const camFwdZ = -Math.cos(this.cameraAngleH);
+          this.playerRotationY = Math.atan2(camFwdX, camFwdZ);
+        }
+        if (this.playerMesh?.group) {
+          this.playerMesh.group.rotation.y = this.playerRotationY;
+        }
+      }
+      this.mageBankingRoll = THREE.MathUtils.lerp(this.mageBankingRoll, 0, Math.min(1.0, delta * 8.0));
+    }
+
+    // 4. Calculate movement with building collisions & cliff/stair climbing physics
+    const oldX = this.playerPos.x;
+    const oldZ = this.playerPos.z;
+    const activeRoomStart = this.world?.interiorManager?.activeRoom ?? null;
+    const currentGroundY = activeRoomStart
+      ? this.getActiveGroundHeight(oldX, this.playerPos.y, oldZ)
+      : getSolidGroundHeight(oldX, oldZ, this.playerPos.y);
+
+    let nextX = oldX + this.playerVel.x * delta;
+    let nextZ = oldZ + this.playerVel.z * delta;
+    if (this.isSwimming && this.activeWaterType === 'river') {
+      nextX += this.activeWaterFlowX * 2.2 * delta;
+      nextZ += this.activeWaterFlowZ * 2.2 * delta;
+    }
+
+    // 4a. Resolve building and obstacle colliders (no passing through buildings)
+    const resolved = this.resolveCollisions(nextX, nextZ);
+    nextX = resolved.x;
+    nextZ = resolved.z;
+
+    // 4b. Terrain slope & Interior step-up / Cliff climbing physics
+    const targetGroundY = this.getActiveGroundHeight(nextX, this.playerPos.y, nextZ);
+    const heightDiff = targetGroundY - currentGroundY;
+    const horizDist = Math.hypot(nextX - oldX, nextZ - oldZ);
+    const slope = horizDist > 0.001 ? heightDiff / horizDist : 0;
+
+    if (activeRoomStart) {
+      // Interior multi-floor traversal: allow smooth ramps & stairs up to maxStepUp = 0.85
+      const interiorMaxStepUp = 0.85;
+      if (heightDiff > interiorMaxStepUp) {
+        const canMantle = !this.isGrounded && (this.playerPos.y + 1.4 >= targetGroundY);
+        if (!canMantle) {
+          const resXOnly = this.resolveCollisions(oldX + this.playerVel.x * delta, oldZ);
+          const hDiffX = this.getActiveGroundHeight(resXOnly.x, this.playerPos.y, oldZ) - currentGroundY;
+
+          const resZOnly = this.resolveCollisions(oldX, oldZ + this.playerVel.z * delta);
+          const hDiffZ = this.getActiveGroundHeight(oldX, this.playerPos.y, resZOnly.z) - currentGroundY;
+
+          if (hDiffX <= interiorMaxStepUp && Math.abs(this.playerVel.x) > 0.05) {
+            nextX = resXOnly.x;
+            nextZ = oldZ;
+          } else if (hDiffZ <= interiorMaxStepUp && Math.abs(this.playerVel.z) > 0.05) {
+            nextX = oldX;
+            nextZ = resZOnly.z;
+          } else {
+            nextX = oldX;
+            nextZ = oldZ;
+            this.playerVel.x *= 0.5;
+            this.playerVel.z *= 0.5;
+          }
+        }
+      }
+    } else if (heightDiff > 1.3 && slope > 3.2) {
+      // Normal hill slopes and mountain inclines can be traversed smoothly; sheer cliff wall!
+      const canMantle = !this.isGrounded && (this.playerPos.y + 1.4 >= targetGroundY);
+
+      if (!canMantle) {
+        // Slide smoothly along the cliff face instead of completely locking up
+        const resXOnly = this.resolveCollisions(oldX + this.playerVel.x * delta, oldZ);
+        const hDiffX = this.getActiveGroundHeight(resXOnly.x, this.playerPos.y, oldZ) - currentGroundY;
+
+        const resZOnly = this.resolveCollisions(oldX, oldZ + this.playerVel.z * delta);
+        const hDiffZ = this.getActiveGroundHeight(oldX, this.playerPos.y, resZOnly.z) - currentGroundY;
+
+        if (hDiffX <= 0.95 && Math.abs(this.playerVel.x) > 0.05) {
+          nextX = resXOnly.x;
+          nextZ = oldZ;
+        } else if (hDiffZ <= 0.95 && Math.abs(this.playerVel.z) > 0.05) {
+          nextX = oldX;
+          nextZ = resZOnly.z;
+        } else {
+          // Blocked horizontally against the sheer wall
+          nextX = oldX;
+          nextZ = oldZ;
+          this.playerVel.x *= 0.5;
+          this.playerVel.z *= 0.5;
+        }
+      }
+    } else if (heightDiff > 0.18 && slope > 1.5) {
+      // Climbing a steep hill: slight realistic incline resistance
+      this.playerVel.x *= 0.96;
+      this.playerVel.z *= 0.96;
+    }
+
+    const activeRoom = this.world?.interiorManager?.activeRoom ?? null;
+
+    if (activeRoom) {
+      // Interior Physics Isolation: clamp strictly to interior walls & skip outdoor world bounds/zones
+      const clampedRoomPos = activeRoom.clampInsideWalls(nextX, nextZ, 0.65);
+      this.playerPos.x = clampedRoomPos.x;
+      this.playerPos.z = clampedRoomPos.z;
+    } else {
+      // Expanded World boundary constraints
+      if (nextX < WORLD_BOUNDS.minX + 5) nextX = WORLD_BOUNDS.minX + 5;
+      if (nextX > WORLD_BOUNDS.maxX - 5) nextX = WORLD_BOUNDS.maxX - 5;
+      if (nextZ < WORLD_BOUNDS.minZ + 5) nextZ = WORLD_BOUNDS.minZ + 5;
+      if (nextZ > WORLD_BOUNDS.maxZ - 5) nextZ = WORLD_BOUNDS.maxZ - 5;
+
+      this.playerPos.x = nextX;
+      this.playerPos.z = nextZ;
+
+      // Check quest discovery for Fortress Village Val-Kragor
+      if (Math.hypot(nextX - 520, nextZ - 10) <= 50) {
+        this.callbacks.onUpdateQuests((quests) => {
+          return quests.map((q) => {
+            if (q.id === 'quest_discover_valkragor' && !q.completed) {
+              this.callbacks.onAddFloatingText('Quest Selesai: Menemukan Benteng Val-Kragor!', '#69f0ae', 'crit');
+              soundManager.playChestOpen();
+              return { ...q, currentCount: 1, completed: true };
+            }
+            return q;
+          });
+        });
+      }
+
+      // Automatic Invisible Town Zone Trigger (Sanctuary, Val-Kragor, Astraea auto-respawn and map waypoint unlock)
+      this.checkInvisibleTownZones();
+
+      // Check quest discovery for Grand Imperial Kingdom of Astraea
+      if (Math.hypot(nextX - 575, nextZ - -495) <= 110) {
+        this.callbacks.onUpdateQuests((quests) => {
+          return quests.map((q) => {
+            if (q.id === 'quest_discover_astraea' && !q.completed) {
+              this.callbacks.onAddFloatingText('👑 Wilayah Ditemukan: Ibukota Kerajaan Emas Astraea!', '#facc15', 'crit');
+              soundManager.playLevelUp();
+              return { ...q, currentCount: 1, completed: true };
+            }
+            return q;
+          });
+        });
+      }
+    }
+
+    // Gravity
+    this.playerVel.y -= 22 * delta;
+    this.playerPos.y += this.playerVel.y * delta;
+
+    if (activeRoom) {
+      const roomFloorY = this.getActiveGroundHeight(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      if (this.playerPos.y <= roomFloorY + 0.15) {
+        this.playerPos.y = roomFloorY;
+        this.playerVel.y = 0;
+        this.isGrounded = true;
+      } else if (this.isGrounded && this.playerPos.y - roomFloorY < 0.78) {
+        // Keep downward movement smoothly snapped to interior spiral stairs & ramps
+        this.playerPos.y = roomFloorY;
+        this.playerVel.y = 0;
+      }
+      const constrained = activeRoom.clampInsideWalls(this.playerPos.x, this.playerPos.z, 0.65);
+      this.playerPos.x = constrained.x;
+      this.playerPos.z = constrained.z;
+      const liveFloorLabel = activeRoom.getFloorLabel(this.playerPos.y);
+      const liveX = Math.round(this.playerPos.x);
+      const liveZ = Math.round(this.playerPos.z);
+      const liveSig = `${activeRoom.id}:${liveFloorLabel}:${liveX}:${liveZ}`;
+      if (liveSig !== this.lastInteriorRoomSig) {
+        this.lastInteriorRoomSig = liveSig;
+        this.callbacks.onInteriorRoomChange?.({
+          id: activeRoom.id,
+          roomName: activeRoom.name,
+          floorLabel: liveFloorLabel,
+          localX: liveX,
+          localZ: liveZ,
+          canExit: true,
+        });
+      }
+    } else {
+      // Solid walkable surface collision (terrain + bridges + docks + altars + stairs) and Buoyancy Swimming
+      const rawGroundY = getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+      const groundY = inLavaMoatZone && rawGroundY < -0.15 ? -0.15 : rawGroundY;
+      if (this.isSwimming) {
+        const shoulderSubmerge = this.charClass === 'rogue' ? 1.38 : 1.64;
+        const targetFloatY = isMoving
+          ? this.activeWaterSurfaceY - (this.charClass === 'rogue' ? 0.68 : 0.78)
+          : this.activeWaterSurfaceY - shoulderSubmerge;
+        const hoppingOut = this.playerVel.y > 0.25 && this.playerPos.y > targetFloatY + 0.12;
+        if (!hoppingOut) {
+          this.playerPos.y = THREE.MathUtils.lerp(
+            this.playerPos.y,
+            Math.max(groundY + 0.04, targetFloatY),
+            Math.min(1, delta * 9.0)
+          );
+          this.playerVel.y = 0;
+          this.isGrounded = false;
+        } else if (this.playerPos.y <= groundY) {
+          this.playerPos.y = groundY;
+          this.playerVel.y = 0;
+        }
+      } else {
+        if (this.playerPos.y <= groundY) {
+          this.playerPos.y = groundY;
+          this.playerVel.y = 0;
+          this.isGrounded = true;
+        } else if (this.isGrounded && this.playerPos.y - groundY < 0.78) {
+          // Snap to ground on gentle slope/stair descents to prevent floating down hills & steps
+          this.playerPos.y = groundY;
+          this.playerVel.y = 0;
+        }
+      }
+    }
+
+    // Absolute ground floor clamp: prevent sinking into terrain/surfaces during delta spike or steep slope descents
+    if (!activeRoom) {
+      const rawFloorY = getSolidGroundHeight(this.playerPos.x, this.playerPos.z, this.playerPos.y);
+      const minFloorY = inLavaMoatZone && rawFloorY < -0.15 ? -0.15 : rawFloorY;
+      if (this.playerPos.y < minFloorY) {
+        this.playerPos.y = minFloorY;
+        this.playerVel.y = 0;
+        if (!this.isSwimming) {
+          this.isGrounded = true;
+        }
+      }
+    }
+
+    // Sistem Hazard Damage Danau Lahar Kaldera (-18 HP tiap 0.5 detik, hormati God Mode & permukaan solid jembatan)
+    if (!activeRoom && inLavaMoatZone && this.playerPos.y <= 0.65) {
+      this.lavaDamageTimer += delta;
+      if (this.lavaDamageTimer >= 0.5) {
+        this.lavaDamageTimer -= 0.5;
+        this.spawnSparks(
+          new THREE.Vector3(this.playerPos.x, Math.max(0.15, this.playerPos.y + 0.25), this.playerPos.z),
+          0xff5722,
+          10,
+          4.5
+        );
+        soundManager.playHit();
+        if (!this.devSettings.godMode) {
+          this.callbacks.onUpdateStats((stats) => {
+            // Mengabaikan sebagian armor (~12% defense) agar lahar terasa mematikan ~18 HP
+            const rawLavaDmg = Math.max(12, 18 - Math.round(stats.baseDefense * 0.12));
+            const finalLavaDmg = Math.max(0, this.absorbDamageWithShield(rawLavaDmg).remainingDamage);
+            const nextHp = Math.max(0, stats.hp - finalLavaDmg);
+            if (finalLavaDmg > 0) {
+              this.callbacks.onAddFloatingText(`🔥 TERBAKAR LAHAR! -${finalLavaDmg}`, '#ff3d00', 'damage');
+              this.handlePlayerTookDamage(finalLavaDmg);
+            }
+            if (nextHp <= 0) {
+              this.respawnPlayerAtLastVisitedTown();
+              return {
+                ...stats,
+                hp: stats.maxHp,
+                mp: stats.maxMp,
+                stamina: stats.maxStamina,
+                gold: Math.max(0, stats.gold - 10),
+              };
+            }
+            return { ...stats, hp: nextHp };
+          });
+        } else {
+          this.callbacks.onAddFloatingText('🔥 KEBAL LAHAR (GOD MODE)!', '#38bdf8', 'info');
+        }
+      }
+    } else {
+      this.lavaDamageTimer = 0;
+    }
+
+    // Cataclysmic Leap Slam: Deteksi pendaratan presisi saat menyentuh tanah
+    if (this.cataclysmicLeaping && this.isGrounded && !this.cataclysmicLanded) {
+      this.triggerCataclysmicLandingImpact();
+    }
+
+    // Spawn water ripples strictly locked to actual world playerPos after movement integration
+    if (!activeRoom && (this.isSwimming || (this.isGrounded && this.isWadingWater && isMoving))) {
+      const liveWater = this.world?.waterSystem?.getWaterInfoAt(
+        this.playerPos.x,
+        this.playerPos.z,
+        elapsedTimeNow,
+        { isInInterior: false }
+      );
+      const exactSurfaceY = liveWater && liveWater.inWater ? liveWater.surfaceY : this.activeWaterSurfaceY;
+      const exactWaterType = liveWater && liveWater.inWater ? liveWater.waterType : this.activeWaterType;
+      this.activeWaterSurfaceY = exactSurfaceY;
+
+      if (this.isSwimming) {
+        this.waterRippleTimer -= delta;
+        if (this.waterRippleTimer <= 0) {
+          this.waterRippleTimer = isMoving ? (this.isSprinting ? 0.18 : 0.26) : 0.55;
+          this.world?.waterSystem?.spawnRipple(
+            this.playerPos.x,
+            this.playerPos.z,
+            exactSurfaceY,
+            exactWaterType,
+            isMoving ? (this.isSprinting ? 2.9 : 2.4) : 2.1,
+            isMoving ? 0.52 : 0.72
+          );
+          if (isMoving) {
+            this.world?.waterSystem?.spawnSplashBurst(
+              this.playerPos.x,
+              exactSurfaceY,
+              this.playerPos.z,
+              this.isSprinting ? 5 : 3,
+              this.isSprinting ? 0.85 : 0.62,
+              0.74
+            );
+          }
+        }
+      } else if (this.isWadingWater && isMoving) {
+        this.footstepTimer -= delta;
+        if (this.footstepTimer <= 0) {
+          this.footstepTimer = 0.28;
+          this.world?.waterSystem?.spawnRipple(
+            this.playerPos.x,
+            this.playerPos.z,
+            exactSurfaceY,
+            exactWaterType,
+            2.1,
+            0.55
+          );
+          this.world?.waterSystem?.spawnSplashBurst(
+            this.playerPos.x,
+            exactSurfaceY,
+            this.playerPos.z,
+            4,
+            0.70,
+            0.68
+          );
+          soundManager.playWaterStep();
+        }
+      }
+    }
+
+    if (this.isSwimming && this.playerMesh) {
+      this.swimTime += delta;
+      if (this.charClass === 'warrior') {
+        animateKnightSwim(
+          this.playerMesh,
+          this.swimTime,
+          this.playerPos.y,
+          this.playerRotationY,
+          isMoving,
+          this.isSprinting,
+          this.playerPos.x,
+          this.playerPos.z,
+          this.activeWaterSurfaceY
+        );
+      } else if (this.charClass === 'mage') {
+        animateMageSwim(
+          this.playerMesh,
+          this.swimTime,
+          this.playerPos.y,
+          this.playerRotationY,
+          isMoving,
+          this.isSprinting,
+          this.playerPos.x,
+          this.playerPos.z,
+          this.activeWaterSurfaceY
+        );
+      } else {
+        animateHunterSwim(
+          this.playerMesh,
+          this.swimTime,
+          this.playerPos.y,
+          this.playerRotationY,
+          isMoving,
+          this.isSprinting,
+          this.playerPos.x,
+          this.playerPos.z,
+          this.activeWaterSurfaceY
+        );
+      }
+    } else {
+    // Update mesh position and rotation (KUNCI MUTLAK: X=0, Z=0 kecuali Astral Glide Mage dan Gale Vault Pemburu)
+    this.playerMesh.group.position.copy(this.playerPos);
+    if (this.charClass !== 'mage') {
+      if (this.isGaleVaulting) {
+        const progress = THREE.MathUtils.clamp((0.45 - this.galeVaultTimer) / 0.45, 0, 1);
+        const flipAngle = -Math.PI * 2 * progress;
+        this.playerMesh.group.rotation.set(flipAngle, this.playerRotationY, 0);
+      } else {
+        this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+      }
+    }
+    if (this.playerMesh.rotation) {
+      if (this.isGaleVaulting) {
+        const progress = THREE.MathUtils.clamp((0.45 - this.galeVaultTimer) / 0.45, 0, 1);
+        const flipAngle = -Math.PI * 2 * progress;
+        this.playerMesh.rotation.set(flipAngle, this.playerRotationY, 0);
+      } else {
+        this.playerMesh.rotation.set(0, this.playerRotationY, 0);
+      }
+    }
+
+    // Role-specific posture offsets
+    if (this.charClass === 'mage') {
+      this.playerMesh.group.rotation.order = 'YXZ';
+      const isAstralGlide = this.isSprinting && isMoving && this.playerStamina > 0;
+      const targetHover = isAstralGlide ? 0.45 + Math.sin(this.walkTime * 7.0) * 0.08 : 0.0;
+      this.mageHoverOffsetY = THREE.MathUtils.lerp(this.mageHoverOffsetY, targetHover, Math.min(1.0, delta * 8.0));
+      this.playerMesh.group.position.y += this.mageHoverOffsetY;
+
+      if (this.mageLandingCrouchTimer > 0) {
+        this.mageLandingCrouchTimer = Math.max(0, this.mageLandingCrouchTimer - delta);
+        const crouchRatio = this.mageLandingCrouchTimer / 0.15;
+        this.playerMesh.group.position.y -= 0.10 * crouchRatio;
+      }
+
+      // Kemiringan badan dikendalikan di animateMageWalk (body.rotation.x = 0.42 rad)
+      this.playerMesh.group.rotation.y = this.playerRotationY;
+      this.playerMesh.group.rotation.x = 0;
+      const targetRoll = isAstralGlide ? this.mageBankingRoll : 0.0;
+      this.playerMesh.group.rotation.z = THREE.MathUtils.lerp(this.playerMesh.group.rotation.z, targetRoll, Math.min(1.0, delta * 8.0));
+    } else if (this.charClass === 'rogue') {
+      // Kunci orientasi root grup datar, sementara torso atas condong ke depan (+Z) saat sprint
+      if (!this.isGaleVaulting) {
+        this.playerMesh.group.rotation.x = 0;
+        this.playerMesh.group.rotation.z = 0;
+      }
+      if (this.playerMesh.body) {
+        const isSprintPosture = this.isSprinting && isMoving && this.playerStamina > 0;
+        this.playerMesh.body.rotation.x = isSprintPosture ? 0.36 : 0;
+        this.playerMesh.body.rotation.z = 0;
+        this.playerMesh.body.position.y = isSprintPosture ? 1.16 : 1.18;
+        this.playerMesh.body.position.z = isSprintPosture ? 0.06 : 0;
+      }
+    } else if (this.charClass === 'warrior') {
+      // Requirement 5: Stabilitas postur tegak lurus tanpa tilt/roll goyang saat bergerak, lari, maupun berputar
+      this.playerMesh.group.rotation.x = 0;
+      this.playerMesh.group.rotation.z = 0;
+      this.playerMesh.body.rotation.x = 0;
+      this.playerMesh.body.rotation.z = 0;
+    } else {
+      this.playerMesh.group.rotation.x = 0;
+      this.playerMesh.group.rotation.z = 0;
+    }
+
+    // Limb animations
+    if (isMoving) {
+      const walkFreq = this.charClass === 'rogue' ? 15 : this.charClass === 'mage' ? 8 : 10;
+      this.walkTime += delta * walkFreq;
+
+      if (this.charClass === 'warrior') {
+        // Penghalusan Animasi Berjalan Ksatria (Smooth Knight Walk):
+        const kWalkFreq = this.isSprinting ? 9 : 6;
+        const walkTime = this.clock.getElapsedTime() * kWalkFreq;
+        animateKnightWalk(this.playerMesh, walkTime, this.playerPos.y, this.isAttacking || this.isChargingAttack);
+        this.playerMesh.body.position.y = 1.48;
+        this.playerMesh.body.rotation.z = 0;
+        if (!this.isAttacking) {
+          this.playerMesh.body.rotation.y = 0;
+        }
+        this.playerMesh.cape.rotation.x = (this.isSprinting ? 0.60 : 0.30) + Math.sin(walkTime * 0.5) * 0.15;
+      } else if (this.charClass === 'mage') {
+        // Heroic Blocky Low-Poly Mage Walk Cycle & Floating Sprint Locomotion
+        const isAstralGlide = this.isSprinting && this.playerStamina > 0;
+        const walkTime = this.clock.getElapsedTime();
+        animateMageWalk(this.playerMesh, walkTime, this.playerPos.y + this.mageHoverOffsetY, true, this.isAttacking, isAstralGlide);
+      } else if (this.charClass === 'rogue') {
+        if (
+          this.hunterWeaponMode === 'bow' &&
+          !this.isAimingArrowVolley &&
+          (this.isChargingAstralEagle || this.astralEagleAimState.isCharging)
+        ) {
+          this.walkCycle = (this.walkCycle || 0) + delta * 8.5;
+          animateHunterBowAim(
+            this.playerMesh,
+            this.isChargingAstralEagle ? this.astralEagleChargeRatio : 0.25,
+            true,
+            this.walkCycle,
+            delta,
+            true,
+            true
+          );
+        } else if (
+          this.hunterWeaponMode === 'bow' &&
+          !this.isAimingArrowVolley &&
+          (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
+        ) {
+          this.walkCycle = (this.walkCycle || 0) + delta * 8.5;
+          animateHunterBowAim(
+            this.playerMesh,
+            this.isAimingBow ? this.bowChargeRatio : this.isHoldingBowAttack ? 0.25 : 0.42,
+            true,
+            this.walkCycle,
+            delta,
+            this.isAimingBow || this.isHoldingBowAttack
+          );
+        } else {
+          const isHunterSprint = this.isSprinting && isMoving && this.playerStamina > 0;
+          const moveSpeed = this.isSprinting ? 1.75 : 1.0;
+          // Frekuensi dinaikkan 1.45x saat lari cepat agar tapakan kaki lincah membelah angin
+          const stepFrequency = this.isSprinting ? 19.5 : 13.5;
+          this.walkCycle = (this.walkCycle || 0) + delta * stepFrequency * moveSpeed;
+
+          // Ayunan kaki kiri & kanan (phase sin(walkCycle) 180° berlawanan lengan)
+          const legSwing = Math.sin(this.walkCycle);
+          const armSwing = Math.cos(this.walkCycle);
+
+          const lerpFactor = Math.min(1, delta * 12.0);
+          if (isHunterSprint) {
+            // ========================================================================
+            // POSTUR & ANIMASI LARI CEPAT AGILE ASSASSIN (DYNAMIC FORWARD LEAN & ATHLETIC PUMP)
+            // ========================================================================
+            // 1. Stride cepat lebar (±0.88 rad) dengan tekukan lutut atletis & pantulan vertikal halus
+            this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, legSwing * 0.88, 0.35);
+            this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, -legSwing * 0.88, 0.35);
+            if (this.playerMesh.leftKnee) {
+              this.playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.82 : 0.18;
+            }
+            if (this.playerMesh.rightKnee) {
+              this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.82 : 0.18;
+            }
+            const sprintBob = Math.abs(Math.sin(this.walkCycle)) * 0.06;
+            this.playerMesh.group.position.y = this.playerPos.y + sprintBob;
+
+            // 2. Ayunan lengan atletis natural (±0.75 rad, 180° berlawanan kaki, tanpa bias kaku ke belakang!)
+            // Catatan koordinat -Y: X negatif mengangkat lengan ke depan (+Z), X positif ke belakang (-Z).
+            if (!this.isAttacking) {
+              const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
+              const targetLeftArmX = isBowCarry ? -0.34 - legSwing * 0.14 : -0.14 - legSwing * 0.75;
+              const targetRightArmX = isBowCarry ? -0.14 + legSwing * 0.68 : -0.14 + legSwing * 0.75;
+              this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.x, targetLeftArmX, 0.35);
+              this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.16 : 0.10, lerpFactor);
+              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.14 : -0.10, lerpFactor);
+              this.playerMesh.leftArm.position.set(-0.325, 1.38, isBowCarry ? 0.14 : 0.13);
+
+              this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, targetRightArmX, 0.35);
+              this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, -0.10, lerpFactor);
+              this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, 0.10, lerpFactor);
+              this.playerMesh.rightArm.position.set(0.325, 1.38, 0.13);
+            }
+
+            // 3. Torso benar-benar condong ke DEPAN (+Z ~20.6° / 0.36 rad) & kepala mendongak (-0.22 rad) agar mata cyan lurus ke depan
+            if (this.playerMesh.body) {
+              this.playerMesh.body.rotation.reorder('YXZ');
+              this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0.36, lerpFactor);
+              this.playerMesh.body.position.set(
+                0,
+                THREE.MathUtils.lerp(this.playerMesh.body.position.y, 1.16, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.body.position.z, 0.06, lerpFactor)
+              );
+            }
+            if (this.playerMesh.head) {
+              this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, -0.22, lerpFactor);
+              this.playerMesh.head.position.set(
+                0,
+                THREE.MathUtils.lerp(this.playerMesh.head.position.y, 1.47, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.head.position.z, 0.12, lerpFactor)
+              );
+            }
+
+            // 4. Kibaran ekor jubah mengikuti kecepatan
+            if (this.playerMesh.cape) {
+              const targetCape = 0.48 + Math.abs(Math.sin(this.walkCycle * 0.5)) * 0.14;
+              this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(this.playerMesh.cape.rotation.x, targetCape, lerpFactor);
+            }
+
+            // 5. Speed lines angin tipis di belakang bahu, punggung & tumit (bebas kotak partikel pekat!)
+            this.hunterAfterimageSpawnTimer = 0;
+            this.sprintStreakTimer -= delta;
+            if (this.sprintStreakTimer <= 0) {
+              this.sprintStreakTimer = 0.045;
+              this.spawnSprintWindStreaks();
+            }
+          } else {
+            // Normal Walking (transisi lerp mulus walk <-> sprint <-> idle)
+            this.hunterAfterimageSpawnTimer = 0;
+            this.sprintStreakTimer = 0;
+            this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, legSwing * 0.75, 0.35);
+            this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, -legSwing * 0.75, 0.35);
+            if (this.playerMesh.leftKnee) {
+              this.playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.4 : 0;
+            }
+            if (this.playerMesh.rightKnee) {
+              this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.4 : 0;
+            }
+
+            if (!this.isAttacking) {
+              const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
+              this.playerMesh.leftArm.position.set(-0.325, 1.42, isBowCarry ? 0.05 : 0.02);
+              this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+              this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
+                this.playerMesh.leftArm.rotation.x,
+                isBowCarry ? -0.22 + armSwing * 0.12 : -0.32 + armSwing * 0.42,
+                0.3
+              );
+              this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, lerpFactor);
+              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.15 : 0, lerpFactor);
+              this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, -0.32 - armSwing * 0.42, 0.3);
+              this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, 0, lerpFactor);
+              this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, 0, lerpFactor);
+            }
+
+            if (this.playerMesh.body) {
+              this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, lerpFactor);
+              this.playerMesh.body.position.set(
+                0,
+                THREE.MathUtils.lerp(this.playerMesh.body.position.y, 1.18, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.body.position.z, 0, lerpFactor)
+              );
+            }
+            if (this.playerMesh.head) {
+              this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, lerpFactor), 0, 0);
+              this.playerMesh.head.position.set(
+                0,
+                THREE.MathUtils.lerp(this.playerMesh.head.position.y, 1.50, lerpFactor),
+                THREE.MathUtils.lerp(this.playerMesh.head.position.z, 0, lerpFactor)
+              );
+            }
+            if (this.playerMesh.cape) {
+              this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(
+                this.playerMesh.cape.rotation.x,
+                0.12 + Math.abs(Math.sin(this.walkCycle * 0.5)) * 0.08,
+                lerpFactor
+              );
+            }
+          }
+
+          if (!this.isGaleVaulting) {
+            this.playerMesh.group.rotation.x = 0;
+            this.playerMesh.group.rotation.z = 0;
+          }
+        }
+      } else {
+        const legSwing = Math.sin(this.walkTime) * 0.62;
+        this.playerMesh.leftLeg.rotation.x = legSwing;
+        this.playerMesh.rightLeg.rotation.x = -legSwing;
+
+        if (!this.isAttacking) {
+          this.playerMesh.leftArm.rotation.x = -0.5 - legSwing * 0.4;
+          this.playerMesh.rightArm.rotation.x = -0.5 + legSwing * 0.4;
+          this.playerMesh.leftArm.rotation.z = 0.25;
+          this.playerMesh.rightArm.rotation.z = -0.25;
+        }
+        this.playerMesh.cape.rotation.x = 0.35 + Math.sin(this.walkTime * 1.5) * 0.20;
+      }
+    } else {
+      if (this.charClass === 'warrior') {
+        this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, 0, 0.2);
+        this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, 0, 0.2);
+        this.playerMesh.group.rotation.z = 0;
+
+        // Breathing cycle halus saat diam
+        const breathe = Math.sin(this.clock.getElapsedTime() * 2.0) * 0.015;
+        this.playerMesh.body.position.y = THREE.MathUtils.lerp(this.playerMesh.body.position.y, 1.48 + breathe, 0.15);
+        if (!this.isAttacking) {
+          this.playerMesh.body.rotation.set(0, 0, 0);
+        }
+
+        if (!this.isAttacking && !this.isChargingAttack) {
+          // Lengan Kiri (Perisai): Tergenggam mantap di samping pinggang/dada luar
+          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, 0.15);
+          this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+
+          // Lengan Kanan (Pedang): Rileks di samping pinggang (Requirement 2)
+          this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
+            this.playerMesh.rightArm.rotation.x,
+            -0.28 + breathe * 0.1,
+            0.15
+          );
+          this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(
+            this.playerMesh.rightArm.rotation.y,
+            -0.15,
+            0.15
+          );
+          this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(
+            this.playerMesh.rightArm.rotation.z,
+            -0.22,
+            0.15
+          );
+          this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+          this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+          this.playerMesh.weapon.position.set(0, -0.04, 0.04);
+          this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
+        }
+      } else if (this.charClass === 'mage') {
+        // Heroic Blocky Low-Poly Mage Idle State (Subtle Breathing & Relaxed Staff/Grimoire Pose)
+        const walkTime = this.clock.getElapsedTime();
+        animateMageWalk(this.playerMesh, walkTime, this.playerPos.y + this.mageHoverOffsetY, false, this.isAttacking);
+      } else if (this.charClass === 'rogue') {
+        if (
+          this.hunterWeaponMode === 'bow' &&
+          !this.isAimingArrowVolley &&
+          (this.isChargingAstralEagle || this.astralEagleAimState.isCharging)
+        ) {
+          animateHunterBowAim(
+            this.playerMesh,
+            this.isChargingAstralEagle ? this.astralEagleChargeRatio : 0.25,
+            false,
+            0,
+            delta,
+            true,
+            true
+          );
+        } else if (
+          this.hunterWeaponMode === 'bow' &&
+          !this.isAimingArrowVolley &&
+          (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
+        ) {
+          animateHunterBowAim(
+            this.playerMesh,
+            this.isAimingBow ? this.bowChargeRatio : this.isHoldingBowAttack ? 0.25 : 0.42,
+            false,
+            0,
+            delta,
+            this.isAimingBow || this.isHoldingBowAttack
+          );
+        } else {
+          // Saat pemain melepas tombol arah (!this.isMoving):
+          // Lakukan lerp cepat (kecepatan 0.25) pada rotation.x kaki dan tangan kembali ke sudut 0 (posisi berdiri netral).
+          // Reset atau jeda walkCycle agar langkah tidak berhenti di pose kaki terbelah canggung.
+          this.walkCycle = 0;
+          this.hunterAfterimageSpawnTimer = 0;
+          this.sprintStreakTimer = 0;
+          const idleLerp = Math.min(1, delta * 12.0);
+          if (this.playerMesh.leftArm) {
+            this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+          }
+          if (this.playerMesh.rightArm) {
+            this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+          }
+          if (this.playerMesh.head) {
+            this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, idleLerp), 0, 0);
+            this.playerMesh.head.position.set(
+              0,
+              THREE.MathUtils.lerp(this.playerMesh.head.position.y, 1.50, idleLerp),
+              THREE.MathUtils.lerp(this.playerMesh.head.position.z, 0, idleLerp)
+            );
+          }
+          if (this.playerMesh.body) {
+            this.playerMesh.body.rotation.set(THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, idleLerp), 0, 0);
+          }
+
+          if (this.playerMesh.leftLeg) {
+            this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, 0, 0.25);
+            this.playerMesh.leftLeg.rotation.y = 0;
+            this.playerMesh.leftLeg.rotation.z = 0;
+          }
+          if (this.playerMesh.rightLeg) {
+            this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, 0, 0.25);
+            this.playerMesh.rightLeg.rotation.y = 0;
+            this.playerMesh.rightLeg.rotation.z = 0;
+          }
+          if (this.playerMesh.leftKnee) {
+            this.playerMesh.leftKnee.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftKnee.rotation.x, 0, 0.25);
+          }
+          if (this.playerMesh.rightKnee) {
+            this.playerMesh.rightKnee.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightKnee.rotation.x, 0, 0.25);
+          }
+
+          if (!this.isAttacking) {
+            const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
+            const isQuickDraw = this.weaponDrawTransitionTimer > 0;
+            if (this.playerMesh.leftArm) {
+              this.playerMesh.leftArm.position.set(-0.325, 1.42, isBowCarry ? 0.05 : 0.02);
+              this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
+                this.playerMesh.leftArm.rotation.x,
+                isQuickDraw ? -0.45 : isBowCarry ? -0.22 : 0,
+                0.28
+              );
+              this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, 0.25);
+              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.16 : 0, 0.25);
+            }
+            if (this.playerMesh.rightArm) {
+              this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+              this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
+                this.playerMesh.rightArm.rotation.x,
+                isQuickDraw ? 0.42 : 0,
+                0.28
+              );
+              this.playerMesh.rightArm.rotation.y = 0;
+              this.playerMesh.rightArm.rotation.z = 0;
+            }
+          }
+
+          if (this.playerMesh.cape) {
+            this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(this.playerMesh.cape.rotation.x, 0.09, 0.25);
+          }
+
+          if (!this.isGaleVaulting) {
+            this.playerMesh.group.rotation.x = 0;
+            this.playerMesh.group.rotation.z = 0;
+          }
+        }
+      } else {
+        this.playerMesh.leftLeg.rotation.x *= 0.8;
+        this.playerMesh.rightLeg.rotation.x *= 0.8;
+        if (!this.isAttacking) {
+          this.playerMesh.leftArm.rotation.set(0.2, 0, 0.2);
+          this.playerMesh.rightArm.rotation.set(0.2, 0, -0.2);
+        }
+        this.playerMesh.cape.rotation.x = 0.1 + Math.sin(this.clock.getElapsedTime() * 2) * 0.05;
+      }
+    }
+
+    // Kunci mutlak agar badan selalu tegak lurus sempurna di setiap frame (di loop update karakter):
+    if (this.playerMesh) {
+      const activeWeaponForAura = this.getActiveCombatWeapon();
+      const maxAuraLv = Math.max(
+        activeWeaponForAura?.enhancementLevel || 0,
+        this.equippedWeaponsState.dagger?.enhancementLevel || 0,
+        this.equippedWeaponsState.bow?.enhancementLevel || 0
+      );
+      if (maxAuraLv >= 7) {
+        animateWeaponEnhanceAuras(this.playerMesh.group, this.clock.getElapsedTime());
+      }
+      const isMageGliding =
+        this.charClass === 'mage' &&
+        this.isSprinting &&
+        isMoving &&
+        this.playerStamina > 0;
+      if (!isMageGliding && !this.isGaleVaulting) {
+        this.playerMesh.group.rotation.x = 0;
+        this.playerMesh.group.rotation.z = 0;
+        if (this.playerMesh.rotation) {
+          this.playerMesh.rotation.x = 0;
+          this.playerMesh.rotation.z = 0;
+        }
+        const isHunterSprint =
+          this.charClass === 'rogue' &&
+          this.isSprinting &&
+          isMoving &&
+          this.playerStamina > 0 &&
+          !this.isAttacking &&
+          !this.isAimingBow &&
+          !this.isHoldingBowAttack &&
+          !this.isChargingAstralEagle &&
+          !this.isAimingArrowVolley &&
+          this.bowCombatStanceTimer <= 0;
+        const lockLerp = Math.min(1, delta * 12.0);
+        const targetBodyLeanX = isHunterSprint ? 0.36 : 0;
+        if (this.playerMesh.body) {
+          this.playerMesh.body.rotation.reorder('YXZ');
+          this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, targetBodyLeanX, lockLerp);
+          this.playerMesh.body.rotation.z = 0; // KUNCI MUTLAK: DILARANG MIRING
+          if (this.charClass === 'rogue') {
+            this.playerMesh.body.position.set(
+              0,
+              THREE.MathUtils.lerp(this.playerMesh.body.position.y, isHunterSprint ? 1.16 : 1.18, lockLerp),
+              THREE.MathUtils.lerp(this.playerMesh.body.position.z, isHunterSprint ? 0.06 : 0, lockLerp)
+            );
+          }
+        }
+        if (this.playerMesh.head) {
+          if (this.charClass === 'rogue') {
+            this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(
+              this.playerMesh.head.rotation.x,
+              isHunterSprint ? -0.22 : 0,
+              lockLerp
+            );
+            this.playerMesh.head.position.set(
+              0,
+              THREE.MathUtils.lerp(this.playerMesh.head.position.y, isHunterSprint ? 1.47 : 1.50, lockLerp),
+              THREE.MathUtils.lerp(this.playerMesh.head.position.z, isHunterSprint ? 0.12 : 0, lockLerp)
+            );
+          } else if (this.charClass === 'mage') {
+            this.playerMesh.head.position.set(0, 2.08, 0);
+          }
+        }
+      }
+      if (
+        !this.isAttacking &&
+        !this.isAimingBow &&
+        !this.isHoldingBowAttack &&
+        !this.isChargingAstralEagle &&
+        !this.astralEagleAimState.isCharging &&
+        !this.isAimingArrowVolley &&
+        this.bowCombatStanceTimer <= 0
+      ) {
+        if (this.playerMesh.body && !isMageGliding) {
+          this.playerMesh.body.rotation.y = THREE.MathUtils.lerp(this.playerMesh.body.rotation.y || 0, 0, 0.2);
+          if (Math.abs(this.playerMesh.body.rotation.y) < 0.001) {
+            this.playerMesh.body.rotation.y = 0;
+          }
+        }
+        if (this.charClass === 'rogue' && this.playerMesh.head) {
+          this.playerMesh.head.rotation.y = THREE.MathUtils.lerp(this.playerMesh.head.rotation.y || 0, 0, 0.2);
+        }
+      }
+    }
+    } // end land vs swim pose branch
+
+    // Warrior Dynamic Charge Attack Stance & Resource Loop (disabled while swimming)
+    if (!this.isSwimming && this.charClass === 'warrior' && this.isChargingAttack) {
+      this.chargeTimer += delta;
+
+      if (this.chargeTimer < 1.0) {
+        // Detik 0.0 - 1.0 (Mengangkat): Lengan kanan mengayunkan pedang melengkung dari depan-bawah, naik vertikal ke atas kepala, lalu bertumpu ke belakang kepala
+        const p = this.chargeTimer / 1.0;
+        const ease = p * p * (3 - 2 * p);
+        this.playerMesh.rightArm.rotation.set(
+          THREE.MathUtils.lerp(-0.55, -2.85, ease),
+          THREE.MathUtils.lerp(-0.10, 0.10, ease),
+          THREE.MathUtils.lerp(-0.20, -0.20, ease)
+        );
+        this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+        this.playerMesh.weapon.position.set(0, -0.04, 0.04);
+        this.playerMesh.weapon.rotation.set(
+          THREE.MathUtils.lerp(2.35, 1.57, ease),
+          0,
+          THREE.MathUtils.lerp(0.15, 0, ease)
+        );
+        this.playerMesh.leftArm.rotation.set(-0.25, 0.20, 0.18);
+        this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+        this.playerMesh.body.rotation.set(0, 0, 0);
+        setKnightBladeGlow(this.playerMesh, 0.3 * ease, 0xffd700);
+      } else if (this.chargeTimer <= 5.0) {
+        // Detik 1.0 - 5.0 (Menahan & Penyerapan Energi): Mengonsumsi 10 stamina/detik saat ditahan
+        this.playerMesh.rightArm.rotation.set(-2.85, 0.10, -0.20);
+        this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+        this.playerMesh.weapon.position.set(0, -0.04, 0.04);
+        this.playerMesh.weapon.rotation.set(1.57, 0, 0);
+        this.playerMesh.leftArm.rotation.set(-0.25, 0.20, 0.18);
+        this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+        this.playerMesh.body.rotation.set(0, 0, 0);
+
+        this.chargeDrainAccum += delta * 10;
+        if (this.chargeDrainAccum >= 1.0) {
+          const drain = Math.floor(this.chargeDrainAccum);
+          this.chargeDrainAccum -= drain;
+          this.callbacks.onUpdateStats((s) => ({
+            ...s,
+            stamina: Math.max(0, s.stamina - drain),
+          }));
+        }
+
+        // Partikel energi emas terserap masuk ke bilah pedang
+        this.chargeParticleTimer -= delta;
+        if (this.chargeParticleTimer <= 0) {
+          this.chargeParticleTimer = 0.06;
+          this.spawnChargeGatherParticles();
+        }
+
+        // Emisi cahaya pedang menguat bertahap dari redup hingga berpendar kuat di detik ke-5
+        const glowRatio = (this.chargeTimer - 1.0) / 4.0;
+        setKnightBladeGlow(this.playerMesh, 0.4 + glowRatio * 2.2, 0xffd700);
+      } else {
+        // Detik > 5.0: Karakter tetap mempertahankan pose siap tebas (tidak mengonsumsi stamina tambahan, tidak menambah damage lagi)
+        this.playerMesh.rightArm.rotation.set(-2.85, 0.10, -0.20);
+        this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+        this.playerMesh.weapon.position.set(0, -0.04, 0.04);
+        this.playerMesh.weapon.rotation.set(1.57, 0, 0);
+        this.playerMesh.leftArm.rotation.set(-0.25, 0.20, 0.18);
+        this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+        this.playerMesh.body.rotation.set(0, 0, 0);
+        setKnightBladeGlow(this.playerMesh, 2.6, 0xffd700);
+      }
+    }
+
+    // Role-specific attack animation (never override swimming limb pose)
+    if (!this.isSwimming && this.isAttacking) {
+      this.attackTimer -= delta;
+      const progress = Math.max(0, this.attackTimer / (this.attackDuration || 0.35));
+
+      if (this.attackType === 'basic_spin_360') {
+        // Full 360 degree whirlwind cleave spin
+        this.playerMesh.group.rotation.y = this.playerRotationY + (1 - progress) * Math.PI * 2;
+        this.playerMesh.rightArm.rotation.set(-0.25, 0, -1.45);
+        this.playerMesh.leftArm.rotation.set(-0.25, 0, 1.35);
+        this.playerMesh.body.rotation.y = 0;
+      } else if (this.attackType === 'hunter_volley_release') {
+        // Fase 1 Badai Panah: Pose memanah mendongak ke langit (~0.45s) & menembakkan panah pembuka ke atas
+        animateHunterSkyVolley(
+          this.playerMesh,
+          1 - progress,
+          isMoving,
+          this.walkCycle,
+          delta
+        );
+      } else if (
+        this.attackType === 'bow_shot' ||
+        this.attackType === 'bow_barrage' ||
+        this.attackType === 'hunter_aim_volley'
+      ) {
+        // Pose memanah bersih selama menembak / membidik Badai Panah (BackBow tersembunyi, HandBow vertikal)
+        const isAimingVolleyPose = this.attackType === 'hunter_aim_volley';
+        const drawProgress = isAimingVolleyPose ? 0.65 : 0.38 + Math.sin((1 - progress) * Math.PI) * 0.25;
+        animateHunterBowAim(
+          this.playerMesh,
+          drawProgress,
+          isMoving,
+          this.walkCycle,
+          delta,
+          isAimingVolleyPose
+        );
+      } else if (this.charClass === 'warrior') {
+        animateKnightCombatPose(this.playerMesh, {
+          attackType: this.attackType,
+          progress,
+          attackDuration: this.attackDuration || 0.35,
+          attackTimer: this.attackTimer,
+          delta,
+        });
+      } else if (this.charClass === 'mage') {
+        animateMageSkillPose(this.playerMesh, {
+          attackType: this.attackType,
+          progress,
+          isCasting: this.isCasting,
+          castingProgress: Math.min(1.0, this.castingTimer / this.castingDuration),
+          isBlinking: this.isDashing && this.attackType === 'blink',
+          blinkProgress: Math.min(1.0, Math.max(0, 1.0 - (this.dashTimer / 0.2))),
+          isCastingLight: this.attackType === 'celestial_heal',
+        });
+      } else if (this.charClass === 'rogue') {
+        if (this.attackType === 'hunter_gale_vault') {
+          // Acrobatic backflip pose: legs tucked slightly, arms braced
+          this.playerMesh.leftArm.rotation.set(-1.4, 0.1, -0.2);
+          this.playerMesh.rightArm.rotation.set(-1.4, -0.1, 0.2);
+          if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.x = 0.5;
+          if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.x = 0.5;
+        } else if (this.attackType === 'hunter_phantom_decoy') {
+          // Low forward dash pose
+          this.playerMesh.leftArm.rotation.set(0.6, 0, 0.5);
+          this.playerMesh.rightArm.rotation.set(0.6, 0, -0.5);
+        } else if (this.attackType === 'flurry') {
+          // Rapid alternating scissor blade thrusts
+          const flurryPhase = Math.sin(this.attackTimer * 40);
+          this.playerMesh.leftArm.rotation.x = -1.2 + flurryPhase * 0.8;
+          this.playerMesh.rightArm.rotation.x = -1.2 - flurryPhase * 0.8;
+          this.playerMesh.leftArm.rotation.z = 0.4;
+          this.playerMesh.rightArm.rotation.z = -0.4;
+        } else if (this.attackType === 'smoke_bomb') {
+          // Throw smoke bomb to floor
+          const throwSwing = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.rightArm.rotation.x = -2.0 + throwSwing * 2.4;
+        } else if (this.attackType === 'dagger_combo_1') {
+          const slash = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-0.55 - slash * 1.4, 0.25, 0.7 - slash * 1.1);
+          this.playerMesh.rightArm.rotation.set(0.55 - slash * 2.0, -0.25, -0.4);
+          this.playerMesh.body.rotation.y = (0.5 - progress) * 0.65;
+        } else if (this.attackType === 'dagger_combo_2') {
+          this.playerMesh.group.rotation.y = this.playerRotationY + (1 - progress) * Math.PI * 2;
+          this.playerMesh.body.rotation.x = 0.28;
+          this.playerMesh.leftArm.rotation.set(-0.35, 0, 1.35);
+          this.playerMesh.rightArm.rotation.set(-0.35, 0, -1.35);
+        } else if (this.attackType === 'dagger_combo_3') {
+          const thrust = Math.abs(Math.sin((1 - progress) * Math.PI * 2));
+          this.playerMesh.body.rotation.x = 0.22;
+          this.playerMesh.leftArm.rotation.set(-1.35 - thrust * 0.45, 0.12, 0.15);
+          this.playerMesh.rightArm.rotation.set(-1.35 - (1 - thrust) * 0.45, -0.12, -0.15);
+        } else if (this.attackType === 'dagger_combo_4') {
+          const slash = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.body.rotation.x = 0.18;
+          this.playerMesh.leftArm.rotation.set(-0.85 - slash * 0.9, 0.2, 0.7 - slash * 1.2);
+          this.playerMesh.rightArm.rotation.set(-0.85 - slash * 0.9, -0.2, -0.7 + slash * 1.2);
+        } else if (this.attackType === 'dagger_fan') {
+          const throwT = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-1.1, 0.35 * throwT, 1.1 * throwT);
+          this.playerMesh.rightArm.rotation.set(-1.1, -0.35 * throwT, -1.1 * throwT);
+        } else if (this.attackType === 'dagger_eclipse') {
+          if (this.eclipseRuntime.elapsed < 0.20) {
+            this.playerMesh.body.rotation.x = 0.48;
+            this.playerMesh.leftArm.rotation.set(-1.1, -0.45, -0.5);
+            this.playerMesh.rightArm.rotation.set(-1.1, 0.45, 0.5);
+          } else {
+            // Sheathing twin daggers behind back cleanly
+            this.playerMesh.body.rotation.x = 0.15;
+            this.playerMesh.leftArm.rotation.set(0.65, 0.2, 0.4);
+            this.playerMesh.rightArm.rotation.set(0.65, -0.2, -0.4);
+          }
+        } else if (this.attackType === 'basic_slash_1') {
+          const slash = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-0.4 - slash * 1.4, 0, 0.6 - slash * 1.0);
+          this.playerMesh.rightArm.rotation.set(0.6 - slash * 2.0, 0, -0.4);
+        } else {
+          // Dual cross scissor slash (X-Slash)
+          const slash = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-0.8 - slash * 0.8, 0, 0.6 - slash * 1.0);
+          this.playerMesh.rightArm.rotation.set(-0.8 - slash * 0.8, 0, -0.6 + slash * 1.0);
+        }
+      }
+
+      if (this.attackTimer <= 0) {
+        this.isAttacking = false;
+        this.attackType = null;
+        if (this.charClass === 'warrior' && this.playerMesh) {
+          this.playerMesh.body.rotation.set(0, 0, 0);
+          this.playerMesh.leftArm.position.set(0.46, 1.68, 0);
+          this.playerMesh.rightArm.position.set(-0.46, 1.68, 0);
+          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, 0.15);
+          this.playerMesh.rightArm.rotation.set(-0.28, -0.15, -0.22);
+          this.playerMesh.weapon.position.set(0, -0.04, 0.04);
+          this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
+          resetKnightBladeGlow(this.playerMesh);
+        } else if (this.charClass === 'mage' && this.playerMesh?.body) {
+          this.playerMesh.body.rotation.set(0, 0, 0);
+          this.playerMesh.body.position.y = 1.35;
+          this.playerMesh.weapon.rotation.set(0.32, 0.10, 0.05);
+          if (this.playerMesh.grimoire) {
+            this.playerMesh.grimoire.position.set(-0.08, 0.08, 0.02);
+            this.playerMesh.grimoire.rotation.set(0.20, 0, 0);
+          }
+          this.playerMesh.leftArm.rotation.set(0, 0, 0);
+          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+        } else if (this.charClass === 'rogue' && this.playerMesh?.body && this.bowCombatStanceTimer <= 0 && !this.isAimingBow && !this.isHoldingBowAttack) {
+          this.playerMesh.body.rotation.set(0, 0, 0);
+          this.playerMesh.head?.rotation.set(0, 0, 0);
+          this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+          this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+          this.playerMesh.leftArm.rotation.set(0, 0, 0);
+          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+        } else if (this.playerMesh) {
+          this.playerMesh.leftArm.rotation.set(0, 0, 0);
+          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+        }
+      }
+    }
+
+    // Shield and Aegis Retribution timers
+    if (this.aegisRetributionTimer > 0) {
+      this.aegisRetributionTimer = Math.max(0, this.aegisRetributionTimer - delta);
+    }
+    if (this.playerShieldTimer > 0) {
+      this.playerShieldTimer = Math.max(0, this.playerShieldTimer - delta);
+      if (this.playerShieldTimer <= 0 && this.playerShield > 0) {
+        this.playerShield = 0;
+        this.playerMaxShield = 0;
+        this.callbacks.onUpdateStats((s) => ({
+          ...s,
+          shield: 0,
+          maxShield: 0,
+          shieldDuration: 0,
+        }));
+      }
+    }
+
+    // Dash timer
+    if (this.isDashing) {
+      this.dashTimer -= delta;
+      if (this.dashTimer <= 0) {
+        this.isDashing = false;
+        if (this.charClass === 'mage' && this.playerMesh?.body) {
+          this.playerMesh.body.rotation.x = 0;
+          this.playerMesh.body.position.y = 1.35;
+        }
+      }
+    }
+
+    // Invulnerability (iFrame) timer
+    if (this.isInvulnerable) {
+      this.invulnerableTimer -= delta;
+      if (this.invulnerableTimer <= 0) {
+        this.isInvulnerable = false;
+      }
+    }
+
+    // Fountain Healing area in village plaza [-40, 145]
+    const distFountain = this.playerPos.distanceTo(new THREE.Vector3(-40, 0, 145));
+    if (distFountain < 4.2) {
+      this.callbacks.onUpdateStats((stats) => {
+        if (stats.hp < stats.maxHp || stats.mp < stats.maxMp) {
+          const newHp = Math.min(stats.maxHp, stats.hp + 0.25);
+          const newMp = Math.min(stats.maxMp, stats.mp + 0.35);
+          return { ...stats, hp: newHp, mp: newMp };
+        }
+        return stats;
+      });
+    }
+
+    // Resource regeneration & 3-pillar consumable timers
+    const regenBuffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+    if (this.combatInactivityTimer > 0) {
+      this.combatInactivityTimer = Math.max(0, this.combatInactivityTimer - delta);
+    }
+    if (this.isSwimming) {
+      // Idle water treading recovers stamina +8/s; Aura regenerates naturally for Warrior
+      const swimStamGainRate = !isMoving ? 8 * regenBuffs.staminaRegenMult : 0;
+      if (swimStamGainRate > 0) {
+        this.staminaRegenAccum += delta * swimStamGainRate;
+      } else {
+        this.staminaRegenAccum = 0;
+      }
+      let swimStamGain = 0;
+      if (this.staminaRegenAccum >= 1.0) {
+        swimStamGain = Math.floor(this.staminaRegenAccum);
+        this.staminaRegenAccum -= swimStamGain;
+      }
+
+      let auraGain = 0;
+      if (this.charClass === 'warrior') {
+        this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult;
+        if (this.auraRegenAccum >= 1.0) {
+          auraGain = Math.floor(this.auraRegenAccum);
+          this.auraRegenAccum -= auraGain;
+        }
+      }
+
+      if (swimStamGain > 0 || auraGain > 0) {
+        this.callbacks.onUpdateStats((stats) => {
+          let updated = stats;
+          if (swimStamGain > 0 && stats.stamina < stats.maxStamina) {
+            updated = { ...updated, stamina: Math.min(stats.maxStamina, stats.stamina + swimStamGain) };
+          }
+          if (auraGain > 0 && stats.mp < stats.maxMp) {
+            updated = { ...updated, mp: Math.min(stats.maxMp, stats.mp + auraGain) };
+          }
+          return updated;
+        });
+      }
+    } else if (this.charClass === 'warrior') {
+      // HP has NO natural passive regeneration for Warrior (only items/potions/food OOC/fountain)
+
+      // Aura passive regen (+5 pts/s scaled by drink buff)
+      this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult;
+      let auraGain = 0;
+      if (this.auraRegenAccum >= 1.0) {
+        auraGain = Math.floor(this.auraRegenAccum);
+        this.auraRegenAccum -= auraGain;
+      }
+
+      // Stamina fast passive regen (+25 pts/s when not dashing, sprinting, or charging)
+      let staminaGain = 0;
+      if (!this.isDashing && !this.isSprinting && !this.isChargingAttack) {
+        this.staminaRegenAccum += delta * 25 * regenBuffs.staminaRegenMult;
+        if (this.staminaRegenAccum >= 1.0) {
+          staminaGain = Math.floor(this.staminaRegenAccum);
+          this.staminaRegenAccum -= staminaGain;
+        }
+      } else {
+        this.staminaRegenAccum = 0;
+      }
+
+      if (auraGain > 0 || staminaGain > 0) {
+        this.callbacks.onUpdateStats((stats) => {
+          let updated = stats;
+          if (auraGain > 0 && stats.mp < stats.maxMp) {
+            updated = { ...updated, mp: Math.min(stats.maxMp, stats.mp + auraGain) };
+          }
+          if (staminaGain > 0 && stats.stamina < stats.maxStamina) {
+            updated = { ...updated, stamina: Math.min(stats.maxStamina, stats.stamina + staminaGain) };
+          }
+          return updated;
+        });
+      }
+    } else {
+      // Stamina regeneration for Mage & Assassin (scaled by Drink Buff)
+      this.callbacks.onUpdateStats((stats) => {
+        if (stats.stamina < stats.maxStamina) {
+          return {
+            ...stats,
+            stamina: Math.min(stats.maxStamina, stats.stamina + delta * 8 * regenBuffs.staminaRegenMult),
+          };
+        }
+        return stats;
+      });
+    }
+
+    // Multiplayer position & transform broadcast
+    if (this.gameMode === 'multiplayer') {
+      this.multiplayerMoveTimer += delta;
+      if (this.multiplayerMoveTimer >= 0.045) {
+        this.multiplayerMoveTimer = 0;
+        this.callbacks.onLocalPlayerMove?.({
+          x: Math.round(this.playerPos.x * 100) / 100,
+          y: Math.round(this.playerPos.y * 100) / 100,
+          z: Math.round(this.playerPos.z * 100) / 100,
+          rotationY: Math.round(this.playerRotationY * 100) / 100,
+          isMoving,
+          isRunning: this.isRunning,
+          tier: this.playerTier,
+        });
+      }
+    }
+
+    // Kunci mutlak sanitasi rotasi karakter Assassin & semua class di akhir updatePlayer (KECUALI saat berenang / salto)
+    if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
+      this.playerMesh.group.rotation.x = 0;
+      this.playerMesh.group.rotation.z = 0;
+      if (this.playerMesh.rotation) {
+        this.playerMesh.rotation.x = 0;
+        this.playerMesh.rotation.z = 0;
+      }
+      this.playerMesh.group.traverse((child) => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
+          if (
+            child.name.toLowerCase().includes('body') ||
+            child.name.toLowerCase().includes('torso') ||
+            child.name.toLowerCase().includes('chest') ||
+            child === (this.playerMesh as any).body
+          ) {
+            child.rotation.x = 0;
+            child.rotation.z = 0;
+          }
+        }
+      });
+    }
+
+    // Check nearby prompts (NPC / Chest)
+    this.updateNearbyPrompts();
+  }
+
+  private updateNearbyPrompts() {
+    const interiorMgr = this.world?.interiorManager;
+    const activeRoom = interiorMgr?.activeRoom ?? null;
+
+    if (interiorMgr) {
+      const match = interiorMgr.findClosestPortal(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      this.activeInteriorPortal = match ? match.portal : null;
+      const portalSig = match ? `${match.portal.label}|${match.portal.kind}|${match.portal.promptText}` : '';
+      if (portalSig !== this.lastInteriorPortalSig) {
+        this.lastInteriorPortalSig = portalSig;
+        this.callbacks.onInteriorPortalState?.(
+          match ? { label: match.portal.label, kind: match.portal.kind, promptText: match.portal.promptText } : null
+        );
+      }
+      if (match) {
+        this.setNearbyPrompt(match.portal.promptText, () => {
+          this.triggerActiveInteriorPortal();
+        });
+        return;
+      }
+    } else {
+      this.activeInteriorPortal = null;
+      if (this.lastInteriorPortalSig !== '') {
+        this.lastInteriorPortalSig = '';
+        this.callbacks.onInteriorPortalState?.(null);
+      }
+    }
+
+    if (activeRoom) {
+      for (const npc of activeRoom.npcs) {
+        if (npc.interactable === false) continue;
+        const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
+        if (dist < 4.2) {
+          this.setNearbyPrompt(`Tekan [F] / Sentuh: ${npc.nameId} (${npc.role})`, () => {
+            this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+            this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
+          });
+          return;
+        }
+      }
+      for (const chest of activeRoom.chests) {
+        if (!chest.opened) {
+          const dist = this.playerPos.distanceTo(new THREE.Vector3(...chest.position));
+          if (dist < 3.4) {
+            this.setNearbyPrompt('Tekan [F] / Sentuh untuk Buka Peti Harta Karun', () => {
+              this.openChest(chest);
+            });
+            return;
+          }
+        }
+      }
+      const nearDoor = interiorMgr?.findClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      if (nearDoor) {
+        this.setNearbyPrompt(
+          `Tekan [E] / [F]: ${nearDoor.door.isOpen ? 'Tutup' : 'Buka'} Pintu ${nearDoor.door.label}`,
+          () => {
+            interiorMgr?.toggleClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+          }
+        );
+        return;
+      }
+      this.setNearbyPrompt(null);
+      return;
+    }
+
+    // Check all interactable village/world NPCs (strictly skip ambient non-interactive citizens!)
+    if (this.world.npcs && this.world.npcs.length > 0) {
+      for (const npc of this.world.npcs) {
+        if (npc.interactable === false) continue;
+        const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
+        if (dist < 3.8) {
+          let prompt = `Tekan [F] / Sentuh untuk Bicara dengan ${npc.nameId} (${npc.role})`;
+          if (npc.id === 'blacksmith_torvald') {
+            prompt = `Tekan [F] / Sentuh: Toko Senjata & Tempa Master Torvald 🔨`;
+          } else if (npc.id === 'alchemist_anya') {
+            prompt = `Tekan [F] / Sentuh: Kios Alkemis & Herbal Anya 🧪`;
+          } else if (npc.id === 'villager_maya') {
+            prompt = `Tekan [F] / Sentuh: Toko Zirah & Perlengkapan Maya 🛡️`;
+          } else if (npc.id === 'fisherman_joko') {
+            prompt = `Tekan [F] / Sentuh: Kios Hasil Laut & Bekal Pak Joko 🐟`;
+          } else if (npc.id === 'villager_kael') {
+            prompt = `Tekan [F] / Sentuh: Pasar Gelap Artefak Kael 🗣️`;
+          } else if (npc.id === 'astraea_baker_marie') {
+            prompt = `Tekan [F] / Sentuh: Toko Roti Kerajaan Marie 🥐`;
+          } else if (npc.id === 'astraea_potions_claire') {
+            prompt = `Tekan [F] / Sentuh: Apotek & Ramuan Claire 🧪`;
+          } else if (npc.id === 'npc_astraea_herald') {
+            prompt = `Tekan [F] / Sentuh: Herald Alun-Alun Astraea 🎺`;
+          } else if (npc.id === 'npc_elora') {
+            prompt = `Tekan [F] / Sentuh: Peramal Elora (Pemulihan & Berkat Bintang) 🔮`;
+          } else if (npc.id === 'npc_tariq') {
+            prompt = `Tekan [F] / Sentuh: Toko & Misi Saudagar Tariq 👳‍♂️`;
+          } else if (npc.id === 'npc_amina') {
+            prompt = `Tekan [F] / Sentuh: Amina Gadis Pembawa Air Oase 🧕`;
+          }
+
+          this.setNearbyPrompt(prompt, () => {
+            this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
+            this.callbacks.onInteractNPC(npc.dialogueId || npc.id, npc.id);
+          });
+          return;
+        }
+      }
+    } else if (this.world.npc) {
+      const distToNpc = this.playerPos.distanceTo(new THREE.Vector3(...this.world.npc.position));
+      if (distToNpc < 3.8) {
+        this.setNearbyPrompt('Tekan [F] / Sentuh untuk Bicara dengan Tetua Vaelen', () => {
+          this.callbacks.onInteractNPC(this.world.npc.id);
+        });
+        return;
+      }
+    }
+
+    for (const chest of this.world.chests) {
+      if (!chest.opened) {
+        const dist = this.playerPos.distanceTo(new THREE.Vector3(...chest.position));
+        if (dist < 3.0) {
+          this.setNearbyPrompt('Tekan [F] / Sentuh untuk Buka Peti Harta Karun', () => {
+            this.openChest(chest);
+          });
+          return;
+        }
+      }
+    }
+
+    this.setNearbyPrompt(null);
+  }
+
+  /**
+   * Mengupdate sistem pergerakan dan status monster.
+   * Secara otomatis mendeteksi apakah status game saat ini isMultiplayer == true atau false:
+   * - isMultiplayer == true: Matikan AI monster lokal di client, dan biarkan client hanya merender posisi monster berdasarkan koordinat (X, Z) yang dikirimkan oleh server.js via Socket.io.
+   * - isMultiplayer == false: AI monster lokal berjalan sepenuhnya di client (mengejar player menggunakan loop requestAnimationFrame).
+   */
+  public updateMonster(delta: number) {
+    // Optimization: Skip all monster AI, pathfinding and distant updates in main menu and role selection
+    if (this.menuMode !== 'gameplay') return;
+
+    if (this.isMultiplayer) {
+      // Mode Multiplayer: Matikan AI monster lokal di client, biarkan client hanya merender koordinat (X, Z) dari server.js via Socket.io
+      this.updateMonsterMultiplayer(delta);
+    } else {
+      // Mode Single Player: AI monster lokal di client (pergerakan mengejar player menggunakan loop requestAnimationFrame)
+      this.updateMonsterSinglePlayer(delta);
+    }
+  }
+
+  // Alias untuk kompatibilitas fungsi pemanggil sebelumnya
+  public updateEnemies(delta: number) {
+    this.updateMonster(delta);
+  }
+
+  /**
+   * Mode Single Player:
+   * AI monster lokal berjalan sepenuhnya di client (browser).
+   * Menghitung deteksi jarak player, pergerakan mengejar player, dan eksekusi serangan lokal di loop requestAnimationFrame.
+   */
+  private updateMonsterSinglePlayer(delta: number) {
+    const decoyTargetInfo = this.activeShadowDecoy && this.activeShadowDecoy.active
+      ? { active: true, position: this.activeShadowDecoy.pos }
+      : null;
+    this.bossManager.setStealthAndDecoyState(this.isPlayerStealthed, decoyTargetInfo);
+    this.bossManager.update(delta, this.playerPos, this.playerVel, this.isDashing || this.isInvulnerable, !this.isGrounded);
+
+    const isMobileLowPerf =
+      isMobileRenderDevice() &&
+      (this.graphicsSettings.preset === 'low' || this.graphicsSettings.renderDistance <= 160);
+
+    const activeInteriorRoomId = this.world?.interiorManager?.activeRoom?.id ?? null;
+    this.enemies.forEach((enemy, enemyIdx) => {
+      if (enemy.isIndoorDummy) {
+        enemy.mesh.visible = activeInteriorRoomId === enemy.interiorId;
+        if (!enemy.mesh.visible) return;
+        if (enemy.attackAnimTimer && enemy.attackAnimTimer > 0) {
+          enemy.attackAnimTimer = Math.max(0, enemy.attackAnimTimer - delta);
+          enemy.mesh.rotation.z = Math.sin(enemy.attackAnimTimer * 28) * 0.14;
+        } else {
+          enemy.mesh.rotation.z = 0;
+        }
+        return;
+      }
+      if (activeInteriorRoomId !== null) {
+        enemy.mesh.visible = false;
+        return;
+      }
+
+      // 1. Mayat Monster & Hitung Mundur Hilangnya Mayat (Corpse Decay)
+      if (enemy.data.isDead) {
+        if (enemy.deathTimer !== undefined && enemy.deathTimer > 0) {
+          enemy.deathTimer -= delta;
+          // Pada 1.2 detik terakhir, mayat perlahan tenggelam ke dalam tanah dan menyusut
+          if (enemy.deathTimer <= 1.2) {
+            const scale = Math.max(0.001, enemy.deathTimer / 1.2);
+            enemy.mesh.scale.set(scale, scale, scale);
+            enemy.mesh.position.y -= delta * 0.35;
+          }
+          if (enemy.deathTimer <= 0) {
+            enemy.mesh.visible = false;
+          }
+        } else {
+          enemy.mesh.visible = false;
+        }
+
+        // Hitung mundur waktu bangkit kembali (Respawn)
+        if (enemy.respawnTimer !== undefined && enemy.respawnTimer > 0) {
+          enemy.respawnTimer -= delta;
+          if (enemy.respawnTimer <= 0) {
+            this.respawnEnemy(enemy);
+          }
+        }
+        return;
+      }
+
+      // Boss Titan, Dragon & Worm permanent scale lock on update loop
+      if (enemy.data.id === 'boss_dragonfang') {
+        enemy.mesh.scale.set(4.2, 4.2, 4.2);
+      } else if (enemy.data.id === 'boss_jarrus' || enemy.data.id === 'boss_titan') {
+        enemy.mesh.scale.set(1.0, 1.0, 1.0);
+      } else if (enemy.data.type === 'boss') {
+        enemy.mesh.scale.set(3.5, 3.5, 3.5);
+      } else if (enemy.data.type === 'golem') {
+        enemy.mesh.scale.set(1.35, 1.35, 1.35);
+      }
+
+      const ePos = enemy.mesh.position;
+      const spawnPos = enemy.spawnPos || new THREE.Vector3(...enemy.data.position);
+      const distFromSpawn = Math.hypot(ePos.x - spawnPos.x, ePos.z - spawnPos.z);
+      const distToPlayer = this.playerPos.distanceTo(ePos);
+
+      // Physics: Vertical knock-up and radial velocity
+      if (enemy.velocity && (Math.abs(enemy.velocity.x) > 0.01 || Math.abs(enemy.velocity.y) > 0.01 || Math.abs(enemy.velocity.z) > 0.01)) {
+        ePos.x += enemy.velocity.x * delta;
+        ePos.z += enemy.velocity.z * delta;
+        ePos.y += enemy.velocity.y * delta;
+        enemy.velocity.y -= 26.0 * delta; // Gravity
+        enemy.velocity.x *= Math.max(0, 1 - 4.0 * delta); // Friction
+        enemy.velocity.z *= Math.max(0, 1 - 4.0 * delta);
+        const groundH = getSolidGroundHeight(ePos.x, ePos.z, ePos.y);
+        if (ePos.y <= groundH) {
+          ePos.y = groundH;
+          enemy.velocity.set(0, 0, 0);
+        }
+      }
+
+      // Status Effects: Stun, Slow, Brittle, Burn & Bleed DoTs
+      if (enemy.slowTimer && enemy.slowTimer > 0) {
+        enemy.slowTimer -= delta;
+      }
+      if (enemy.brittleTimer && enemy.brittleTimer > 0) {
+        enemy.brittleTimer -= delta;
+      }
+      if (enemy.armorBreakTimer && enemy.armorBreakTimer > 0) {
+        enemy.armorBreakTimer -= delta;
+      }
+      if (enemy.burnTimer && enemy.burnTimer > 0) {
+        enemy.burnTimer -= delta;
+        enemy.burnTickTimer = (enemy.burnTickTimer ?? 0.5) - delta;
+        if (enemy.burnTickTimer <= 0) {
+          enemy.burnTickTimer = 0.5;
+          const tick = Math.max(2, Math.round((enemy.burnDps || 6) * 0.5));
+          this.damageEnemy(enemy, tick, false, 0, false);
+          this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xff5722, 4, 2.5);
+        }
+      }
+      if (enemy.bleedTimer && enemy.bleedTimer > 0) {
+        enemy.bleedTimer -= delta;
+        enemy.bleedTickTimer = (enemy.bleedTickTimer ?? 0.5) - delta;
+        if (enemy.bleedTickTimer <= 0) {
+          enemy.bleedTickTimer = 0.5;
+          const tick = Math.max(2, Math.round((enemy.bleedDps || 6) * 0.5));
+          this.damageEnemy(enemy, tick, false, 0, false);
+          this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xdc2626, 4, 2.5);
+        }
+      }
+      if (enemy.stunTimer && enemy.stunTimer > 0) {
+        enemy.stunTimer -= delta;
+        return; // Stunned: skip movement and attacks
+      }
+
+      const slowMult = (enemy.slowTimer && enemy.slowTimer > 0) ? (1 - (enemy.slowFactor || 0.55)) : 1.0;
+      const bossZone = enemy.data.type === 'boss' ? BOSS_ARENA_ZONES[enemy.data.id] : undefined;
+      const territoryRadius =
+        bossZone?.territoryRadius ||
+        enemy.leashRadius ||
+        (enemy.data.type === 'boss' ? 42 : 22);
+
+      const playerDistFromArena = bossZone
+        ? Math.hypot(this.playerPos.x - bossZone.center.x, this.playerPos.z - bossZone.center.z)
+        : distToPlayer;
+
+      // Distance culling & AI/animation throttle (>75u on Mobile Low) berdasarkan pengaturan grafis
+      const cullDist = isMobileLowPerf
+        ? 75
+        : Math.min(85, this.graphicsSettings.renderDistance * 0.9);
+      if (
+        distToPlayer > cullDist &&
+        distFromSpawn > territoryRadius &&
+        (!bossZone || playerDistFromArena > territoryRadius + 28)
+      ) {
+        enemy.mesh.visible = false;
+        if (isMobileLowPerf && (this.frameCount + enemyIdx) % 4 !== 0) {
+          return;
+        }
+      } else {
+        enemy.mesh.visible = true;
+      }
+
+      if (enemy.data.id === 'boss_titan' && this.bossManager) {
+        this.bossManager.updateTitanVisualRig(enemy, delta);
+      }
+
+      // WORLD BOSS GLOBAL STATE MACHINE DISPATCH (Standby vs Disengaging vs Active Combat)
+      if (bossZone) {
+        const combatState = this.bossCombatStates.get(enemy.data.id);
+        const combatActive = combatState?.combatActive ?? false;
+        const isDisengaging = combatActive && (combatState?.disengageTimer ?? 0) > 0;
+        this.bossManager.setBossCombatActive(enemy.data.id, combatActive);
+
+        if (!combatActive) {
+          enemy.isAttacking = false;
+          if (enemy.data.id === 'boss_jarrus') {
+            enemy.isReturning = false;
+            this.bossManager.updateJarrusStandby(enemy, delta, distToPlayer);
+            return;
+          }
+          // Ignis & Titan idle calmly at arena center until player enters aggroRange or attacks inside territory
+          if (distFromSpawn > 1.2) {
+            const toSpawnX = spawnPos.x - ePos.x;
+            const toSpawnZ = spawnPos.z - ePos.z;
+            const dSpawn = Math.hypot(toSpawnX, toSpawnZ) || 1;
+            const returnSpeed = enemy.data.speed * slowMult * delta;
+            ePos.x += (toSpawnX / dSpawn) * Math.min(dSpawn, returnSpeed);
+            ePos.z += (toSpawnZ / dSpawn) * Math.min(dSpawn, returnSpeed);
+            ePos.y = getSolidGroundHeight(ePos.x, ePos.z, ePos.y);
+            enemy.mesh.rotation.y = Math.atan2(toSpawnX, toSpawnZ);
+            enemy.walkCycle += delta * 5.0;
+            this.animateEnemyWalk(enemy, delta);
+            if (enemy.data.hp < enemy.data.maxHp) {
+              enemy.data.hp = Math.min(enemy.data.maxHp, enemy.data.hp + enemy.data.maxHp * 0.12 * delta);
+            }
+          } else {
+            enemy.isReturning = false;
+            this.resetEnemyPose(enemy);
+          }
+          return;
+        }
+
+        if (isDisengaging) {
+          enemy.isAttacking = false;
+          if (enemy.data.id === 'boss_jarrus') {
+            this.bossManager.updateJarrusReturnToCenter(enemy, delta);
+            return;
+          }
+          // Within 5s disengage grace period: retreat smoothly toward center without full HP reset yet
+          if (distFromSpawn > 1.2) {
+            const toSpawnX = spawnPos.x - ePos.x;
+            const toSpawnZ = spawnPos.z - ePos.z;
+            const dSpawn = Math.hypot(toSpawnX, toSpawnZ) || 1;
+            const returnSpeed = enemy.data.speed * slowMult * delta;
+            ePos.x += (toSpawnX / dSpawn) * Math.min(dSpawn, returnSpeed);
+            ePos.z += (toSpawnZ / dSpawn) * Math.min(dSpawn, returnSpeed);
+            ePos.y = getSolidGroundHeight(ePos.x, ePos.z, ePos.y);
+            enemy.mesh.rotation.y = Math.atan2(toSpawnX, toSpawnZ);
+            enemy.walkCycle += delta * 5.5;
+            this.animateEnemyWalk(enemy, delta);
+          } else {
+            this.resetEnemyPose(enemy);
+          }
+          return;
+        }
+      }
+
+      // STATE 1: Monster biasa sedang berjalan kembali ke tempat asalnya (Leash Return & Slow Regen)
+      if (enemy.isReturning) {
+        const toSpawnX = spawnPos.x - ePos.x;
+        const toSpawnZ = spawnPos.z - ePos.z;
+        const distToSpawn = Math.hypot(toSpawnX, toSpawnZ);
+
+        if (distToSpawn > 0.8) {
+          // Hadap ke arah sarang/tempat asal
+          enemy.mesh.rotation.y = Math.atan2(toSpawnX, toSpawnZ);
+
+          // Berjalan kembali ke tempat asalnya dengan langkah santai
+          const returnSpeed = enemy.data.speed * slowMult * delta;
+          ePos.x += (toSpawnX / distToSpawn) * returnSpeed;
+          ePos.z += (toSpawnZ / distToSpawn) * returnSpeed;
+          ePos.y = getSolidGroundHeight(ePos.x, ePos.z, ePos.y);
+
+          // Mainkan animasi berjalan
+          enemy.walkCycle += delta * 5.5;
+          this.animateEnemyWalk(enemy, delta);
+
+          // Beregenerasi perlahan saat berjalan pulang (12% max HP per detik)
+          if (enemy.data.hp < enemy.data.maxHp) {
+            enemy.data.hp = Math.min(enemy.data.maxHp, enemy.data.hp + enemy.data.maxHp * 0.12 * delta);
+          }
+          return;
+        } else {
+          // Telah tiba kembali di sarang/wilayahnya dengan sempurna
+          enemy.isReturning = false;
+          enemy.data.hp = enemy.data.maxHp;
+          ePos.x = spawnPos.x;
+          ePos.z = spawnPos.z;
+          ePos.y = this.world.getTerrainHeight(spawnPos.x, spawnPos.z);
+          this.resetEnemyPose(enemy);
+          return;
+        }
+      }
+
+      // SAFE ZONE CHECK: Desa Utama, Benteng Val-Kragor & Astraea adalah Zona Aman 100% bebas monster!
+      const playerInSafeZone = isInsideSafeZone(this.playerPos.x, this.playerPos.z);
+      const enemyInSafeZone = isInsideSafeZone(ePos.x, ePos.z);
+
+      if (playerInSafeZone || enemyInSafeZone) {
+        enemy.isAttacking = false;
+        if (distFromSpawn > 1.2) {
+          enemy.isReturning = true;
+          return;
+        } else {
+          return;
+        }
+      }
+
+      // STATE 2: Deteksi batas wilayah (Monster biasa; World Boss yang sudah combatActive dikawal penuh oleh territoryRadius)
+      if (!bossZone && (distFromSpawn > territoryRadius || distToPlayer > enemy.data.detectRange * 1.5)) {
+        if (distFromSpawn > 1.2) {
+          enemy.isReturning = true;
+          return;
+        } else {
+          // Monster berada di sarang dan pemain di luar jangkauan: tetap tenang/idle di sarang
+          return;
+        }
+      }
+
+      // STATE 2.5: Boss Specialized Attack Skills & Ground Telegraph Danger Zones (Aktif menyeluruh di dalam territoryRadius)
+      if (enemy.data.type === 'boss') {
+        const bossActiveRadius = bossZone ? territoryRadius + 8 : territoryRadius;
+        if (distFromSpawn <= bossActiveRadius && (!bossZone || playerDistFromArena <= territoryRadius)) {
+          const isCasting = this.bossManager.updateBossBehavior(enemy, this.playerPos, delta, !this.isGrounded, this.playerVel);
+          if (isCasting) {
+            return;
+          }
+        }
+      }
+
+      const resolvedTarget = resolveEnemyTarget(
+        ePos,
+        this.playerPos,
+        this.isPlayerStealthed,
+        this.activeShadowDecoy && this.activeShadowDecoy.active
+          ? { active: true, position: this.activeShadowDecoy.pos }
+          : null
+      );
+
+      // Stealth Aggro Drop (tanpa Decoy): monster kehilangan kunci target dan diam waspada tanpa reset HP pulang
+      if (!resolvedTarget.targetPos) {
+        enemy.isAttacking = false;
+        return;
+      }
+
+      const isTauntedByDecoy = resolvedTarget.isDecoy;
+      const currentTargetPos = resolvedTarget.targetPos;
+      const distToCurrentTarget = resolvedTarget.dist;
+
+      const gapMod = computeLevelGapModifiers(this.playerLevel, enemy.data.level || 1);
+      // STATE 3: Jika target dalam jarak deteksi dan monster masih di dalam wilayahnya -> kejar & serang
+      const engageRange = bossZone ? territoryRadius * 2 : enemy.data.detectRange + gapMod.aggroRangeBonus;
+      if (distToCurrentTarget <= engageRange && distFromSpawn <= territoryRadius) {
+        const toTarget = new THREE.Vector3().subVectors(currentTargetPos, ePos).normalize();
+        const targetRotY = Math.atan2(toTarget.x, toTarget.z);
+        enemy.mesh.rotation.y = targetRotY;
+
+        if (distToCurrentTarget > enemy.data.attackRange) {
+          const baseSpeed =
+            enemy.data.id === 'boss_dragonfang'
+              ? 5.8
+              : enemy.data.id === 'boss_titan' && this.bossManager.titanPhase === 2
+                ? enemy.data.speed * 1.28
+                : enemy.data.speed;
+          const moveSpeed = baseSpeed * slowMult * delta;
+          ePos.x += toTarget.x * moveSpeed;
+          ePos.z += toTarget.z * moveSpeed;
+          ePos.y = getSolidGroundHeight(ePos.x, ePos.z, ePos.y);
+
+          enemy.walkCycle += delta * (enemy.data.id === 'boss_dragonfang' ? 9.5 : 6);
+          this.animateEnemyWalk(enemy, delta);
+
+          // Monster attack lunge / arm swing animation
+          if (enemy.attackAnimTimer && enemy.attackAnimTimer > 0) {
+            enemy.attackAnimTimer -= delta;
+            const animProgress = Math.sin((1 - Math.max(0, enemy.attackAnimTimer / 0.35)) * Math.PI);
+            if (enemy.parts?.rightArm) {
+              enemy.parts.rightArm.rotation.x = -Math.PI * 0.75 * animProgress;
+            }
+            if (enemy.parts?.leftArm) {
+              enemy.parts.leftArm.rotation.x = 0.25 * animProgress;
+            }
+            if (enemy.data.type === 'slime' || enemy.data.type === 'magma_slime') {
+              enemy.mesh.scale.set(1 + animProgress * 0.35, 1 - animProgress * 0.3, 1 + animProgress * 0.35);
+            }
+          }
+        } else {
+          // Serang target sesuai cooldown (1.5 detik untuk monster biasa)
+          enemy.attackCooldown -= delta;
+          if (enemy.attackCooldown <= 0) {
+            enemy.attackCooldown = 1.5;
+            enemy.attackAnimTimer = 0.35; // Trigger monster attack swing / lunge
+            if (isTauntedByDecoy) {
+              // Serangan musuh menghantam Bayangan Pengecoh -> langsung hancur dengan asap abu-cyan
+              soundManager.playHit();
+              this.dismissActiveShadowDecoy(false);
+            } else {
+              this.enemyAttackPlayer(enemy);
+            }
+          }
+        }
+      } else if (distFromSpawn > 1.2) {
+        // Target tidak di sekitar dan monster tidak di titik asal -> kembali pulang
+        enemy.isReturning = true;
+      }
+    });
+
+    this.updateBossCombatZoneAndMusic(delta);
+  }
+
+  private getBossDisplayTitle(bossId: string): string | undefined {
+    if (bossId === 'boss_jarrus') return JARRUS_WORM_BOSS_CONFIG.titleId || JARRUS_WORM_BOSS_CONFIG.title;
+    if (bossId === 'boss_dragonfang') return IGNIS_DRAGON_BOSS_CONFIG.titleId || IGNIS_DRAGON_BOSS_CONFIG.title;
+    if (bossId === 'boss_titan') return ANCIENT_TITAN_BOSS_CONFIG.titleId || ANCIENT_TITAN_BOSS_CONFIG.title;
+    return undefined;
+  }
+
+  public notifyBossDamaged(bossId: string) {
+    const zone = BOSS_ARENA_ZONES[bossId];
+    if (!zone) return;
+    const boss = this.enemies.find((e) => e.data.id === bossId);
+    if (!boss || boss.data.isDead || (boss.data.hp ?? 0) <= 0) return;
+
+    const playerDistCenter = Math.hypot(this.playerPos.x - zone.center.x, this.playerPos.z - zone.center.z);
+    if (playerDistCenter <= zone.territoryRadius) {
+      const prev = this.bossCombatStates.get(bossId);
+      if (!prev || !prev.combatActive || prev.disengageTimer > 0) {
+        this.bossCombatStates.set(bossId, { combatActive: true, disengageTimer: 0 });
+        this.bossManager?.setBossCombatActive(bossId, true);
+        boss.isReturning = false;
+      }
+    }
+  }
+
+  /**
+   * Global Standardized Boss Zone, Health Bar, Aggro & Music State Machine
+   * (Berlaku seragam untuk boss_jarrus [r=68, aggro=36], boss_dragonfang [r=74, aggro=38], boss_titan [r=76, aggro=38])
+   * 1. Masuk territoryRadius saat combatActive === false:
+   *    - Bar HP Boss (Nama + Gelar + HP) langsung tampil. Boss standby & musik tetap BGM lingkungan.
+   * 2. Keluar territoryRadius saat combatActive === false:
+   *    - Bar HP Boss langsung menghilang (0 detik), musik lingkungan tidak terputus.
+   * 3. Memicu combatActive = true:
+   *    - Saat memasuki aggroRadius tubuh Boss ATAU menyerang/melukai Boss dari dalam territoryRadius.
+   *    - Bar HP terkunci aktif, musik Boss segera dimainkan, Boss bertarung di seluruh territoryRadius.
+   * 4. Keluar territoryRadius saat combatActive === true:
+   *    - Mulai disengageTimer 5.0 detik; Boss mundur ke pusat.
+   *    - Masuk kembali < 5s -> timer reset 0 & pertarungan berlanjut mulus.
+   *    - Melewati 5.0s di luar -> combatActive = false, bar hilang, audio crossfade BGM normal, Boss reset standby.
+   */
+  private updateBossCombatZoneAndMusic(delta: number) {
+    if (this.world?.interiorManager?.activeRoom) {
+      if (this.activeBossZoneId !== null) {
+        this.activeBossZoneId = null;
+        this.activeBossEnemyData = null;
+        this.callbacks.onBossEncounter(false, undefined, undefined, undefined, undefined, false);
+        if (soundManager.getCurrentBossMusic()) {
+          soundManager.evadeBossMusic(1.5);
+        }
+      }
+      return;
+    }
+    let displayZone: BossArenaZone | null = null;
+    let displayBoss: (typeof this.enemies)[0] | null = null;
+    let displayCombatActive = false;
+
+    let graceZone: BossArenaZone | null = null;
+    let graceBoss: (typeof this.enemies)[0] | null = null;
+
+    for (const zone of Object.values(BOSS_ARENA_ZONES)) {
+      const boss = this.enemies.find((e) => e.data.id === zone.id);
+      const bossAlive = !!boss && !boss.data.isDead && (boss.data.hp ?? 0) > 0;
+      const st = this.bossCombatStates.get(zone.id) || { combatActive: false, disengageTimer: 0 };
+
+      if (!bossAlive) {
+        if (st.combatActive || st.disengageTimer > 0) {
+          st.combatActive = false;
+          st.disengageTimer = 0;
+          this.bossCombatStates.set(zone.id, st);
+        }
+        continue;
+      }
+
+      const playerDistCenter = Math.hypot(this.playerPos.x - zone.center.x, this.playerPos.z - zone.center.z);
+
+      if (playerDistCenter <= zone.territoryRadius) {
+        if (!st.combatActive) {
+          const distToBossBodyXZ = Math.hypot(
+            this.playerPos.x - boss!.mesh.position.x,
+            this.playerPos.z - boss!.mesh.position.z
+          );
+          if (
+            distToBossBodyXZ <= zone.aggroRange &&
+            !this.isPlayerStealthed &&
+            !isInsideSafeZone(this.playerPos.x, this.playerPos.z)
+          ) {
+            st.combatActive = true;
+            st.disengageTimer = 0;
+          }
+        } else {
+          st.disengageTimer = 0;
+          boss!.isReturning = false;
+        }
+        displayZone = zone;
+        displayBoss = boss!;
+        displayCombatActive = st.combatActive;
+      } else if (st.combatActive) {
+        st.disengageTimer += delta;
+        if (st.disengageTimer >= 5.0) {
+          st.combatActive = false;
+          st.disengageTimer = 0;
+          this.bossManager.resetBoss(zone.id, boss);
+          if (boss && !boss.data.isDead) {
+            boss.data.hp = boss.data.maxHp;
+            boss.isReturning = true;
+          }
+        } else {
+          graceZone = zone;
+          graceBoss = boss!;
+        }
+      }
+
+      this.bossCombatStates.set(zone.id, st);
+    }
+
+    const chosenZone = displayZone ?? graceZone;
+    const chosenBoss = displayBoss ?? graceBoss;
+    const chosenCombatActive = displayZone ? displayCombatActive : graceZone !== null;
+
+    if (chosenZone && chosenBoss) {
+      this.activeBossZoneId = chosenZone.id;
+      this.activeBossEnemyData = chosenBoss.data;
+      const title = this.getBossDisplayTitle(chosenZone.id);
+      const bossName = chosenBoss.data.nameId || chosenBoss.data.name;
+      const bossSig = `1|${bossName}|${Math.round(chosenBoss.data.hp)}|${chosenBoss.data.maxHp}|${title}|${chosenCombatActive ? 1 : 0}`;
+      if (bossSig !== this.lastBossEncounterSig) {
+        this.lastBossEncounterSig = bossSig;
+        this.callbacks.onBossEncounter(
+          true,
+          bossName,
+          chosenBoss.data.hp,
+          chosenBoss.data.maxHp,
+          title,
+          chosenCombatActive
+        );
+      }
+
+      if (chosenCombatActive) {
+        soundManager.playBossMusic(chosenZone.bossType);
+      } else if (soundManager.getCurrentBossMusic()) {
+        soundManager.evadeBossMusic(1.5);
+      }
+    } else {
+      this.activeBossZoneId = null;
+      this.activeBossEnemyData = null;
+      if (this.lastBossEncounterSig !== '0') {
+        this.lastBossEncounterSig = '0';
+        this.callbacks.onBossEncounter(false, undefined, undefined, undefined, undefined, false);
+      }
+      if (soundManager.getCurrentBossMusic()) {
+        soundManager.evadeBossMusic(2.0);
+      }
+    }
+  }
+
+  /**
+   * Mode Multiplayer:
+   * Matikan AI monster lokal di client!
+   * Client TIDAK menghitung jarak deteksi dan pergerakan kejar secara mandiri.
+   * Client HANYA merender posisi monster berdasarkan koordinat (X, Z) yang dikirimkan oleh server.js via Socket.io.
+   */
+  private updateMonsterMultiplayer(delta: number) {
+    const activeInteriorRoomId = this.world?.interiorManager?.activeRoom?.id ?? null;
+    this.enemies.forEach((enemy) => {
+      if (enemy.isIndoorDummy) {
+        enemy.mesh.visible = activeInteriorRoomId === enemy.interiorId;
+        return;
+      }
+      if (activeInteriorRoomId !== null) {
+        enemy.mesh.visible = false;
+        return;
+      }
+      if (enemy.data.isDead) {
+        const target = this.remoteMonsterTargets.get(enemy.data.id);
+        if (target && !target.isDead && (target.hp ?? 0) > 0) {
+          this.respawnEnemy(enemy, target.hp);
+        } else {
+          enemy.mesh.visible = false;
+          return;
+        }
+      }
+
+      // Boss Titan, Dragon & Worm permanent scale lock in multiplayer loop
+      if (enemy.data.id === 'boss_dragonfang') {
+        enemy.mesh.scale.set(4.2, 4.2, 4.2);
+      } else if (enemy.data.id === 'boss_jarrus' || enemy.data.id === 'boss_titan') {
+        enemy.mesh.scale.set(1.0, 1.0, 1.0);
+      } else if (enemy.data.type === 'boss') {
+        enemy.mesh.scale.set(3.5, 3.5, 3.5);
+      } else if (enemy.data.type === 'golem') {
+        enemy.mesh.scale.set(1.35, 1.35, 1.35);
+      }
+
+      const ePos = enemy.mesh.position;
+      const dist = this.playerPos.distanceTo(ePos);
+
+      // Distance culling visual berdasarkan pengaturan grafis
+      const cullDist = Math.min(75, this.graphicsSettings.renderDistance * 0.9);
+      if (dist > cullDist) {
+        enemy.mesh.visible = false;
+        return;
+      }
+      enemy.mesh.visible = true;
+
+      // Ambil koordinat target (X, Z) yang dikirimkan server.js via Socket.io
+      const target = this.remoteMonsterTargets.get(enemy.data.id);
+      if (target) {
+        if (target.isDead || (target.hp !== undefined && target.hp <= 0)) {
+          enemy.data.isDead = true;
+          enemy.data.hp = 0;
+          enemy.mesh.visible = false;
+          return;
+        }
+
+        if (target.hp !== undefined && target.hp !== enemy.data.hp) {
+          enemy.data.hp = target.hp;
+        }
+
+        const prevX = ePos.x;
+        const prevZ = ePos.z;
+
+        // Render & lerp posisi halus dari koordinat (X, Z) server
+        const lerpSpeed = Math.min(1, delta * 12);
+        ePos.x += (target.x - ePos.x) * lerpSpeed;
+        ePos.z += (target.z - ePos.z) * lerpSpeed;
+        ePos.y = getSolidGroundHeight(ePos.x, ePos.z, ePos.y);
+
+        // Lerp rotasi Y dari server
+        let diffRot = target.rotationY - enemy.mesh.rotation.y;
+        while (diffRot < -Math.PI) diffRot += Math.PI * 2;
+        while (diffRot > Math.PI) diffRot -= Math.PI * 2;
+        enemy.mesh.rotation.y += diffRot * lerpSpeed;
+
+        if (enemy.data.id === 'boss_jarrus') {
+          this.bossManager.updateJarrusRemoteSpine(enemy, delta);
+        } else {
+          // Render animasi procedural berdasarkan pergerakan koordinat
+          const movedDist = Math.hypot(ePos.x - prevX, ePos.z - prevZ);
+          const isMoving = movedDist > 0.003;
+
+          if (isMoving) {
+          enemy.walkCycle += delta * 6;
+          if (enemy.data.type === 'slime' || enemy.data.type === 'magma_slime') {
+            ePos.y += Math.abs(Math.sin(enemy.walkCycle)) * 0.45;
+            const stretch = 1 + Math.sin(enemy.walkCycle * 2) * 0.15;
+            enemy.mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+          } else if (enemy.data.type === 'spider') {
+            for (let legIdx = 1; legIdx <= 8; legIdx++) {
+              const leg = enemy.parts[`leg${legIdx}`];
+              if (leg) {
+                leg.rotation.x = Math.sin(enemy.walkCycle * 2.2 + legIdx * 0.9) * 0.4;
+              }
+            }
+          } else if (enemy.data.type === 'golem') {
+            if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+              enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.35;
+              enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.35;
+            }
+            if (enemy.parts.leftArm && enemy.parts.rightArm) {
+              enemy.parts.leftArm.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.4;
+              enemy.parts.rightArm.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.4;
+            }
+          } else if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+            enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle) * 0.5;
+            enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle) * 0.5;
+          }
+          }
+        }
+      }
+    });
+
+    this.updateBossCombatZoneAndMusic(delta);
+  }
+
+  /**
+   * Automatic Invisible Town Zone Trigger
+   * When player enters Sanctuary (0,0), Val-Kragor (158,-16), or Astraea (180,-260) radius <= 40-45 units,
+   * automatically sets and saves lastVisitedTownPos without requiring physical 3D monuments or interactions.
+   * Also unlocks regional fast-travel waypoints on the World Map.
+   */
+  private checkInvisibleTownZones() {
+    const pX = this.playerPos.x;
+    const pZ = this.playerPos.z;
+
+    for (const town of TOWN_ZONES) {
+      const dist = Math.hypot(pX - town.x, pZ - town.z);
+      if (dist <= town.radius) {
+        if (this.lastVisitedTownPos.id !== town.id) {
+          this.lastVisitedTownPos = {
+            id: town.id,
+            x: town.respawnX,
+            y: Math.max(0.5, getSolidGroundHeight(town.respawnX, town.respawnZ) + 0.35),
+            z: town.respawnZ,
+            name: town.name,
+          };
+          try {
+            localStorage.setItem('eldoria_last_visited_town', JSON.stringify(this.lastVisitedTownPos));
+          } catch { }
+          this.callbacks.onSettlementCheckpointChange?.(town.id, town.name);
+          this.callbacks.onAddFloatingText(`🚩 Titik Respawn: ${town.name}`, '#38bdf8', 'info');
+        }
+
+        // Auto-unlock waypoint for fast travel on map
+        if (!this.unlockedCheckpoints.has(town.waypointId)) {
+          this.unlockedCheckpoints.add(town.waypointId);
+          try {
+            localStorage.setItem(
+              'eldoria_unlocked_checkpoints',
+              JSON.stringify(Array.from(this.unlockedCheckpoints))
+            );
+          } catch { }
+          soundManager.playCheckpointUnlock();
+          this.callbacks.onAddFloatingText(`🌟 Wilayah Terbuka: ${town.name}!`, '#00e5ff', 'crit');
+          if (this.callbacks.onCheckpointUnlocked) {
+            this.callbacks.onCheckpointUnlocked(town.waypointId, town.name, [town.respawnX, town.respawnZ]);
+          }
+        }
+        break;
+      }
+    }
+
+    // Also auto-unlock exploration regional waypoints on map when player visits them (dist <= 22)
+    if (this.world.checkpoints) {
+      for (const cp of this.world.checkpoints) {
+        const dist = Math.hypot(pX - cp.position[0], pZ - cp.position[2]);
+        if (dist <= 22.0 && !this.unlockedCheckpoints.has(cp.id)) {
+          this.unlockCheckpoint(cp);
+        }
+      }
+    }
+  }
+
+  // 3D Red and Yellow Arc Line slash visual effect hitting player position
+  private spawnEnemySlashVfx(enemyPos: THREE.Vector3, targetPos: THREE.Vector3) {
+    const dir = new THREE.Vector3(targetPos.x - enemyPos.x, 0, targetPos.z - enemyPos.z).normalize();
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, 1);
+    const slashPos = new THREE.Vector3(
+      targetPos.x - dir.x * 0.35,
+      targetPos.y + 0.85,
+      targetPos.z - dir.z * 0.35
+    );
+    // Red razor arc tilted -0.42 rad
+    this.spawnCrescentSlash(slashPos, dir, -0.42, 0xff1744, 1.45, Math.PI * 0.85);
+    // Yellow secondary incandescent arc tilted +0.38 rad
+    this.spawnCrescentSlash(slashPos, dir, 0.38, 0xffd600, 1.25, Math.PI * 0.75);
+    // Impact cutting sparks
+    this.spawnSparks(slashPos, 0xff1744, 10, 4.2);
+    this.spawnSparks(slashPos, 0xffd600, 6, 3.5);
+  }
+
+  // Spawn flying 3D stone boulder projectile for Titan's Rock Boulder Throw skill (Pre-allocated Pool, ZERO PointLight)
+  private spawnTitanBoulderProjectile(origin: THREE.Vector3, target: THREE.Vector3, damage = 55) {
+    if (this.titanBoulderPool.length === 0) {
+      this.initBossProjectilePools();
+    }
+    let idx = this.titanBoulderPool.findIndex((p) => !p.active);
+    if (idx === -1) {
+      idx = this.titanBoulderCursor;
+      this.titanBoulderCursor = (this.titanBoulderCursor + 1) % this.titanBoulderPool.length;
+    }
+    const slot = this.titanBoulderPool[idx];
+    slot.active = true;
+    slot.group.position.copy(origin);
+    slot.group.rotation.set(0, 0, 0);
+    slot.group.visible = true;
+
+    const dx = target.x - origin.x;
+    const dz = target.z - origin.z;
+    const horizDist = Math.hypot(dx, dz);
+    const flightTime = THREE.MathUtils.clamp(horizDist / 24.0, 0.72, 1.75);
+    const gravity = 28.0;
+    const targetGroundY = this.world.getTerrainHeight(target.x, target.z);
+    const vy = (targetGroundY + 0.6 - origin.y + 0.5 * gravity * flightTime * flightTime) / flightTime;
+    const velocity = new THREE.Vector3(dx / flightTime, vy, dz / flightTime);
+    const dir = velocity.clone().normalize();
+    const rotAxis = new THREE.Vector3(
+      Math.random() - 0.5,
+      Math.random() - 0.5,
+      Math.random() - 0.5
+    ).normalize();
+
+    this.activeProjectiles.push({
+      object: slot.group,
+      direction: dir,
+      speed: velocity.length(),
+      velocity,
+      gravity,
+      lifetime: flightTime + 0.6,
+      damage,
+      isCrit: false,
+      vfxType: 'titan_boulder',
+      isHostile: true,
+      blastRadius: 4.5,
+      rotationAxis: rotAxis,
+      pooledHostileType: 'titan_boulder',
+      pooledHostileIndex: idx,
+    });
+  }
+
+  // Spawn flying magma fireball projectile for Ignis Fireball Barrage skill (Pre-allocated Pool, ZERO PointLight)
+  private spawnIgnisFireballProjectile(origin: THREE.Vector3, target: THREE.Vector3, damage = 42) {
+    if (this.ignisFireballPool.length === 0) {
+      this.initBossProjectilePools();
+    }
+    let idx = this.ignisFireballPool.findIndex((p) => !p.active);
+    if (idx === -1) {
+      idx = this.ignisFireballCursor;
+      this.ignisFireballCursor = (this.ignisFireballCursor + 1) % this.ignisFireballPool.length;
+    }
+    const slot = this.ignisFireballPool[idx];
+    slot.active = true;
+    slot.group.position.copy(origin);
+    slot.group.rotation.set(0, 0, 0);
+    slot.group.visible = true;
+
+    const dir = new THREE.Vector3().subVectors(target, origin).normalize();
+    this.activeProjectiles.push({
+      object: slot.group,
+      direction: dir,
+      speed: 26.0,
+      lifetime: 3.0,
+      damage,
+      isCrit: false,
+      vfxType: 'dragon_fireball',
+      isHostile: true,
+      blastRadius: 3.0,
+      pooledHostileType: 'dragon_fireball',
+      pooledHostileIndex: idx,
+    });
+  }
+
+  private enemyAttackPlayer(enemy: (typeof this.enemies)[0]) {
+    if (this.isInvulnerable || this.devSettings.godMode) {
+      this.callbacks.onAddFloatingText(this.devSettings.godMode ? '🛡️ KEBAL (GOD MODE)!' : 'KEBAL / iFrame!', '#38bdf8', 'info');
+      return;
+    }
+    soundManager.playHit();
+
+    this.callbacks.onUpdateStats((stats) => {
+      const gapMod = computeLevelGapModifiers(stats.level, enemy.data.level || 1);
+      const enemyDmg = Math.round(enemy.data.attack * gapMod.enemyDamageMult);
+      let finalDmg = Math.max(2, enemyDmg - Math.round(stats.baseDefense * 0.6));
+      const { remainingDamage } = this.absorbDamageWithShield(finalDmg, enemy);
+      finalDmg = remainingDamage;
+      const nextHp = Math.max(0, stats.hp - finalDmg);
+
+      if (finalDmg > 0) {
+        this.callbacks.onAddFloatingText(`-${finalDmg} HP`, '#ff1744', 'damage');
+        this.handlePlayerTookDamage(finalDmg);
+      }
+
+      if (nextHp <= 0) {
+        this.respawnPlayerAtLastVisitedTown();
+        return {
+          ...stats,
+          hp: stats.maxHp,
+          mp: stats.maxMp,
+          stamina: stats.maxStamina,
+          gold: Math.max(0, stats.gold - 10),
+        };
+      }
+
+      return { ...stats, hp: nextHp };
+    });
+  }
+
+  private updateCamera(delta = 0.016) {
+    if (this.isSpectatorMode) return;
+
+    // Cinematic Menu Camera (image_30.png)
+    if (this.menuMode === 'main_menu') {
+      const time = this.clock.getElapsedTime();
+      this.camera.position.set(
+        Math.sin(time * 0.05) * 8 + 2,
+        3,
+        Math.cos(time * 0.05) * 8 + 180
+      );
+      this.camera.lookAt(0, 1.5, 176);
+      return;
+    }
+
+    // 3D Character Selection Framing Camera (Isolated Mini-Stage Platform at 0, 0, 0)
+    if (this.menuMode === 'character_select') {
+      this.camera.position.lerp(new THREE.Vector3(0, 1.55, 4.8), 0.1);
+      this.camera.lookAt(0, 1.1, 0);
+      return;
+    }
+
+    // Dynamic Boss Aerial Camera lerping
+    if (this.isDragonAirborne) {
+      this.cameraTargetOffsetY = THREE.MathUtils.lerp(this.cameraTargetOffsetY, 4.5, delta * 3.0);
+      this.cameraAerialZoom = THREE.MathUtils.lerp(this.cameraAerialZoom, 3.5, delta * 3.0);
+    } else {
+      this.cameraTargetOffsetY = THREE.MathUtils.lerp(this.cameraTargetOffsetY, 0, delta * 4.0);
+      this.cameraAerialZoom = THREE.MathUtils.lerp(this.cameraAerialZoom, 0, delta * 4.0);
+    }
+
+    // Over-the-Shoulder Zoom Camera saat Merapal Glacial Barrage / Membidik Busur Pemburu (Bahu Kanan)
+    if (this.isAimGlacialActive || this.glacialAimState.isCharging || this.isAimingBow) {
+      // 1. Batasi sudut pitch vertikal saat mode membidik pada rentang aman: [-0.45, 0.65] radian
+      this.cameraAngleV = THREE.MathUtils.clamp(this.cameraAngleV, -0.45, 0.65);
+
+      // 2. Hitung posisi kamera berdasarkan rotasi yaw horizontal karakter terlebih dahulu
+      const camFwdX = -Math.sin(this.cameraAngleH);
+      const camFwdZ = -Math.cos(this.cameraAngleH);
+      const horizForward = new THREE.Vector3(camFwdX, 0, camFwdZ).normalize();
+      const right = new THREE.Vector3(Math.cos(this.cameraAngleH), 0, -Math.sin(this.cameraAngleH)).normalize();
+
+      // Jarak mundur horizontal minimal 2.8 unit di belakang bahu kanan (right: +1.15, back: -2.85, up: 1.95)
+      const shoulderCamPos = this.playerPos.clone()
+        .addScaledVector(right, 1.15)
+        .add(new THREE.Vector3(0, 1.95, 0))
+        .addScaledVector(horizForward, -2.85);
+
+      // Menjaga tinggi minimal kamera: camera.position.y >= player.position.y + 1.45
+      shoulderCamPos.y = Math.max(shoulderCamPos.y, this.playerPos.y + 1.45);
+
+      // 3. Terapkan pitch hanya pada arah pandangan (camera.lookAt)
+      const camDirY = -Math.sin(this.cameraAngleV);
+      const camDirXZ = Math.cos(this.cameraAngleV);
+      const cameraForward = new THREE.Vector3(camFwdX * camDirXZ, camDirY, camFwdZ * camDirXZ).normalize();
+
+      const targetCamLookAt = shoulderCamPos.clone().addScaledVector(cameraForward, 35.0);
+
+      const lerpSpeed = Math.min(1.0, delta * 14.0); // Cepat 0.15s
+      this.camera.position.lerp(shoulderCamPos, lerpSpeed);
+      this.cameraCurrentLookAt.lerp(targetCamLookAt, lerpSpeed);
+      this.camera.lookAt(this.cameraCurrentLookAt);
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 48.0, lerpSpeed);
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+
+    // Restore standard camera FOV smoothly when not aiming
+    if (Math.abs(this.camera.fov - 60.0) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60.0, Math.min(1.0, delta * 8.0));
+      this.camera.updateProjectionMatrix();
+    }
+
+    const activeCamRoom = this.world?.interiorManager?.activeRoom ?? null;
+    // Orbit camera calculation with interior zoom cap (<= 9.5) and wall/ceiling clamping
+    const effectiveDist = activeCamRoom
+      ? Math.min(this.cameraDistance, 9.5)
+      : this.cameraDistance + this.cameraAerialZoom;
+    const offsetX = Math.sin(this.cameraAngleH) * Math.cos(this.cameraAngleV) * effectiveDist;
+    const offsetZ = Math.cos(this.cameraAngleH) * Math.cos(this.cameraAngleV) * effectiveDist;
+    const offsetY = Math.sin(this.cameraAngleV) * effectiveDist + 1.2;
+
+    const targetPos = new THREE.Vector3(
+      this.playerPos.x + offsetX,
+      this.playerPos.y + offsetY,
+      this.playerPos.z + offsetZ
+    );
+    if (activeCamRoom) {
+      activeCamRoom.clampCameraPosition(targetPos, this.playerPos.y);
+    }
+
+    // Instant snap without lerp during interior teleport grace period (eliminates black screen / void clipping)
+    if (this.teleportGraceTimer > 0) {
+      this.camera.position.copy(targetPos);
+      this.cameraCurrentLookAt.set(this.playerPos.x, this.playerPos.y + 1.4 + this.cameraTargetOffsetY, this.playerPos.z);
+      this.camera.lookAt(this.cameraCurrentLookAt);
+      return;
+    }
+
+    // Apply procedural camera screen shake for visceral combat feel
+    if (this.cameraShake > 0.001) {
+      const shakeAmt = this.cameraShake * 0.45;
+      targetPos.x += (Math.random() - 0.5) * shakeAmt;
+      targetPos.y += (Math.random() - 0.5) * shakeAmt;
+      targetPos.z += (Math.random() - 0.5) * shakeAmt;
+      this.cameraShake = Math.max(0, this.cameraShake - delta * 2.8);
+      if (activeCamRoom) {
+        activeCamRoom.clampCameraPosition(targetPos, this.playerPos.y);
+      }
+    }
+
+    // Camera FOV Punch (e.g. +4 FOV punch during Blink landing)
+    if (this.cameraFovPunch > 0.01) {
+      this.camera.fov = 60 + this.cameraFovPunch;
+      this.camera.updateProjectionMatrix();
+      this.cameraFovPunch = Math.max(0, this.cameraFovPunch - (4.0 / 0.18) * delta);
+      if (this.cameraFovPunch <= 0.01) {
+        this.camera.fov = 60;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (Math.abs(this.camera.fov - 60.0) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60.0, Math.min(1.0, delta * 10.0));
+      this.camera.updateProjectionMatrix();
+    }
+
+    const normalLookAt = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.4 + this.cameraTargetOffsetY, this.playerPos.z);
+    this.cameraCurrentLookAt.lerp(normalLookAt, Math.min(1.0, delta * 12.0));
+    this.camera.position.lerp(targetPos, 0.15);
+    if (activeCamRoom) {
+      activeCamRoom.clampCameraPosition(this.camera.position, this.playerPos.y);
+    }
+    this.camera.lookAt(this.cameraCurrentLookAt);
+  }
+
+  private updateRemotePlayers(delta: number) {
+    if (this.gameMode !== 'multiplayer' || this.remotePlayers.size === 0) return;
+
+    this.remotePlayers.forEach((rp) => {
+      // Lerp position smoothly
+      rp.currentPos.lerp(rp.targetPos, Math.min(1, delta * 14));
+      // Ensure remote player feet do not sink below solid walkable ground surface
+      const groundY = getSolidGroundHeight(rp.currentPos.x, rp.currentPos.z, rp.currentPos.y);
+      if (rp.currentPos.y < groundY) {
+        rp.currentPos.y = groundY;
+      }
+      rp.meshObj.group.position.copy(rp.currentPos);
+
+      // Lerp rotation smoothly
+      let diff = rp.targetRotationY - rp.currentRotationY;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      rp.currentRotationY += diff * Math.min(1, delta * 14);
+      rp.meshObj.group.rotation.y = rp.currentRotationY;
+
+      // Animate limb swinging
+      if (rp.isMoving) {
+        rp.walkTime += delta * 10;
+        const swing = Math.sin(rp.walkTime) * 0.65;
+        rp.meshObj.leftLeg.rotation.x = swing;
+        rp.meshObj.rightLeg.rotation.x = -swing;
+        rp.meshObj.leftArm.rotation.x = -swing * 0.55;
+        rp.meshObj.rightArm.rotation.x = swing * 0.55;
+      } else {
+        rp.meshObj.leftLeg.rotation.x *= 0.85;
+        rp.meshObj.rightLeg.rotation.x *= 0.85;
+        rp.meshObj.leftArm.rotation.x *= 0.85;
+        rp.meshObj.rightArm.rotation.x *= 0.85;
+      }
+
+      // Animate remote attack swinging
+      if (rp.attackTimer > 0) {
+        rp.attackTimer -= delta;
+        rp.meshObj.rightArm.rotation.x = -1.4 + Math.sin(rp.attackTimer * 16) * 1.6;
+      }
+
+      // Lazy On-Proximity Nameplate (Radius 35 meter) - 0% memory overhead di luar jangkauan
+      const distToPlayer = rp.currentPos.distanceTo(this.playerPos);
+      if (distToPlayer <= 35) {
+        if (!rp.nameTag) {
+          rp.nameTag = this.createNameTagSprite(
+            rp.data.name,
+            rp.data.level || 1,
+            rp.data.charClass,
+            rp.data.hp || 120,
+            rp.data.maxHp || 120
+          );
+          rp.meshObj.group.add(rp.nameTag);
+        }
+      } else if (distToPlayer > 42 && rp.nameTag) {
+        rp.meshObj.group.remove(rp.nameTag);
+        if (rp.nameTag.material.map) rp.nameTag.material.map.dispose();
+        rp.nameTag.material.dispose();
+        rp.nameTag = undefined;
+      }
+    });
+  }
+
+  private updateCharacterSelectPreviews(delta: number) {
+    const t = this.clock.getElapsedTime();
+    const breathe = Math.sin(t * 3.0) * 0.025;
+    const targetZ = 0;
+    const targetY = 0.43;
+
+    const activePreview =
+      this.selectedPreviewRole === 'warrior'
+        ? this.knightPreview
+        : this.selectedPreviewRole === 'mage'
+          ? this.magePreview
+          : this.assassinPreview;
+
+    // 1. Update Magic Rune Pedestal Ring (di bawah kaki karakter yang aktif dipilih)
+    if (this.selectionPedestal && activePreview?.group) {
+      // Posisikan ring tepat di bawah koordinat X dan Z karakter yang sedang aktif dipilih
+      this.selectionPedestal.position.x = THREE.MathUtils.lerp(
+        this.selectionPedestal.position.x,
+        activePreview.group.position.x,
+        0.2
+      );
+      this.selectionPedestal.position.z = activePreview.group.position.z;
+      // Berikan rotasi perlahan pada sumbu Y
+      this.selectionPedestal.rotation.y += 0.02;
+
+      // Berikan efek denyut cahaya halus & sesuaikan warna ring dengan tema role
+      if (this.selectionPedestalMat) {
+        this.selectionPedestalMat.opacity = 0.65 + Math.sin(t * 3.5) * 0.25;
+
+        const targetColorHex =
+          this.selectedPreviewRole === 'warrior'
+            ? 0x3b82f6 // Knight: 0x3b82f6 (Biru Terang / Emas)
+            : this.selectedPreviewRole === 'mage'
+              ? 0xa855f7 // Mage: 0xa855f7 (Ungu Arcane)
+              : 0x06b6d4; // Assassin: 0x06b6d4 (Cyan Neon)
+        this.selectionPedestalMat.color.lerp(new THREE.Color(targetColorHex), 0.15);
+      }
+    }
+
+    // 2. Efek Dimming & Highlight: Karakter terpilih 100% cerah, karakter lain redup (~0.55 - 0.6)
+    this.updatePreviewDimming(this.knightPreview?.group ?? null, this.selectedPreviewRole === 'warrior', delta);
+    this.updatePreviewDimming(this.magePreview?.group ?? null, this.selectedPreviewRole === 'mage', delta);
+    this.updatePreviewDimming(this.assassinPreview?.group ?? null, this.selectedPreviewRole === 'rogue', delta);
+
+    if (this.previewActionTimer > 0) {
+      this.previewActionTimer -= delta;
+      const progress = 1.0 - Math.max(0, this.previewActionTimer);
+
+      if (this.previewActionRole === 'warrior' && this.knightPreview) {
+        // Vigorous downward slash pose
+        const slashPhase = Math.sin(progress * Math.PI);
+        this.knightPreview.rightArm.rotation.set(-1.6 + slashPhase * 2.0, 0.4 - slashPhase * 1.2, 0.2);
+        this.knightPreview.body.rotation.set(0, -slashPhase * 0.4, 0);
+      } else if (this.previewActionRole === 'mage' && this.magePreview) {
+        // Raise glowing staff into the air
+        this.magePreview.rightArm.rotation.set(-Math.PI * 0.85, -0.15, -0.20);
+        this.magePreview.body.position.y = 1.35;
+      } else if (this.previewActionRole === 'rogue' && this.assassinPreview) {
+        // Scissor blades cross slash
+        const crossPhase = Math.sin(progress * Math.PI * 2);
+        this.assassinPreview.leftArm.rotation.set(-1.2 + crossPhase * 0.4, 0.5, 0.4);
+        this.assassinPreview.rightArm.rotation.set(-1.2 - crossPhase * 0.4, -0.5, -0.4);
+      }
+    } else {
+      // Natural idle breathing & relaxed standby pose - STATIC GROUND LEVEL & LOCKED Z (NO Z-STEP)
+      if (this.knightPreview?.group) {
+        this.knightPreview.group.position.y = targetY;
+        this.knightPreview.group.position.z = targetZ;
+      }
+      if (this.magePreview?.group) {
+        this.magePreview.group.position.y = targetY;
+        this.magePreview.group.position.z = targetZ;
+      }
+      if (this.assassinPreview?.group) {
+        this.assassinPreview.group.position.y = targetY;
+        this.assassinPreview.group.position.z = targetZ;
+      }
+
+      if (this.knightPreview?.body) {
+        this.knightPreview.body.position.y = 1.48; // Constant, no vertical bobbing
+        this.knightPreview.body.rotation.set(0, 0, 0);
+        this.knightPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
+        this.knightPreview.rightArm.rotation.set(-0.28 + breathe * 0.06, -0.15, -0.22);
+        this.knightPreview.leftArm.rotation.set(-0.30, 0.20, 0.15);
+        if (this.knightPreview.hairGroup) {
+          this.knightPreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.1) * 0.035;
+        }
+      }
+      if (this.magePreview?.body) {
+        this.magePreview.body.position.y = 1.35; // Constant, no vertical bobbing
+        this.magePreview.body.rotation.set(0, 0, 0);
+        this.magePreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
+        this.magePreview.rightArm.rotation.set(-0.20 + breathe * 0.05, -0.10, -0.15);
+        this.magePreview.leftArm.rotation.set(0.06, 0.10, 0.12);
+        if (this.magePreview.hairGroup) {
+          this.magePreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.0 + 0.8) * 0.035;
+        }
+        if (this.magePreview.orbMesh) {
+          this.magePreview.orbMesh.rotation.y = t * 1.4;
+        }
+        if (this.magePreview.orbRing) {
+          this.magePreview.orbRing.rotation.z = t * 1.2;
+        }
+        if (this.magePreview.grimoire) {
+          this.magePreview.grimoire.position.y = 1.25 + Math.sin(t * 2.5) * 0.04;
+        }
+      }
+      if (this.assassinPreview?.body) {
+        this.assassinPreview.body.position.y = 1.18; // Constant, correct height, no vertical bobbing
+        this.assassinPreview.body.rotation.set(0, 0, 0);
+        this.assassinPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
+        this.assassinPreview.rightArm.rotation.set(-0.30 + breathe * 0.05, 0, -0.25);
+        this.assassinPreview.leftArm.rotation.set(-0.30 - breathe * 0.05, 0, 0.25);
+        if (this.assassinPreview.hairGroup) {
+          this.assassinPreview.hairGroup.rotation.x = 0.05 + Math.sin(t * 2.3 + 1.4) * 0.04;
+        }
+        if (this.assassinPreview.cape) {
+          this.assassinPreview.cape.rotation.x = 0.10 + Math.sin(t * 2.0) * 0.025;
+        }
+      }
+    }
+  }
+
+  private animate = () => {
+    if (!this.isRunning) return;
+
+    this.animationFrameId = requestAnimationFrame(this.animate);
+
+    // FPS Cap throttle for low-end PCs / battery saving
+    const now = performance.now();
+    const targetFps = this.graphicsSettings.targetFps;
+    if (typeof targetFps === 'number' && targetFps > 0) {
+      const minInterval = 1000 / targetFps;
+      if (now - this.lastFrameTime < minInterval - 1.0) {
+        return;
+      }
+    }
+    this.lastFrameTime = now;
+    this.frameCount++;
+    if (this.renderer?.shadowMap.enabled && this.frameCount % 3 === 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // Single Player Pause: Hentikan sementara loop animasi Three.js dan logika monster
+    if (this.isPaused && !this.isMultiplayer) {
+      // Render frame yang sedang diam tanpa kalkulasi fisika, monster AI, atau delta waktu
+      // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas (preserve swim & flip poses!)
+      if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
+        this.playerMesh.group.rotation.x = 0;
+        this.playerMesh.group.rotation.z = 0;
+        if (this.playerMesh.rotation) {
+          this.playerMesh.rotation.x = 0;
+          this.playerMesh.rotation.z = 0;
+        }
+        this.playerMesh.group.traverse((child) => {
+          if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
+            if (
+              child.name.toLowerCase().includes('body') ||
+              child.name.toLowerCase().includes('torso') ||
+              child.name.toLowerCase().includes('chest') ||
+              child === (this.playerMesh as any).body
+            ) {
+              child.rotation.x = 0;
+              child.rotation.z = 0;
+            }
+          }
+        });
+      }
+
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    const delta = Math.min(this.clock.getDelta(), 0.05);
+
+    // Rolling FPS Counter (~0.5s window)
+    this.fpsFrameAccum++;
+    this.fpsTimeAccum += delta;
+    if (this.fpsTimeAccum >= 0.5) {
+      this.currentFps = Math.max(1, Math.round(this.fpsFrameAccum / this.fpsTimeAccum));
+      this.fpsFrameAccum = 0;
+      this.fpsTimeAccum = 0;
+    }
+
+    // Update real-time Day-Night Cycle, Celestial Sky Dome, & Moonlit Fill
+    this.dayNightSystem.update(delta);
+    const isOutdoors = !this.world?.interiorManager?.activeRoom;
+    if (this.world?.hemiLight && this.world?.dirLight && isOutdoors) {
+      this.dayNightSystem.applyOutdoorLighting(
+        this.scene,
+        this.world.hemiLight,
+        this.world.dirLight,
+        this.menuMode === 'gameplay' ? (this.isSpectatorMode ? this.spectatorPos : this.playerPos) : undefined,
+        this.moonAmbientLight
+      );
+
+      // Smooth Mist Forest local fog atmospheric green-blue transition (near: 18, far: 110 inside Mistwood)
+      const focusPos = this.isSpectatorMode ? this.spectatorPos : this.playerPos;
+      const distMistForest = this.menuMode === 'gameplay' ? Math.hypot(focusPos.x - 668, focusPos.z - -265) : 9999;
+      const targetMistFog = distMistForest < 105 ? THREE.MathUtils.clamp((105 - distMistForest) / 42, 0, 1) : 0;
+      this.mistForestFogFactor += (targetMistFog - this.mistForestFogFactor) * Math.min(1, delta * 2.6);
+
+      const stormActive = (this.bossManager?.extremeWeatherFactor || 0) > 0.01;
+      const allowMistFog = !stormActive && (!this.isSpectatorMode || this.graphicsSettings.preset === 'low' || this.graphicsSettings.preset === 'medium');
+      if (this.scene.fog instanceof THREE.Fog && allowMistFog) {
+        if (this.mistForestFogFactor > 0.002) {
+          this.scene.fog.color.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.82);
+          if (this.scene.background instanceof THREE.Color) {
+            this.scene.background.lerp(this._mistForestFogColor, this.mistForestFogFactor * 0.72);
+          }
+          this.scene.fog.near = THREE.MathUtils.lerp(this.baseFogNear, Math.min(this.baseFogNear, 18), this.mistForestFogFactor);
+          this.scene.fog.far = THREE.MathUtils.lerp(this.baseFogFar, Math.min(this.baseFogFar, 110), this.mistForestFogFactor);
+        } else {
+          this.scene.fog.near = this.baseFogNear;
+          this.scene.fog.far = this.baseFogFar;
+        }
+      }
+    }
+    if (this.skySystem && isOutdoors && this.menuMode === 'gameplay') {
+      this.skySystem.update(
+        delta,
+        this.clock.getElapsedTime(),
+        this.camera.position,
+        this.camera.far,
+        this.dayNightSystem.getSkyAtmosphere()
+      );
+    }
+    if (this.world?.waterSystem && this.menuMode === 'gameplay') {
+      const atmo = this.dayNightSystem.getSkyAtmosphere();
+      const fogColor = this.scene.fog ? this.scene.fog.color : atmo.horizonColor;
+      const fogNear = this.scene.fog instanceof THREE.Fog ? this.scene.fog.near : this.camera.far * 0.35;
+      const fogFar = this.scene.fog instanceof THREE.Fog ? this.scene.fog.far : this.camera.far * 0.92;
+      this.world.waterSystem.update(
+        delta,
+        this.clock.getElapsedTime(),
+        this.camera.position,
+        atmo.sunDir,
+        atmo.moonDir,
+        atmo.horizonColor,
+        atmo.zenithColor,
+        fogColor,
+        fogNear,
+        fogFar,
+        atmo.isNight,
+        !isOutdoors
+      );
+    }
+
+    // Menu States (Main Menu & 3D Character Selection)
+    if (this.menuMode !== 'gameplay') {
+      if (this.menuMode === 'character_select') {
+        this.updateCharacterSelectPreviews(delta);
+        this.updateCamera(delta);
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+      if (this.menuMode === 'main_menu') {
+        // Zero-lag 60 FPS: Do NOT render 3D scene in main menu (0% GPU)
+        return;
+      }
+      return;
+    }
+
+    // Lazy load world guarantee if entering gameplay
+    if (!this.isWorldLoaded) {
+      this.initFullWorld();
+    }
+
+    // Update Player & World Physics
+    this.updatePlayer(delta);
+    this.updateMonster(delta);
+    this.updateCalderaStormAndAura(delta, this.clock.getElapsedTime());
+    this.updateLootPickups(delta);
+    this.updateCamera(delta);
+    this.updateRemotePlayers(delta);
+    if (!isMobileRenderDevice() || this.graphicsSettings.preset !== 'low' || this.frameCount % 2 === 0) {
+      this.worldEnvironment?.update(delta, this.clock.getElapsedTime());
+    }
+    const dayState = this.dayNightSystem.getState();
+    const isNpcNightRoutine = dayState.hours >= 18.5 || dayState.hours < 5.5;
+    this.npcSystem?.update(
+      delta,
+      this.clock.getElapsedTime(),
+      this.isSpectatorMode ? this.spectatorPos : this.playerPos,
+      this.world?.interiorManager?.activeRoom ?? null,
+      isNpcNightRoutine,
+      this.renderer?.shadowMap.enabled ?? false
+    );
+    this.updateSparks(delta);
+    this.updateCombatVfxPools(delta);
+    this.updateAstralEagle(delta);
+    this.updateArrowStormUltimate(delta);
+
+    // Global Skill Cooldown & Charge Manager update + Dev Mode Zero-CD sync
+    const zeroCd = this.isZeroCd();
+    this.skillCooldownsManager.update(delta, zeroCd);
+
+    // Assassin Bom Asap Stealth 3.0s countdown
+    if (this.isPlayerStealthed) {
+      this.stealthTimer -= delta;
+      if (this.stealthTimer <= 0) {
+        this.endPlayerStealth('expired');
+      }
+    }
+
+    // Dev Mode Testing overrides: Infinite Energy (100% MP & Stamina) + Zero Cooldowns
+    if (zeroCd) {
+      this.mageUltimateCooldownTimer = 0;
+      this.mageGlacialBarrageCooldownTimer = 0;
+      this.mageBlinkCooldownTimer = 0;
+      this.mageCahayaSuciCooldownTimer = 0;
+      this.hunterMobilityCooldownTimer = 0;
+      this.bowShotCooldownTimer = 0;
+    }
+    if (this.devSettings.infiniteEnergy) {
+      const targetMaxStam = this.currentStats.maxStamina || 100;
+      this.playerStamina = targetMaxStam;
+      if (this.currentStats.mp < this.currentStats.maxMp || this.currentStats.stamina < targetMaxStam) {
+        this.currentStats.mp = this.currentStats.maxMp;
+        this.currentStats.stamina = targetMaxStam;
+        this.callbacks.onUpdateStats((s) => ({
+          ...s,
+          mp: s.maxMp,
+          stamina: s.maxStamina,
+        }));
+      }
+    }
+
+    // Update Mage Arcane Shield Timer
+    if (this.arcaneShieldTimer > 0) {
+      this.arcaneShieldTimer -= delta;
+      if (this.arcaneShieldTimer <= 0) {
+        this.arcaneShieldTimer = 0;
+        this.arcaneShieldHp = 0;
+        this.callbacks.onAddFloatingText('Perisai Sihir Berakhir', '#94a3b8', 'info');
+      }
+    }
+
+    // Mage Ultimate Cooldown Timer
+    if (this.mageUltimateCooldownTimer > 0) {
+      this.mageUltimateCooldownTimer = Math.max(0, this.mageUltimateCooldownTimer - delta);
+    }
+
+    // Mage Glacial Barrage Cooldown Timer
+    if (this.mageGlacialBarrageCooldownTimer > 0) {
+      this.mageGlacialBarrageCooldownTimer = Math.max(0, this.mageGlacialBarrageCooldownTimer - delta);
+    }
+
+    // Mage Blink Cooldown Timer
+    if (this.mageBlinkCooldownTimer > 0) {
+      this.mageBlinkCooldownTimer = Math.max(0, this.mageBlinkCooldownTimer - delta);
+    }
+
+    // Mage Cahaya Suci Cooldown Timer
+    if (this.mageCahayaSuciCooldownTimer > 0) {
+      this.mageCahayaSuciCooldownTimer = Math.max(0, this.mageCahayaSuciCooldownTimer - delta);
+    }
+
+    // Hunter Bow fire-rate throttle, follow-through stance hold, & Open-World 7.0s auto-sheathe timer
+    if (this.weaponDrawTransitionTimer > 0) {
+      this.weaponDrawTransitionTimer = Math.max(0, this.weaponDrawTransitionTimer - delta);
+    }
+    if (this.bowShotCooldownTimer > 0) {
+      this.bowShotCooldownTimer = Math.max(0, this.bowShotCooldownTimer - delta);
+    }
+    if (this.bowCombatStanceTimer > 0) {
+      this.bowCombatStanceTimer = Math.max(0, this.bowCombatStanceTimer - delta);
+      if (
+        this.bowCombatStanceTimer <= 0 &&
+        this.charClass === 'rogue' &&
+        !this.isHoldingBowAttack &&
+        !this.isAimingBow &&
+        !this.isChargingAstralEagle &&
+        !this.astralEagleAimState.isCharging &&
+        !this.isAimingArrowVolley &&
+        !this.arrowVolleyAimState.isCharging
+      ) {
+        if (this.playerMesh?.body) this.playerMesh.body.rotation.set(0, 0, 0);
+        if (this.playerMesh?.head) this.playerMesh.head.rotation.set(0, 0, 0);
+        if (this.playerMesh?.leftArm) {
+          this.playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+          this.playerMesh.leftArm.rotation.set(0, 0, 0);
+        }
+        if (this.playerMesh?.rightArm) {
+          this.playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+        }
+        this.syncHunterWeaponModel();
+      }
+    }
+    if (this.charClass === 'rogue' && this.isWeaponDrawn) {
+      const inActiveCombatPose =
+        this.isAttacking ||
+        this.isHoldingBowAttack ||
+        this.isAimingBow ||
+        this.isChargingAstralEagle ||
+        this.astralEagleAimState.isCharging ||
+        this.isAimingArrowVolley ||
+        this.arrowVolleyAimState.isCharging ||
+        this.isGaleVaulting ||
+        this.isDashing ||
+        this.bowCombatStanceTimer > 0;
+      if (inActiveCombatPose) {
+        this.combatIdleTimer = 7.0;
+      } else {
+        this.combatIdleTimer -= delta;
+        if (this.combatIdleTimer <= 0) {
+          this.toggleWeaponDrawn(false, false);
+        }
+      }
+    }
+
+    // Hunter Mobility Skill 2 Cooldown Timer (Gale Vault / Phantom Decoy Step)
+    if (this.hunterMobilityCooldownTimer > 0) {
+      this.hunterMobilityCooldownTimer = Math.max(0, this.hunterMobilityCooldownTimer - delta);
+    }
+
+    // Hunter Phantom Ambush Buff Timer (guaranteed 100% crit on next basic attack)
+    if (this.phantomAmbushReady) {
+      this.phantomAmbushTimer -= delta;
+      if (this.phantomAmbushTimer <= 0) {
+        this.phantomAmbushReady = false;
+      }
+    }
+
+    // Hunter Active Shadow Decoy (2.8s statis, lenyap dengan asap abu-cyan saat habis atau terkena serangan)
+    if (this.activeShadowDecoy && this.activeShadowDecoy.active) {
+      this.activeShadowDecoy.timer -= delta;
+      if (Math.random() < 0.2) {
+        this.spawnSparks(
+          this.activeShadowDecoy.pos.clone().add(new THREE.Vector3(0, 0.85, 0)),
+          0x67e8f9,
+          1,
+          1.2
+        );
+      }
+      if (this.activeShadowDecoy.timer <= 0) {
+        this.dismissActiveShadowDecoy(false);
+      }
+    }
+
+    // Hunter Shadow Afterimages update
+    this.updateHunterAfterimages(delta);
+
+    // Hunter Gale Vault update
+    if (this.isGaleVaulting) {
+      this.galeVaultTimer -= delta;
+
+      // Spiraling emerald wind ribbon trail around Hunter's body
+      const spiralT = (0.45 - this.galeVaultTimer) * 24.0;
+      const sx = Math.cos(spiralT) * 0.75;
+      const sz = Math.sin(spiralT) * 0.75;
+      const sy = 0.6 + Math.sin(spiralT * 0.5) * 0.4;
+      this.spawnSparks(this.playerPos.clone().add(new THREE.Vector3(sx, sy, sz)), 0x34d399, 2, 1.8);
+      this.spawnSparks(this.playerPos.clone().add(new THREE.Vector3(-sx, sy, -sz)), 0xa7f3d0, 1, 1.2);
+
+      // Counter-shot at apex (detik ke-0.15 saat di udara)
+      if (!this.galeVaultShotFired && (0.45 - this.galeVaultTimer) >= 0.15) {
+        this.galeVaultShotFired = true;
+        soundManager.playBowShoot();
+        const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+          new THREE.Vector3(0, 1, 0),
+          this.playerRotationY
+        );
+        this.spawnHunterArrow(forward, true, 1.85, undefined, false, 42.0, true, true);
+      }
+
+      if (this.galeVaultTimer <= 0) {
+        this.isGaleVaulting = false;
+        this.galeVaultTimer = 0;
+        this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+      }
+    }
+
+    // Scorched Crater (Ground Fire DoT: 15% Spell Power / sec)
+    if (this.activeScorchedCraters.length > 0) {
+      for (let i = this.activeScorchedCraters.length - 1; i >= 0; i--) {
+        const crater = this.activeScorchedCraters[i];
+        crater.timer -= delta;
+        crater.tickTimer -= delta;
+        if (crater.tickTimer <= 0) {
+          crater.tickTimer = 0.5; // Tick twice per second
+          const tickDmg = Math.max(1, Math.round(crater.dps * 0.5));
+          this.enemies.forEach((enemy) => {
+            if (enemy.data.isDead) return;
+            const dist = enemy.mesh.position.distanceTo(crater.center);
+            if (dist <= crater.radius) {
+              this.damageEnemy(enemy, tickDmg, false, 0);
+              this.spawnHitStarburst(enemy.mesh.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xff5722, 1.2);
+            }
+          });
+        }
+        if (crater.timer <= 0) {
+          this.activeScorchedCraters.splice(i, 1);
+        }
+      }
+    }
+
+    // Passive MP and Stamina slow regeneration
+    this.regenTimer += delta;
+    // Advance Consumable Cooldowns & Food/Drink Buff Durations cleanly per frame
+    const buffTickRes = sharedConsumableBuffManager.update(delta);
+    if (buffTickRes.expiredFood) {
+      this.callbacks.onAddFloatingText(`⏳ Efek ${buffTickRes.expiredFood} berakhir`, '#f59e0b', 'info');
+    }
+    if (buffTickRes.expiredDrink) {
+      this.callbacks.onAddFloatingText(`⏳ Efek ${buffTickRes.expiredDrink} berakhir`, '#38bdf8', 'info');
+    }
+
+    const tickBuffs = sharedConsumableBuffManager.getActiveBuffMultipliers();
+    if (tickBuffs.outOfCombatHpRegen > 0 && this.combatInactivityTimer <= 0) {
+      this.oocHpRegenAccum += delta * tickBuffs.outOfCombatHpRegen;
+    } else {
+      this.oocHpRegenAccum = 0;
+    }
+
+    if (this.regenTimer >= 0.8) {
+      this.regenTimer = 0;
+      let oocHpGain = 0;
+      if (this.oocHpRegenAccum >= 1.0) {
+        oocHpGain = Math.floor(this.oocHpRegenAccum);
+        this.oocHpRegenAccum -= oocHpGain;
+      }
+
+      this.callbacks.onUpdateStats((stats) => {
+        if (stats.hp <= 0) return stats;
+        let changed = false;
+
+        // Out-of-Combat Food HP Regeneration
+        let nextHp = stats.hp;
+        if (oocHpGain > 0 && stats.hp < stats.maxHp) {
+          nextHp = Math.min(stats.maxHp, stats.hp + oocHpGain);
+          if (nextHp !== stats.hp) changed = true;
+        }
+
+        // MP Regeneration: Mage regens fastest, scaled by Intelligence & Drink Buff
+        let nextMp = stats.mp;
+        if (stats.mp < stats.maxMp) {
+          let mpRegen = 2;
+          if (this.charClass === 'mage') {
+            mpRegen = 4 + Math.floor(stats.intelligence * 0.3);
+          } else if (this.charClass === 'rogue') {
+            mpRegen = 3 + Math.floor(stats.intelligence * 0.15);
+          } else {
+            mpRegen = 2 + Math.floor(stats.intelligence * 0.1);
+          }
+          mpRegen = Math.max(1, Math.round(mpRegen * tickBuffs.mpRegenMult));
+          nextMp = Math.min(stats.maxMp, stats.mp + mpRegen);
+          if (nextMp !== stats.mp) changed = true;
+        }
+
+        // Stamina Regeneration (scaled by Drink Buff)
+        let nextStamina = stats.stamina;
+        if (stats.stamina < stats.maxStamina) {
+          const stamRegen = Math.max(
+            1,
+            Math.round((5 + Math.floor(stats.agility * 0.25)) * tickBuffs.staminaRegenMult)
+          );
+          nextStamina = Math.min(stats.maxStamina, stats.stamina + stamRegen);
+          if (nextStamina !== stats.stamina) changed = true;
+        }
+
+        if (!changed) return stats;
+        return {
+          ...stats,
+          hp: nextHp,
+          mp: nextMp,
+          stamina: nextStamina,
+        };
+      });
+    }
+
+    // Update Fan of Knives & Judgment Eclipse (4-Beat Assassin Dagger Revamp)
+    this.updateFanOfKnives(delta);
+    this.updateJudgmentEclipse(delta);
+
+    // Update active combat visual effects
+    for (let i = this.activeVfx.length - 1; i >= 0; i--) {
+      const vfx = this.activeVfx[i];
+      const alive = vfx.update(delta);
+      if (!alive) {
+        this.scene.remove(vfx.object);
+        if (vfx.cleanup) {
+          try {
+            vfx.cleanup();
+          } catch { }
+        }
+        this.activeVfx.splice(i, 1);
+      }
+    }
+
+    // Update active projectiles (e.g. Mage Arcane Bolt, Hunter Arrows, & Titan Rock Boulder)
+    for (let i = this.activeProjectiles.length - 1; i >= 0; i--) {
+      const proj = this.activeProjectiles[i];
+      proj.lifetime -= delta;
+      let moveDistance = proj.speed * delta;
+      if (proj.velocity && proj.gravity !== undefined) {
+        proj.object.position.addScaledVector(proj.velocity, delta);
+        proj.velocity.y -= proj.gravity * delta;
+        moveDistance = proj.velocity.length() * delta;
+      } else {
+        proj.object.position.addScaledVector(proj.direction, moveDistance);
+      }
+      if (proj.distanceTraveled !== undefined) {
+        proj.distanceTraveled += moveDistance;
+      }
+
+      if (proj.isHostile) {
+        if (proj.rotationAxis) {
+          proj.object.rotateOnAxis(proj.rotationAxis, delta * 8);
+        }
+        const distToPlayer = proj.object.position.distanceTo(this.playerPos);
+        const distToDecoy =
+          this.activeShadowDecoy && this.activeShadowDecoy.active
+            ? proj.object.position.distanceTo(this.activeShadowDecoy.pos)
+            : Infinity;
+        const groundY = this.world.getTerrainHeight(proj.object.position.x, proj.object.position.z);
+        const hitGround = proj.object.position.y <= groundY + 0.5;
+        const blastR = proj.blastRadius || 2.4;
+
+        if (distToPlayer <= blastR || distToDecoy <= blastR || hitGround || proj.lifetime <= 0) {
+          if (distToDecoy <= (proj.blastRadius || 3.2)) {
+            this.dismissActiveShadowDecoy(false);
+          }
+          const hitPos = proj.object.position.clone();
+          hitPos.y = groundY + 0.15;
+          const isFireball = proj.vfxType === 'dragon_fireball';
+          this.spawnShockwaveRing(hitPos, isFireball ? 0xff3d00 : 0xff5722, isFireball ? 4.0 : 4.5, 0.4);
+          this.spawnSparks(hitPos, isFireball ? 0xff3d00 : 0x44403c, 16, 5.0);
+          this.spawnSparks(hitPos, 0xff7a00, 14, 4.5);
+          if (isFireball) {
+            soundManager.playMeteorImpact();
+            this.triggerCameraShake(0.65);
+          } else {
+            soundManager.playTitanGroundSlam();
+            this.triggerCameraShake(0.75);
+          }
+
+          if (distToPlayer <= (proj.blastRadius || 3.2)) {
+            if (this.isInvulnerable || this.devSettings.godMode) {
+              this.callbacks.onAddFloatingText(this.devSettings.godMode ? '🛡️ KEBAL (GOD MODE)!' : 'KEBAL / iFrame!', '#38bdf8', 'info');
+            } else {
+              this.callbacks.onUpdateStats((stats) => {
+                let finalDmg = Math.max(5, proj.damage - Math.round(stats.baseDefense * 0.5));
+                const { remainingDamage } = this.absorbDamageWithShield(finalDmg);
+                finalDmg = remainingDamage;
+                const nextHp = Math.max(0, stats.hp - finalDmg);
+                if (finalDmg > 0) {
+                  this.callbacks.onAddFloatingText(
+                    `-${finalDmg} HP (${isFireball ? 'Bola Api Magma' : 'Bongkahan Batu'})`,
+                    '#ff1744',
+                    'damage'
+                  );
+                  this.handlePlayerTookDamage(finalDmg);
+                }
+                if (isFireball) {
+                  this.bossManager.applyBurnDebuff(3.0);
+                } else {
+                  this.bossManager.applyStunDebuff(0.7, this.playerVel);
+                }
+                if (nextHp <= 0) {
+                  this.respawnPlayerAtLastVisitedTown();
+                  return {
+                    ...stats,
+                    hp: stats.maxHp,
+                    mp: stats.maxMp,
+                    stamina: stats.maxStamina,
+                    gold: Math.max(0, stats.gold - 10),
+                  };
+                }
+                return { ...stats, hp: nextHp };
+              });
+              if (!this.devSettings.ccImmune) {
+                const knockDir = new THREE.Vector3(this.playerPos.x - hitPos.x, 0, this.playerPos.z - hitPos.z).normalize();
+                this.playerVel.x += knockDir.x * (isFireball ? 8.0 : 14.0);
+                this.playerVel.z += knockDir.z * (isFireball ? 8.0 : 14.0);
+                this.callbacks.onAddFloatingText('💨 TERPENTAL (KNOCKBACK)!', '#ff9100', 'info');
+              }
+            }
+          }
+
+          if (proj.pooledHostileType === 'titan_boulder' && proj.pooledHostileIndex !== undefined) {
+            const slot = this.titanBoulderPool[proj.pooledHostileIndex];
+            if (slot) {
+              slot.active = false;
+              slot.group.visible = false;
+            }
+          } else if (proj.pooledHostileType === 'dragon_fireball' && proj.pooledHostileIndex !== undefined) {
+            const slot = this.ignisFireballPool[proj.pooledHostileIndex];
+            if (slot) {
+              slot.active = false;
+              slot.group.visible = false;
+            }
+          } else if (proj.pooledArrow) {
+            this.releasePooledArrow(proj.object);
+          } else {
+            this.scene.remove(proj.object);
+          }
+          this.activeProjectiles.splice(i, 1);
+          continue;
+        }
+      }
+
+      // Check collision against enemies (Player projectiles)
+      let hit = false;
+      for (const enemy of this.enemies) {
+        if (enemy.data.isDead) continue;
+        const hitRadius = proj.isPiercing ? 2.0 : 1.6;
+        if (this.isPointHittingEnemy(proj.object.position, enemy, hitRadius)) {
+          if (proj.isPiercing && proj.hitEnemyIds) {
+            const enemyId = enemy.data.id || String(enemy.mesh.id);
+            if (!proj.hitEnemyIds.has(enemyId)) {
+              proj.hitEnemyIds.add(enemyId);
+              // Crippling Slow: -40% Movement Speed for 2.5s (Gale Piercing Arrow)
+              if (proj.isCripplingSlow) {
+                enemy.slowFactor = 0.40;
+                enemy.slowTimer = 2.5;
+                this.callbacks.onAddFloatingText('Crippling Slow -40%! ❄️💨', '#34d399', 'info');
+              }
+              // Full Charge Wind-Piercer / Gale Piercing Arrow: Menembus banyak musuh di jalur lurus + knockback kuat (1.6)
+              this.damageEnemy(enemy, proj.damage, proj.isCrit, 1.6);
+              soundManager.playArrowHit(proj.isCrit);
+              this.spawnHitStarburst(proj.object.position, 0xfef08a, 1.4);
+              this.spawnSparks(proj.object.position, 0x10b981, 16, 5.0);
+              this.spawnSparks(proj.object.position, 0xffffff, 8, 4.0);
+              this.spawnShockwaveRing(proj.object.position, 0x10b981, 2.4, 0.25);
+            }
+            // Panah penembus TIDAK hancur saat mengenai musuh pertama; terus melesat!
+          } else {
+            if (proj.isCripplingSlow) {
+              enemy.slowFactor = 0.40;
+              enemy.slowTimer = 2.5;
+              this.callbacks.onAddFloatingText('Crippling Slow -40%! ❄️💨', '#34d399', 'info');
+            }
+            if (proj.vfxType === 'hunter_arrow' || proj.vfxType === 'hunter_arrow_rain') {
+              this.damageEnemy(enemy, proj.damage, proj.isCrit, 0.55);
+              soundManager.playArrowHit(proj.isCrit);
+              this.spawnHitStarburst(proj.object.position, 0x10b981, 0.9);
+              this.spawnSparks(proj.object.position, 0x10b981, 12, 4.5);
+              this.spawnSparks(proj.object.position, 0xffffff, 6, 3.5);
+              this.spawnShockwaveRing(proj.object.position, 0x34d399, 1.8, 0.22);
+            } else {
+              this.damageEnemy(enemy, proj.damage, proj.isCrit, 0.5);
+              soundManager.playHit();
+              this.spawnHitStarburst(proj.object.position, 0x38bdf8, 1.1);
+              this.spawnSparks(proj.object.position, 0x38bdf8, 14, 4.8);
+              this.spawnSparks(proj.object.position, 0xc084fc, 8, 3.8);
+              this.spawnShockwaveRing(proj.object.position, 0xc084fc, 2.2, 0.28);
+            }
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      const reachedMaxPiercingDist = Boolean(proj.isPiercing && proj.distanceTraveled !== undefined && proj.distanceTraveled >= 42.0);
+
+      if (hit || reachedMaxPiercingDist || proj.lifetime <= 0) {
+        if (proj.pooledArrow) {
+          this.releasePooledArrow(proj.object);
+        } else {
+          this.scene.remove(proj.object);
+        }
+        this.activeProjectiles.splice(i, 1);
+      }
+    }
+
+    // Global animation time for world elements & props
+    const elapsed = this.clock.getElapsedTime();
+
+
+
+    // Animate InteriorManager portals, hinged doors & interior fixtures
+    if (this.world.interiorManager) {
+      this.world.interiorManager.updateAnimations(elapsed, this.playerPos, delta);
+    }
+
+    // Animate monumental exterior rings, apex crystals, & arcane obelisks
+    if (this.world.animatedProps && !this.world.interiorManager?.activeRoom) {
+      for (const ap of this.world.animatedProps) {
+        if (ap.mode === 'bobY') {
+          ap.mesh.position.y = (ap.baseY ?? ap.mesh.position.y) + Math.sin(elapsed * ap.speed + (ap.phase ?? 0)) * 0.65;
+          ap.mesh.rotation.y = elapsed * 0.65;
+        } else {
+          ap.mesh.rotation.y = elapsed * ap.speed + (ap.phase ?? 0);
+        }
+      }
+    }
+
+    const isInInterior = (this.world.interiorManager?.activeRoom ?? null) !== null;
+    if (!isInInterior) {
+      // Floating crystal spin
+      this.world.floatingCrystals.forEach((c, idx) => {
+        c.rotation.y = elapsed * 0.8 + idx;
+        c.position.y = 1.8 + Math.sin(elapsed * 2 + idx) * 0.2;
+      });
+
+      // Gentle ocean wave motion
+      if (this.world.oceanMesh) {
+        this.world.oceanMesh.position.y = -0.25 + Math.sin(elapsed * 1.5) * 0.08;
+      }
+
+      // Pooled Biome-Locked Weather (snow only in northern snow biome, clean Desa Utama day, fireflies at dusk/night, desert dust)
+      this.updateBiomeWeather(delta, elapsed);
+    }
+
+    // Optimization 1: Dynamic PointLights (Keep only 4 closest lights active, village lanterns active only at night 18:00 - 05:30)
+    if (this.posUpdateThrottle % 8 === 0 && this.scenePointLights.length > 0) {
+      const pX = this.playerPos.x;
+      const pZ = this.playerPos.z;
+      const isLanternTime = this.dayNightSystem.isVillageLanternTime();
+      this.scenePointLights.sort((a, b) => {
+        const da = (a.position.x - pX) ** 2 + (a.position.z - pZ) ** 2;
+        const db = (b.position.x - pX) ** 2 + (b.position.z - pZ) ** 2;
+        return da - db;
+      });
+      for (let i = 0; i < this.scenePointLights.length; i++) {
+        const light = this.scenePointLights[i];
+        const hex = light.color.getHex();
+        const isStreetOrVillageLamp = hex === 0xffecb3 || hex === 0xffd600 || hex === 0xf59e0b;
+        if (isStreetOrVillageLamp) {
+          light.visible = (i < 4) && isLanternTime;
+        } else {
+          light.visible = i < 4;
+        }
+      }
+    }
+
+    // Optimization 2: Distance LOD for distant props & City/Biome Zone Culling against camera.position
+    if (this.posUpdateThrottle % 4 === 0) {
+      const isMobLow = isMobileRenderDevice() && (this.graphicsSettings.preset === 'low' || this.graphicsSettings.renderDistance <= 160);
+      const isMobMed = isMobileRenderDevice() && this.graphicsSettings.preset === 'medium';
+      const propMaxDist = isMobLow ? 85 : isMobMed ? 130 : 160;
+      const camRefX = this.camera.position.x;
+      const camRefZ = this.camera.position.z;
+
+      if (this.world.decorativeProps && this.world.decorativeProps.length > 0) {
+        const maxDistSq = propMaxDist * propMaxDist;
+        for (const prop of this.world.decorativeProps) {
+          const distSq = (prop.position.x - camRefX) ** 2 + (prop.position.z - camRefZ) ** 2;
+          prop.visible = distSq <= maxDistSq;
+        }
+      }
+
+      if (isOutdoors) {
+        this.updateOutdoorZoneCulling();
+      }
+    }
+
+    // Emit live position for MiniMap & World Map (strictly throttled to max 10 Hz / >= 100ms)
+    this.posUpdateThrottle++;
+    if (now - this.lastHudPositionEmitMs >= 100 && this.callbacks.onPlayerPositionUpdate) {
+      this.lastHudPositionEmitMs = now;
+      const rebuildMarkers = now - this.lastHudMarkersBuildMs >= 450 || this.cachedHudMarkers.length === 0;
+      const markers: MapMarker[] = rebuildMarkers ? [] : this.cachedHudMarkers;
+
+      if (rebuildMarkers) {
+        this.lastHudMarkersBuildMs = now;
+        // Village NPCs
+      if (this.world.npcs && this.world.npcs.length > 0) {
+        const roleIcons: Record<string, string> = {
+          elder: '🧙‍♂️',
+          guard: '🛡️',
+          alchemist: '🧪',
+          blacksmith: '🔨',
+          bard: '🎵',
+          fisherman: '🐟',
+          villager: '🛒',
+          commander: '⚔️',
+          seer: '🔮',
+          frostsmith: '🔨',
+          emperor: '👑',
+          marshal: '⚔️',
+        };
+        this.world.npcs.forEach((npc) => {
+          if (npc.interactable === false) return;
+          let customIcon = roleIcons[npc.roleType] || '👤';
+          let customColor = '#fbbf24';
+          if (npc.id === 'blacksmith_torvald') {
+            customIcon = '🔨';
+            customColor = '#f97316';
+          } else if (npc.id === 'alchemist_anya') {
+            customIcon = '🧪';
+            customColor = '#10b981';
+          } else if (npc.id === 'villager_maya') {
+            customIcon = '🛡️';
+            customColor = '#3b82f6';
+          } else if (npc.id === 'fisherman_joko') {
+            customIcon = '🐟';
+            customColor = '#06b6d4';
+          } else if (npc.id === 'villager_kael') {
+            customIcon = '🗣️';
+            customColor = '#a855f7';
+          }
+
+          markers.push({
+            id: npc.id,
+            title: npc.nameId,
+            type: 'npc',
+            x: npc.position[0],
+            z: npc.position[2],
+            icon: npc.icon || customIcon,
+            color: customColor,
+            description: `${npc.role} - Desa Eldoria`,
+          });
+        });
+      } else if (this.world.npc) {
+        markers.push({
+          id: 'npc_elder',
+          title: 'Tetua Vaelen',
+          type: 'npc',
+          x: this.world.npc.position[0],
+          z: this.world.npc.position[2],
+          icon: '🧙‍♂️',
+          color: '#ffb300',
+          description: 'Pemberi Misi & Cerita Utama',
+        });
+      }
+
+      // Fountain
+      markers.push({
+        id: 'fountain',
+        title: 'Air Mancur Suci',
+        type: 'fountain',
+        x: -40,
+        z: 145,
+        icon: '⛲',
+        color: '#29b6f6',
+        description: 'Memulihkan HP & MP Seketika',
+      });
+
+      // Pier
+      markers.push({
+        id: 'pier_dock',
+        title: 'Pelabuhan Sanctuary',
+        type: 'pier',
+        x: -140,
+        z: 185,
+        icon: '⛵',
+        color: '#00b4d8',
+        description: 'Dermaga Kayu & Kapal Layar',
+      });
+
+      this.enemies.forEach((enemy) => {
+        if (!enemy.data.isDead) {
+          markers.push({
+            id: enemy.data.id,
+            title: enemy.data.nameId,
+            type: enemy.data.type === 'boss' ? 'boss' : 'enemy',
+            x: enemy.mesh.position.x,
+            z: enemy.mesh.position.z,
+            icon: enemy.data.type === 'boss' ? '💀' : enemy.data.type === 'skeleton' ? '☠️' : '👾',
+            color: enemy.data.type === 'boss' ? '#ff1744' : '#f44336',
+          });
+        }
+      });
+
+      // Treasure Chests
+      this.world.chests.forEach((chest) => {
+        if (!chest.opened) {
+          markers.push({
+            id: chest.id,
+            title: 'Peti Harta Karun',
+            type: 'chest',
+            x: chest.position[0],
+            z: chest.position[2],
+            icon: '📦',
+            color: '#ffd700',
+          });
+        }
+      });
+      this.cachedHudMarkers = markers;
+      }
+
+      const targetPosX = this.isSpectatorMode ? this.spectatorPos.x : this.playerPos.x;
+      const targetPosZ = this.isSpectatorMode ? this.spectatorPos.z : this.playerPos.z;
+      const targetPosY = this.isSpectatorMode ? this.spectatorPos.y : this.playerPos.y;
+      const targetRotY = this.isSpectatorMode ? this.spectatorYaw : this.playerRotationY;
+      const activeRoomNow = this.world?.interiorManager?.activeRoom ?? null;
+      const mapX = activeRoomNow && this.activeExteriorReturnPos ? this.activeExteriorReturnPos.x : targetPosX;
+      const mapZ = activeRoomNow && this.activeExteriorReturnPos ? this.activeExteriorReturnPos.z : targetPosZ;
+      const baseReg = getCurrentRegion(mapX, mapZ);
+      const activeFloorLabel = activeRoomNow ? activeRoomNow.getFloorLabel(targetPosY) : '';
+      if (activeRoomNow) {
+        const lx = Math.round(targetPosX);
+        const lz = Math.round(targetPosZ);
+        const sig = `${activeRoomNow.id}:${activeFloorLabel}:${lx}:${lz}`;
+        if (sig !== this.lastInteriorRoomSig) {
+          this.lastInteriorRoomSig = sig;
+          this.callbacks.onInteriorRoomChange?.({
+            id: activeRoomNow.id,
+            roomName: activeRoomNow.name,
+            floorLabel: activeFloorLabel,
+            localX: lx,
+            localZ: lz,
+            canExit: true,
+          });
+        }
+      } else if (this.lastInteriorRoomSig !== '') {
+        this.lastInteriorRoomSig = '';
+        this.callbacks.onInteriorRoomChange?.(null);
+      }
+
+      const currentReg: RegionInfo = activeRoomNow
+        ? {
+            ...baseReg,
+            id: `interior_${activeRoomNow.id}`,
+            name: `${activeRoomNow.name} — ${activeFloorLabel}`,
+            nameId: `${activeRoomNow.name} — ${activeFloorLabel}`,
+            descriptionId: `Interior — ${activeRoomNow.exteriorName}`,
+          }
+        : baseReg;
+      this.callbacks.onPlayerPositionUpdate({
+        x: mapX,
+        y: targetPosY,
+        z: mapZ,
+        rotationY: targetRotY,
+        region: currentReg,
+        markers,
+      });
+    }
+
+    // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas (preserve swim & flip poses!)
+    if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
+      this.playerMesh.group.rotation.x = 0;
+      this.playerMesh.group.rotation.z = 0;
+      if (this.playerMesh.rotation) {
+        this.playerMesh.rotation.x = 0;
+        this.playerMesh.rotation.z = 0;
+      }
+      this.playerMesh.group.traverse((child) => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
+          if (
+            child.name.toLowerCase().includes('body') ||
+            child.name.toLowerCase().includes('torso') ||
+            child.name.toLowerCase().includes('chest') ||
+            child === (this.playerMesh as any).body
+          ) {
+            child.rotation.x = 0;
+            child.rotation.z = 0;
+          }
+        }
+      });
+    }
+
+    if (this.postProcessor && this.postProcessor.isActive() && !this.world?.interiorManager?.activeRoom && this.menuMode === 'gameplay') {
+      this.postProcessor.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  };
+
+  public destroy() {
+    this.postProcessor?.dispose();
+    this.isRunning = false;
+    this.clearCharacterSelectScene();
+    if (this.animationFrameId !== null) {
+      cancelAnimationFrame(this.animationFrameId);
+    }
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('blur', this.handleBlur);
+    window.removeEventListener('focus', this.handleFocus);
+    window.removeEventListener('pagehide', this.handleBlur);
+    window.removeEventListener('contextmenu', this.handleContextMenu);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
+    window.removeEventListener('pointerdown', this.handlePointerDown);
+
+    dom.removeEventListener('mousedown', this.handleMouseDown);
+    window.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('mouseup', this.handleMouseUp);
+    dom.removeEventListener('touchstart', this.handleTouchStart);
+    window.removeEventListener('touchmove', this.handleTouchMove);
+    window.removeEventListener('touchend', this.handleTouchEnd);
+    window.removeEventListener('touchcancel', this.handleTouchEnd);
+
+    this.unsubDevSettings?.();
+    this.unsubDevSettings = null;
+
+    // Clean up Boss Projectile Pools
+    this.titanBoulderPool.forEach((p) => this.scene.remove(p.group));
+    this.titanBoulderPool = [];
+    this.titanBoulderPoolGeos.forEach((g) => g.dispose());
+    this.titanBoulderPoolGeos = [];
+    this.titanBoulderPoolMats.forEach((m) => m.dispose());
+    this.titanBoulderPoolMats = [];
+
+    this.ignisFireballPool.forEach((p) => this.scene.remove(p.group));
+    this.ignisFireballPool = [];
+    this.ignisFireballPoolGeos.forEach((g) => g.dispose());
+    this.ignisFireballPoolGeos = [];
+    this.ignisFireballPoolMats.forEach((m) => m.dispose());
+    this.ignisFireballPoolMats = [];
+
+    // Clean up Caldera Storm, Clouds, Ash, Aura, & Lightning Pools
+    if (this.calderaCloudGroup) {
+      this.scene.remove(this.calderaCloudGroup);
+      this.calderaCloudGroup = null;
+    }
+    this.calderaCloudGeo?.dispose();
+    this.calderaCloudGeo = null;
+    this.calderaCloudMats.forEach((m) => m.dispose());
+    this.calderaCloudMats = [];
+
+    if (this.calderaStormPoints) {
+      this.scene.remove(this.calderaStormPoints);
+      this.calderaStormPoints.geometry.dispose();
+      this.calderaStormMat?.dispose();
+      this.calderaStormPoints = null;
+      this.calderaStormMat = null;
+    }
+
+    if (this.biomeWeatherPoints) {
+      this.scene.remove(this.biomeWeatherPoints);
+      this.biomeWeatherPoints.geometry.dispose();
+      this.biomeWeatherMat?.dispose();
+      this.biomeWeatherTex?.dispose();
+      this.biomeWeatherPoints = null;
+      this.biomeWeatherMat = null;
+      this.biomeWeatherTex = null;
+    }
+
+    if (this.ignisAuraPoints) {
+      this.scene.remove(this.ignisAuraPoints);
+      this.ignisAuraPoints.geometry.dispose();
+      this.ignisAuraMat?.dispose();
+      this.ignisAuraPoints = null;
+      this.ignisAuraMat = null;
+    }
+
+    this.calderaLightningPool.forEach((b) => {
+      this.scene.remove(b.group);
+      b.outerLines.geometry.dispose();
+      b.coreLines.geometry.dispose();
+      b.outerMat.dispose();
+      b.coreMat.dispose();
+    });
+    this.calderaLightningPool = [];
+
+    // Clean up active VFX and projectiles
+    this.interiorFadeTimers.forEach((id) => clearTimeout(id));
+    this.interiorFadeTimers = [];
+    this.starfallTimeoutIds.forEach((id) => clearTimeout(id));
+    this.starfallTimeoutIds = [];
+    if (this.aimIndicatorGroup) {
+      this.scene.remove(this.aimIndicatorGroup);
+      this.aimIndicatorGroup = null;
+    }
+    if (this.mobileBowAimGroup) {
+      this.scene.remove(this.mobileBowAimGroup);
+      this.mobileBowAimGroup = null;
+      this.mobileBowAimRingMesh = null;
+      this.mobileBowAimLineMesh = null;
+    }
+    this.activeVfx.forEach((v) => {
+      this.scene.remove(v.object);
+      if (v.cleanup) {
+        try {
+          v.cleanup();
+        } catch { }
+      }
+    });
+    this.activeVfx = [];
+    this.activeProjectiles.forEach((p) => this.scene.remove(p.object));
+    this.activeProjectiles = [];
+
+    // Clean up Hunter Arrow Pool
+    this.hunterArrowPool.forEach((p) => this.scene.remove(p.root));
+    this.hunterArrowPool = [];
+    this.hunterArrowPoolGeometries.forEach((g) => g.dispose());
+    this.hunterArrowPoolGeometries = [];
+    this.hunterArrowPoolMaterials.forEach((m) => m.dispose());
+    this.hunterArrowPoolMaterials = [];
+
+    // Clean up Panah Rajawali Astral & Badai Panah Agung Pools
+    this.activeArrowStorms = [];
+    this.astralEaglePool.forEach((p) => {
+      this.scene.remove(p.root);
+      p.coreMat.dispose();
+      p.wingMat.dispose();
+      p.trailMat.dispose();
+    });
+    this.astralEaglePool = [];
+    this.astralShockwavePool.forEach((p) => {
+      this.scene.remove(p.mesh);
+      p.mat.dispose();
+    });
+    this.astralShockwavePool = [];
+    this.arrowRainPool.forEach((p) => {
+      this.scene.remove(p.root);
+      p.shaftMat.dispose();
+      p.trailMat.dispose();
+    });
+    this.arrowRainPool = [];
+    this.arrowRainImpactPool.forEach((p) => {
+      this.scene.remove(p.group);
+      p.ringMat.dispose();
+      p.sparkMat.dispose();
+    });
+    this.arrowRainImpactPool = [];
+    this.stormCasterAuraPool.forEach((p) => {
+      this.scene.remove(p.mesh);
+      p.mat.dispose();
+    });
+    this.stormCasterAuraPool = [];
+    this.stormFlareArrowPool.forEach((p) => {
+      this.scene.remove(p.root);
+      p.trailMat.dispose();
+    });
+    this.stormFlareArrowPool = [];
+    this.stormSkyPortalPool.forEach((p) => {
+      this.scene.remove(p.group);
+      p.outerMat.dispose();
+      p.innerMat.dispose();
+      p.coreMat.dispose();
+    });
+    this.stormSkyPortalPool = [];
+    this.stormGroundMagicCirclePool.forEach((p) => {
+      this.scene.remove(p.group);
+      p.outerMat.dispose();
+      p.innerMat.dispose();
+      p.discMat.dispose();
+      p.windMat.dispose();
+    });
+    this.stormGroundMagicCirclePool = [];
+    this.stormTombakPool.forEach((p) => {
+      this.scene.remove(p.root);
+      p.wingMat.dispose();
+      p.coreMat.dispose();
+    });
+    this.stormTombakPool = [];
+    this.stormFinisherBlastPool.forEach((p) => {
+      this.scene.remove(p.group);
+      p.ringMat.dispose();
+      p.pillarMat.dispose();
+    });
+    this.stormFinisherBlastPool = [];
+    this.arrowRainSharedGeometries.forEach((g) => g.dispose());
+    this.arrowRainSharedGeometries = [];
+    this.arrowRainSharedMaterials.forEach((m) => m.dispose());
+    this.arrowRainSharedMaterials = [];
+    registerActiveWorldSnapshotProvider(null);
+
+    // Clean up Hunter Shadow Decoys
+    this.shadowDecoyPool.forEach((d) => {
+      this.scene.remove(d);
+      d.traverse((c) => {
+        if ((c as THREE.Mesh).isMesh) {
+          (c as THREE.Mesh).geometry?.dispose();
+        }
+      });
+    });
+    this.shadowDecoyPool = [];
+    this.shadowDecoySharedMats.forEach((m) => m.dispose());
+    this.shadowDecoySharedMats = [];
+    this.activeShadowDecoy = null;
+    this.playerMatSnapshots = [];
+
+    // Clean up Hunter Shadow Afterimages
+    this.hunterAfterimagePool.forEach((item) => {
+      this.scene.remove(item.group);
+      item.materials.forEach((m) => m.dispose());
+      item.group.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry?.dispose();
+        }
+      });
+    });
+    this.hunterAfterimagePool = [];
+
+    // Clean up remote players
+    this.clearRemotePlayers();
+
+    // Clean up World Editor
+    if (this.transformControls) {
+      this.transformControls.dispose();
+      this.transformControls = null;
+    }
+    this.editorAnchors.forEach((a) => this.scene.remove(a));
+    this.editorAnchors.clear();
+
+    if (dom.parentElement) {
+      dom.parentElement.removeChild(dom);
+    }
+    this.renderer.dispose();
+  }
+}
