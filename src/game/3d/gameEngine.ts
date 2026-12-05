@@ -13571,7 +13571,7 @@ export class GameEngine {
     const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
     const spawnPos = this.playerPos.clone().add(fwd.clone().multiplyScalar(1.05)).add(new THREE.Vector3(0, 1.2, 0));
 
-    // Blade 1: Glowing Cyan razor arc tilted +40Â°
+    // Blade 1: Glowing Cyan razor arc tilted +40°
     this.spawnCrescentSlash(spawnPos, fwd, 0.7, 0x00f5ff, 1.35, Math.PI * 0.75);
     // Blade 2: Electric Cyan-Azure razor arc tilted -40Â°
     this.spawnCrescentSlash(spawnPos, fwd, -0.7, 0x38bdf8, 1.35, Math.PI * 0.75);
