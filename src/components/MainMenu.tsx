@@ -667,11 +667,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           />
         </div>
       ) : (
-        /* Dark Studio Vignette Backdrop for 3D Isolated Character Select */
+        /* Twilight Indigo Gradient + Soft Blue-Silver Rim Halo for 3D Character Select */
         <div
           className="absolute inset-0 pointer-events-none -z-10 transition-opacity duration-700"
           style={{
-            background: 'radial-gradient(circle at 50% 45%, rgba(20, 20, 30, 0.4) 0%, rgba(5, 5, 10, 0.96) 100%)',
+            background:
+              'radial-gradient(ellipse 75% 52% at 50% 48%, rgba(147, 197, 253, 0.24) 0%, rgba(19, 27, 51, 0) 68%), linear-gradient(180deg, #131b33 0%, #1f2b4d 54%, #131b33 100%)',
           }}
         />
       )}

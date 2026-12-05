@@ -7,7 +7,6 @@ import { createWeaponMesh } from './weaponModels';
 import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
-  attachFemaleShoulderJoint,
   getFemaleHeadMaterials,
   getFemaleSkinMaterial,
 } from './femaleAvatarPrimitives';
@@ -631,11 +630,11 @@ function getFemaleWitchMaterials(tier: number): FemaleWitchMaterialCache {
         roughness: 0.15,
       }),
       lavenderHairMat: new THREE.MeshLambertMaterial({
-        color: 0xd8b4fe,
+        color: 0xd4c2ff,
         flatShading: true,
       }),
       lavenderShadeMat: new THREE.MeshLambertMaterial({
-        color: 0xc4b5fd,
+        color: 0xc0abfa,
         flatShading: true,
       }),
       stockingBlackMat: new THREE.MeshLambertMaterial({
@@ -993,14 +992,14 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
 
   // Closed velvet back corset & criss-cross rose-gold lacing (zero black gap on back!)
   const backCorset = new THREE.Mesh(wGeos.waistCorsetGeo, wMats.velvetPlumMat);
-  backCorset.position.set(0, -0.14, -0.015);
-  backCorset.scale.set(0.95, 1.05, 0.82);
+  backCorset.position.set(0, -0.04, -0.022);
+  backCorset.scale.set(1.04, 1.32, 0.88);
   const laceA = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
-  laceA.position.set(0, -0.10, -0.145);
+  laceA.position.set(0, -0.08, -0.155);
   laceA.rotation.z = 0.62;
   laceA.scale.set(0.45, 0.85, 0.45);
   const laceB = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
-  laceB.position.set(0, -0.10, -0.145);
+  laceB.position.set(0, -0.08, -0.155);
   laceB.rotation.z = -0.62;
   laceB.scale.set(0.45, 0.85, 0.45);
   body.add(backCorset, laceA, laceB);
@@ -1053,11 +1052,11 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   cape.castShadow = true;
   group.add(cape);
 
-  // 3. Young Amethyst Witch Head, Choker Necklace, Long Wavy Layered Lavender Hair & Tilted Hat
+  // 3. Young Amethyst Witch Head Connected to Neck & Chest + Wavy Lilac-Lavender Back Hair
   const headGroup = new THREE.Group();
   headGroup.name = 'MageHeadGroup';
-  headGroup.position.set(0, 1.97, 0);
-  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.97, 0);
+  headGroup.position.set(0, 1.88, 0);
+  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.88, 0);
 
   const headMaterials = getFemaleHeadMaterials('mage');
   const headMesh = new THREE.Mesh(wGeos.headBoxGeo, headMaterials);
@@ -1072,49 +1071,65 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
     hairMat: wMats.lavenderHairMat,
     hairShadeMat: wMats.lavenderShadeMat,
     includeNeck: true,
-    neckY: -0.195,
+    neckY: -0.21,
   });
 
-  // Glowing Mana Crystal Choker around neck
+  // Lower neck anchor bridging skull cleanly into chest collar (zero air gap!)
+  const lowerNeck = new THREE.Mesh(wGeos.chokerBandGeo, skinMat);
+  lowerNeck.position.set(0, -0.265, 0);
+  lowerNeck.scale.set(0.98, 2.6, 0.98);
+  headGroup.add(lowerNeck);
+
+  // Glowing Mana Crystal Choker wrapped snugly around middle of neck
   const chokerBand = new THREE.Mesh(wGeos.chokerBandGeo, wMats.witchBlackMat);
-  chokerBand.position.set(0, -0.185, 0);
+  chokerBand.position.set(0, -0.225, 0);
+  chokerBand.scale.set(1.04, 1.0, 1.04);
   const chokerGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.crystalCyanMat);
-  chokerGem.position.set(0, -0.19, 0.085);
+  chokerGem.position.set(0, -0.225, 0.088);
+  chokerGem.scale.set(0.85, 0.85, 0.65);
   headGroup.add(chokerBand, chokerGem);
 
-  // Layered Tapered Wavy Lilac-Lavender Hair down to waist (4 sculpted locks, animated via hairGroup)
+  // Flowing Wavy Lilac-Lavender Back Hair (soft layered cascading strands down to waist, zero sharp triangles)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'YoungWitchHair';
-  hairGroup.position.set(0, 0.02, -0.185);
+  hairGroup.position.set(0, 0.01, -0.175);
+
+  const hairCrownCurve = new THREE.Mesh(wGeos.hairBackWideGeo, wMats.lavenderHairMat);
+  hairCrownCurve.position.set(0, -0.14, -0.015);
+  hairCrownCurve.scale.set(0.92, 0.90, 0.90);
+  hairCrownCurve.castShadow = true;
 
   const hairLockCenter = new THREE.Mesh(wGeos.hairBackWaveGeo, wMats.lavenderHairMat);
-  hairLockCenter.position.set(0, -0.28, -0.025);
-  hairLockCenter.scale.set(0.88, 1.25, 1.0);
+  hairLockCenter.position.set(0, -0.35, -0.028);
+  hairLockCenter.scale.set(0.76, 1.15, 0.95);
   hairLockCenter.castShadow = true;
 
   const hairLockL = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
-  hairLockL.position.set(0.115, -0.26, -0.02);
-  hairLockL.rotation.set(-0.04, 0.06, -0.12);
-  hairLockL.scale.set(1.05, 1.20, 1.0);
+  hairLockL.position.set(0.088, -0.31, -0.02);
+  hairLockL.rotation.set(0.05, 0.08, 0.06);
+  hairLockL.scale.set(0.90, 1.12, 0.92);
 
   const hairLockR = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
-  hairLockR.position.set(-0.115, -0.26, -0.02);
-  hairLockR.rotation.set(-0.04, -0.06, 0.12);
-  hairLockR.scale.set(1.05, 1.20, 1.0);
+  hairLockR.position.set(-0.088, -0.31, -0.02);
+  hairLockR.rotation.set(0.05, -0.08, -0.06);
+  hairLockR.scale.set(0.90, 1.12, 0.92);
 
   const tipCenter = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderHairMat);
-  tipCenter.position.set(0, -0.58, -0.035);
+  tipCenter.position.set(0, -0.62, -0.032);
   tipCenter.rotation.x = Math.PI;
-  tipCenter.scale.set(1.15, 1.25, 0.9);
+  tipCenter.scale.set(1.05, 1.15, 0.85);
 
   const tipL = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderShadeMat);
-  tipL.position.set(0.145, -0.52, -0.03);
-  tipL.rotation.set(Math.PI, 0, -0.08);
-  const tipR = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderShadeMat);
-  tipR.position.set(-0.145, -0.52, -0.03);
-  tipR.rotation.set(Math.PI, 0, 0.08);
+  tipL.position.set(0.082, -0.56, -0.024);
+  tipL.rotation.set(Math.PI, 0, 0.06);
+  tipL.scale.set(0.75, 1.0, 0.78);
 
-  hairGroup.add(hairLockCenter, hairLockL, hairLockR, tipCenter, tipL, tipR);
+  const tipR = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderShadeMat);
+  tipR.position.set(-0.082, -0.56, -0.024);
+  tipR.rotation.set(Math.PI, 0, -0.06);
+  tipR.scale.set(0.75, 1.0, 0.78);
+
+  hairGroup.add(hairCrownCurve, hairLockCenter, hairLockL, hairLockR, tipCenter, tipL, tipR);
   headGroup.add(hairGroup);
 
   // Stylish Tilted Wide-Brim Witch Hat (perched slightly high & angled so face/eyes are never darkened!)
@@ -1150,19 +1165,26 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   headGroup.add(hatGroup);
   group.add(headGroup);
 
-  // 4. Slender Arms Connected Seamlessly to Shoulders + Bell Sleeves + Staff & Grimoire
+  // 4. Slender Arms Connected Snug to Shoulder Collar + Silk Shoulder Cuff + Bell Sleeves
   const buildWitchArm = (isLeft: boolean) => {
     const sign = isLeft ? 1 : -1;
-    const armX = 0.255 * sign;
+    const armX = 0.215 * sign;
     const arm = new THREE.Group();
     arm.name = isLeft ? 'MageLeftArm' : 'MageRightArm';
-    arm.position.set(armX, 1.58, 0);
-    arm.userData.defaultPos = new THREE.Vector3(armX, 1.58, 0);
+    arm.position.set(armX, 1.54, 0);
+    arm.userData.defaultPos = new THREE.Vector3(armX, 1.54, 0);
 
-    attachFemaleShoulderJoint(arm, skinMat, 0.94);
+    // Soft silk shoulder cuff tucked cleanly into capelet shoulder seam (zero floating doll ball)
+    const shoulderCuff = new THREE.Mesh(wGeos.garterGoldGeo, wMats.violetSilkMat);
+    shoulderCuff.position.set(-0.015 * sign, -0.02, 0);
+    shoulderCuff.scale.set(0.88, 2.6, 0.88);
+    const cuffTrim = new THREE.Mesh(wGeos.garterGoldGeo, wMats.roseGoldMat);
+    cuffTrim.position.set(-0.015 * sign, -0.055, 0);
+    cuffTrim.scale.set(0.90, 0.8, 0.90);
+    arm.add(shoulderCuff, cuffTrim);
 
     const upperBare = new THREE.Mesh(wGeos.armUpperBareGeo, skinMat);
-    upperBare.position.y = -0.14;
+    upperBare.position.y = -0.15;
     upperBare.castShadow = true;
     arm.add(upperBare);
 
@@ -1194,6 +1216,8 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   rightHand.add(weapon);
 
   const grimoire = buildFloatingSpellbookGrimoire(mMats, mGeos);
+  grimoire.position.x = 0.60;
+  grimoire.userData.defaultX = 0.60;
   group.add(grimoire);
 
   // 5. Slender Legs, Thigh-High Stockings & Pointed Laced Witch Boots (sole at y = 0.00)
@@ -1867,7 +1891,8 @@ export function animateMageWalk(
     const grimoireTiltX = 0.18 + Math.cos(walkTime * 2.2) * 0.03;
 
     if (!isAttacking) {
-      playerMesh.grimoire.position.x = THREE.MathUtils.lerp(playerMesh.grimoire.position.x, 0.42, lerpSpeed);
+      const grimoireDefaultX = typeof playerMesh.grimoire.userData?.defaultX === 'number' ? playerMesh.grimoire.userData.defaultX : 0.42;
+      playerMesh.grimoire.position.x = THREE.MathUtils.lerp(playerMesh.grimoire.position.x, grimoireDefaultX, lerpSpeed);
       playerMesh.grimoire.position.y = THREE.MathUtils.lerp(playerMesh.grimoire.position.y, grimoireHoverY, lerpSpeed);
       playerMesh.grimoire.position.z = THREE.MathUtils.lerp(playerMesh.grimoire.position.z, 0.05, lerpSpeed);
       playerMesh.grimoire.rotation.x = THREE.MathUtils.lerp(playerMesh.grimoire.rotation.x, grimoireTiltX, lerpSpeed);
@@ -1875,6 +1900,8 @@ export function animateMageWalk(
       playerMesh.grimoire.rotation.z = THREE.MathUtils.lerp(playerMesh.grimoire.rotation.z, grimoireTiltZ, lerpSpeed);
     }
   }
+
+  const headDefaultY = (playerMesh.head.userData?.defaultPos as THREE.Vector3 | undefined)?.y ?? 2.08;
 
   // 3. Update Locomotion (Sprint / Walk / Idle)
   if (isMoving) {
@@ -1888,7 +1915,7 @@ export function animateMageWalk(
 
       // Tatapan lurus ke depan
       const targetHeadPitch = -targetBodyPitch * 0.75;
-      playerMesh.head.position.set(0, 2.08, 0);
+      playerMesh.head.position.set(0, headDefaultY, 0);
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, targetHeadPitch, lerpSpeed);
       playerMesh.head.rotation.y = THREE.MathUtils.lerp(playerMesh.head.rotation.y, 0, lerpSpeed);
       playerMesh.head.rotation.z = THREE.MathUtils.lerp(playerMesh.head.rotation.z, 0, lerpSpeed);
@@ -1948,7 +1975,7 @@ export function animateMageWalk(
       }
     } else {
       // Walk Cycle Biasa (Frekuensi 8.5)
-      playerMesh.head.position.set(0, 2.08, 0);
+      playerMesh.head.position.set(0, headDefaultY, 0);
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, 0, lerpSpeed);
 
       if (playerMesh.leftKnee) {
@@ -2012,7 +2039,7 @@ export function animateMageWalk(
     }
   } else {
     // 2. Idle State: Pernapasan halus & pose santai
-    playerMesh.head.position.set(0, 2.08, 0);
+    playerMesh.head.position.set(0, headDefaultY, 0);
     playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, 0, lerpSpeed);
     playerMesh.leftLeg.rotation.z = THREE.MathUtils.lerp(playerMesh.leftLeg.rotation.z, 0, lerpSpeed);
     playerMesh.rightLeg.rotation.z = THREE.MathUtils.lerp(playerMesh.rightLeg.rotation.z, 0, lerpSpeed);

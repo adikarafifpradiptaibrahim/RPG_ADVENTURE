@@ -611,8 +611,8 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
       headBoxGeo: new THREE.BoxGeometry(0.35, 0.36, 0.34),
       tiaraBandGeo: new THREE.BoxGeometry(0.365, 0.038, 0.355),
       tiaraPeakGeo: new THREE.OctahedronGeometry(0.045, 0),
-      tiaraWingGeo: new THREE.BoxGeometry(0.03, 0.16, 0.14),
-      tiaraWingTipGeo: new THREE.BoxGeometry(0.024, 0.14, 0.09),
+      tiaraWingGeo: new THREE.BoxGeometry(0.035, 0.22, 0.17),
+      tiaraWingTipGeo: new THREE.BoxGeometry(0.028, 0.20, 0.12),
       torsoCorsetGeo: new THREE.CylinderGeometry(0.215, 0.175, 0.31, 8),
       waistCorsetGeo: new THREE.CylinderGeometry(0.185, 0.195, 0.21, 8),
       vNeckTrimGeo: new THREE.BoxGeometry(0.035, 0.18, 0.03),
@@ -638,10 +638,10 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
       bootFootGeo,
       bootToeGeo,
       bootSoleGeo,
-      ponytailLockMainGeo: new THREE.BoxGeometry(0.135, 0.28, 0.095),
-      ponytailLockSideGeo: new THREE.BoxGeometry(0.085, 0.24, 0.075),
-      ponytailTipGeo: new THREE.ConeGeometry(0.068, 0.22, 6),
-      ponytailRibbonGeo: new THREE.BoxGeometry(0.032, 0.24, 0.022),
+      ponytailLockMainGeo: new THREE.BoxGeometry(0.18, 0.36, 0.11),
+      ponytailLockSideGeo: new THREE.BoxGeometry(0.11, 0.32, 0.085),
+      ponytailTipGeo: new THREE.ConeGeometry(0.088, 0.28, 6),
+      ponytailRibbonGeo: new THREE.BoxGeometry(0.038, 0.28, 0.024),
     };
   }
   return cachedFemaleKnightGeos;
@@ -789,16 +789,16 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   attachFemaleBustContour(body, fMats.pearlPlateMat, 0.04, 0.085, 0.84);
 
   const neckCollarL = new THREE.Mesh(fGeos.vNeckTrimGeo, fMats.valkyrieGoldMat);
-  neckCollarL.position.set(0.055, 0.115, 0.145);
-  neckCollarL.rotation.z = -0.50;
-  neckCollarL.scale.set(0.72, 0.78, 0.55);
+  neckCollarL.position.set(0.060, 0.110, 0.146);
+  neckCollarL.rotation.z = -0.52;
+  neckCollarL.scale.set(0.85, 0.92, 0.60);
   const neckCollarR = new THREE.Mesh(fGeos.vNeckTrimGeo, fMats.valkyrieGoldMat);
-  neckCollarR.position.set(-0.055, 0.115, 0.145);
-  neckCollarR.rotation.z = 0.50;
-  neckCollarR.scale.set(0.72, 0.78, 0.55);
+  neckCollarR.position.set(-0.060, 0.110, 0.146);
+  neckCollarR.rotation.z = 0.52;
+  neckCollarR.scale.set(0.85, 0.92, 0.60);
   const chestGem = new THREE.Mesh(fGeos.chestGemGeo, fMats.sapphireGemMat);
-  chestGem.position.set(0, 0.095, 0.155);
-  chestGem.scale.set(0.78, 0.85, 0.45);
+  chestGem.position.set(0, 0.085, 0.160);
+  chestGem.scale.set(0.95, 1.10, 0.55);
   body.add(neckCollarL, neckCollarR, chestGem);
 
   // Narrow waist corset (connected below bust plate)
@@ -887,50 +887,55 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
 
   const makeWingFin = (sign: 1 | -1) => {
     const finGroup = new THREE.Group();
-    finGroup.position.set(sign * 0.185, 0.02, -0.01);
-    finGroup.rotation.set(-0.24, sign * 0.25, -sign * 0.28);
+    finGroup.position.set(sign * 0.195, 0.03, -0.01);
+    finGroup.rotation.set(-0.22, sign * 0.28, -sign * 0.34);
     const baseFeather = new THREE.Mesh(fGeos.tiaraWingGeo, fMats.silverTrimMat);
-    baseFeather.position.set(0, 0.07, -0.03);
+    baseFeather.position.set(0, 0.09, -0.035);
     const tipFeather = new THREE.Mesh(fGeos.tiaraWingTipGeo, fMats.valkyrieGoldMat);
-    tipFeather.position.set(sign * 0.008, 0.16, -0.06);
-    tipFeather.rotation.x = -0.18;
+    tipFeather.position.set(sign * 0.012, 0.21, -0.075);
+    tipFeather.rotation.x = -0.20;
     finGroup.add(baseFeather, tipFeather);
     return finGroup;
   };
   tiaraGroup.add(tiaraBand, tiaraPeak, makeWingFin(1), makeWingFin(-1));
   headGroup.add(tiaraGroup);
 
-  // Flowing Blonde High Ponytail (animated cleanly via hairGroup)
+  // Long Flowing Tiered Blonde High Ponytail + Layered Back-Side Locks (draping cleanly over red cape)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'ValkyriePonytail';
   hairGroup.position.set(0, 0.07, -0.185);
   const hairClasp = new THREE.Mesh(fGeos.tiaraPeakGeo, fMats.valkyrieGoldMat);
-  hairClasp.scale.set(1.25, 1.0, 1.0);
+  hairClasp.scale.set(1.35, 1.05, 1.0);
   const ribbonL = new THREE.Mesh(fGeos.ponytailRibbonGeo, fMats.maroonClothMat);
-  ribbonL.position.set(0.04, -0.11, -0.025);
+  ribbonL.position.set(0.045, -0.13, -0.025);
   ribbonL.rotation.set(0.18, 0, -0.22);
   const ribbonR = new THREE.Mesh(fGeos.ponytailRibbonGeo, fMats.maroonClothMat);
-  ribbonR.position.set(-0.04, -0.11, -0.025);
+  ribbonR.position.set(-0.045, -0.13, -0.025);
   ribbonR.rotation.set(0.18, 0, 0.22);
 
   const tailMain = new THREE.Mesh(fGeos.ponytailLockMainGeo, fMats.blondeHairMat);
-  tailMain.position.set(0, -0.14, -0.06);
+  tailMain.position.set(0, -0.17, -0.075);
   tailMain.rotation.x = 0.24;
   tailMain.castShadow = true;
 
   const tailLeft = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeShadeMat);
-  tailLeft.position.set(0.065, -0.18, -0.05);
-  tailLeft.rotation.set(0.20, 0, -0.14);
+  tailLeft.position.set(0.085, -0.21, -0.06);
+  tailLeft.rotation.set(0.20, 0, -0.15);
 
   const tailRight = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeShadeMat);
-  tailRight.position.set(-0.065, -0.18, -0.05);
-  tailRight.rotation.set(0.20, 0, 0.14);
+  tailRight.position.set(-0.085, -0.21, -0.06);
+  tailRight.rotation.set(0.20, 0, 0.15);
+
+  const tailLowerWave = new THREE.Mesh(fGeos.ponytailLockMainGeo, fMats.blondeHairMat);
+  tailLowerWave.position.set(0, -0.40, -0.125);
+  tailLowerWave.rotation.x = 0.16;
+  tailLowerWave.scale.set(0.84, 0.90, 0.85);
 
   const tailTip = new THREE.Mesh(fGeos.ponytailTipGeo, fMats.blondeHairMat);
-  tailTip.position.set(0, -0.34, -0.105);
-  tailTip.rotation.x = Math.PI + 0.16;
+  tailTip.position.set(0, -0.59, -0.155);
+  tailTip.rotation.x = Math.PI + 0.12;
 
-  hairGroup.add(hairClasp, ribbonL, ribbonR, tailMain, tailLeft, tailRight, tailTip);
+  hairGroup.add(hairClasp, ribbonL, ribbonR, tailMain, tailLeft, tailRight, tailLowerWave, tailTip);
   headGroup.add(hairGroup);
   group.add(headGroup);
 
