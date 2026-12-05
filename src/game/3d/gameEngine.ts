@@ -1877,8 +1877,16 @@ export class GameEngine {
 
   private updatePreviewDimming(group: THREE.Group | null, isSelected: boolean, delta: number) {
     if (!group) return;
-    const targetOpacity = isSelected ? 1.0 : 0.58;
-    const targetBrightness = isSelected ? 1.0 : 0.55;
+    const targetBrightness = isSelected ? 1.0 : 0.72;
+    const targetEmissiveMult = isSelected ? 1.0 : 0.35;
+    const lerpAlpha = Math.min(1.0, delta * 10.0);
+
+    // Keep characters 100% solid (zero see-through internal mesh glitches); distinguish via depth & scale
+    const targetPosZ = isSelected ? 0 : -0.45;
+    const targetScale = isSelected ? 1.0 : 0.92;
+    group.position.z = THREE.MathUtils.lerp(group.position.z, targetPosZ, lerpAlpha);
+    const nextScale = THREE.MathUtils.lerp(group.scale.x || 1.0, targetScale, lerpAlpha);
+    group.scale.set(nextScale, nextScale, nextScale);
 
     group.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -1887,18 +1895,20 @@ export class GameEngine {
         for (const mat of mats) {
           if (!mat) continue;
           const origTransparent = Boolean((mat as any).__origTransparent);
-          mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, delta * 10.0);
-          mat.transparent = origTransparent || mat.opacity < 0.99;
+          if (!origTransparent) {
+            mat.opacity = 1.0;
+          }
+          mat.transparent = origTransparent;
 
           if ((mat as any).__origColor && (mat as any).color) {
             const origColor: THREE.Color = (mat as any).__origColor;
             const targetColor = origColor.clone().multiplyScalar(targetBrightness);
-            (mat as any).color.lerp(targetColor, delta * 10.0);
+            (mat as any).color.lerp(targetColor, lerpAlpha);
           }
           if ((mat as any).__origEmissive && (mat as any).emissive) {
             const origEmissive: THREE.Color = (mat as any).__origEmissive;
-            const targetEmissive = origEmissive.clone().multiplyScalar(targetBrightness);
-            (mat as any).emissive.lerp(targetEmissive, delta * 10.0);
+            const targetEmissive = origEmissive.clone().multiplyScalar(targetEmissiveMult);
+            (mat as any).emissive.lerp(targetEmissive, lerpAlpha);
           }
         }
       }
@@ -20206,18 +20216,15 @@ export class GameEngine {
         this.assassinPreview.rightArm.rotation.set(-1.2 - crossPhase * 0.4, -0.5, -0.4);
       }
     } else {
-      // Natural idle breathing & relaxed standby pose - STATIC GROUND LEVEL & LOCKED Z (NO Z-STEP)
+      // Natural idle breathing & standby pose (Y grounded; Z/scale handled smoothly by updatePreviewDimming)
       if (this.knightPreview?.group) {
         this.knightPreview.group.position.y = targetY;
-        this.knightPreview.group.position.z = targetZ;
       }
       if (this.magePreview?.group) {
         this.magePreview.group.position.y = targetY;
-        this.magePreview.group.position.z = targetZ;
       }
       if (this.assassinPreview?.group) {
         this.assassinPreview.group.position.y = targetY;
-        this.assassinPreview.group.position.z = targetZ;
       }
 
       if (this.knightPreview?.body) {

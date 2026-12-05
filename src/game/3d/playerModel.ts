@@ -661,90 +661,113 @@ function buildFemaleKunoichiModel(mats: {
   cloakGroup.add(scarfTrailMain, scarfTrailSub, scarfGoldEnd);
   root.add(cloakGroup);
 
-  // 5. Hoodless Maskless Stylized Oval Head, Midnight-Charcoal Hair Cap & Curved Kunoichi Ponytail
+  // 5. Hoodless Maskless Faceted Anime Head, Voluminous Charcoal Hair & Distinct High Kunoichi Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'HunterHeadGroup';
-  headGroup.position.set(0, 1.44, 0);
-  headGroup.userData.basePos = new THREE.Vector3(0, 1.44, 0);
+  headGroup.position.set(0, 1.435, 0);
+  headGroup.userData.basePos = new THREE.Vector3(0, 1.435, 0);
   headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
   const headMaterials = getFemaleHeadMaterials('rogue');
   const headMesh = new THREE.Mesh(createStylizedFemaleHeadGeometry(), headMaterials);
   headMesh.name = 'HunterHead';
-  headMesh.scale.set(0.86, 0.86, 0.86);
-  headMesh.position.set(0, 0.238, 0.008);
+  headMesh.scale.set(0.94, 0.94, 0.94);
+  headMesh.position.set(0, 0.225, 0.006);
   headGroup.add(headMesh);
 
   attachFemaleHeadDetails(headGroup, {
     headMesh,
-    headCenterY: 0.238,
-    headScale: 0.86,
+    headCenterY: 0.225,
+    headScale: 0.94,
     role: 'rogue',
     hairMat: matHairBlack,
     hairShadeMat: matHairBlack,
     includeNeck: true,
-    neckY: 0.008,
+    neckY: 0.005,
     asymmetricBangs: true,
   });
 
-  // Curved Crimson Kunoichi Forehead Headband Tie ribbon hugging rounded crown
-  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.194, 0.198, 0.026, 16), matCrimsonSilk);
-  headbandRibbon.position.set(0, 0.342, 0.008);
+  // Extra layered framing cheek locks (eliminates swim-cap look & sharpens Kunoichi silhouette)
+  const kunoichiFrameGeo = createCurvedHairSheetGeo({
+    widthTop: 0.075,
+    widthBot: 0.018,
+    length: 0.28,
+    thickness: 0.042,
+    cupDepth: 0.016,
+    waveZ: 0.016,
+    segX: 3,
+    segY: 5,
+  });
+  const frameL = new THREE.Mesh(kunoichiFrameGeo, matHairCrimsonTip);
+  frameL.position.set(0.178, 0.16, 0.065);
+  frameL.rotation.set(0.06, 0.28, -0.14);
+  const frameR = new THREE.Mesh(kunoichiFrameGeo, matHairCrimsonTip);
+  frameR.position.set(-0.178, 0.16, 0.065);
+  frameR.rotation.set(0.06, -0.28, 0.14);
+  disableMeshShadows(frameL);
+  disableMeshShadows(frameR);
+  headGroup.add(frameL, frameR);
+
+  // Curved Crimson Kunoichi Forehead Headband Tie ribbon hugging crown hair volume
+  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.206, 0.210, 0.026, 14), matCrimsonSilk);
+  headbandRibbon.position.set(0, 0.326, 0.004);
   headbandRibbon.scale.set(0.95, 1.0, 0.93);
-  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.030, 0.016), mats.matDarkMetal);
-  emblemGold.position.set(0, 0.342, 0.192);
+  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.028, 0.016), mats.matDarkMetal);
+  emblemGold.position.set(0, 0.326, 0.196);
   disableMeshShadows(headbandRibbon);
   disableMeshShadows(emblemGold);
   headGroup.add(headbandRibbon, emblemGold);
 
-  // Curved Flowing Multi-Layer Kunoichi Ponytail with Crimson Tips & Kanzashi Pins
+  // Voluminous High Kunoichi Ponytail clearly separated behind skull + Crimson Ombre Tips & Kanzashi Pins
   const hairGroup = new THREE.Group();
   hairGroup.name = 'HunterFemalePonytail';
-  hairGroup.position.set(0, 0.315, -0.175);
+  hairGroup.position.set(0, 0.315, -0.205);
 
-  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.036, 10), matCrimsonSilk);
+  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.044, 10), matCrimsonSilk);
+  hairTie.position.set(0, 0.005, -0.015);
+  hairTie.rotation.x = 0.45;
   const kanzashi = createKunoichiHairpins(matGoldTrim, matRubyGem);
-  kanzashi.position.set(0, 0.018, 0);
+  kanzashi.position.set(0, 0.022, -0.018);
 
   const tailTopGeo = createCurvedHairSheetGeo({
-    widthTop: 0.145,
-    widthBot: 0.185,
-    length: 0.24,
-    thickness: 0.056,
-    cupDepth: 0.032,
-    waveZ: 0.018,
+    widthTop: 0.16,
+    widthBot: 0.21,
+    length: 0.26,
+    thickness: 0.062,
+    cupDepth: 0.036,
+    waveZ: 0.022,
   });
   const tailMidGeo = createCurvedHairSheetGeo({
-    widthTop: 0.175,
-    widthBot: 0.075,
-    length: 0.30,
-    thickness: 0.044,
-    cupDepth: 0.022,
-    waveZ: 0.020,
+    widthTop: 0.19,
+    widthBot: 0.070,
+    length: 0.32,
+    thickness: 0.048,
+    cupDepth: 0.024,
+    waveZ: 0.024,
   });
   const tailSideGeo = createCurvedHairSheetGeo({
-    widthTop: 0.068,
+    widthTop: 0.078,
     widthBot: 0.024,
-    length: 0.25,
-    thickness: 0.036,
-    cupDepth: 0.015,
-    waveZ: 0.015,
+    length: 0.27,
+    thickness: 0.040,
+    cupDepth: 0.018,
+    waveZ: 0.018,
   });
 
   const tailLayerTop = new THREE.Mesh(tailTopGeo, matHairBlack);
-  tailLayerTop.position.set(0, -0.10, -0.052);
-  tailLayerTop.rotation.x = 0.32;
+  tailLayerTop.position.set(0, -0.09, -0.075);
+  tailLayerTop.rotation.x = 0.42;
 
   const tailLayerTip = new THREE.Mesh(tailMidGeo, matHairCrimsonTip);
-  tailLayerTip.position.set(0, -0.32, -0.112);
-  tailLayerTip.rotation.x = 0.10;
+  tailLayerTip.position.set(0, -0.32, -0.145);
+  tailLayerTip.rotation.x = 0.14;
 
   const tailSideL = new THREE.Mesh(tailSideGeo, matHairBlack);
-  tailSideL.position.set(0.072, -0.14, -0.056);
-  tailSideL.rotation.set(0.24, 0.12, -0.12);
+  tailSideL.position.set(0.082, -0.14, -0.078);
+  tailSideL.rotation.set(0.32, 0.16, -0.16);
   const tailSideR = new THREE.Mesh(tailSideGeo, matHairBlack);
-  tailSideR.position.set(-0.072, -0.14, -0.056);
-  tailSideR.rotation.set(0.24, -0.12, 0.12);
+  tailSideR.position.set(-0.082, -0.14, -0.078);
+  tailSideR.rotation.set(0.32, -0.16, 0.16);
 
   hairGroup.add(hairTie, kanzashi, tailLayerTop, tailLayerTip, tailSideL, tailSideR);
   headGroup.add(hairGroup);

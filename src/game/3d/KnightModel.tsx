@@ -618,8 +618,8 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
 
     cachedFemaleKnightGeos = {
       headOvalGeo: createStylizedFemaleHeadGeometry(),
-      tiaraBandGeo: new THREE.CylinderGeometry(0.214, 0.218, 0.032, 16),
-      tiaraPeakGeo: new THREE.OctahedronGeometry(0.042, 0),
+      tiaraBandGeo: new THREE.CylinderGeometry(0.204, 0.208, 0.030, 14),
+      tiaraPeakGeo: new THREE.OctahedronGeometry(0.040, 0),
       tiaraWingGeo: new THREE.BoxGeometry(0.020, 0.18, 0.14),
       tiaraWingTipGeo: new THREE.BoxGeometry(0.016, 0.16, 0.10),
       torsoCorsetGeo: new THREE.CylinderGeometry(0.215, 0.175, 0.31, 10),
@@ -887,11 +887,11 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   cape.add(claspL, claspR);
   group.add(cape);
 
-  // 4. Helmetless Valkyrie Stylized Oval Head, Winged Circlet & Flowing Blonde Ponytail
+  // 4. Helmetless Valkyrie Faceted Anime Head, Winged Circlet & Voluminous Blonde Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'ValkyrieHeadGroup';
-  headGroup.position.set(0, 1.89, 0);
-  headGroup.userData.basePos = new THREE.Vector3(0, 1.89, 0);
+  headGroup.position.set(0, 1.865, 0);
+  headGroup.userData.basePos = new THREE.Vector3(0, 1.865, 0);
   headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
   const headMaterials = getFemaleHeadMaterials('knight');
@@ -906,21 +906,34 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
     hairMat: fMats.blondeHairMat,
     hairShadeMat: fMats.blondeShadeMat,
     includeNeck: true,
-    neckY: -0.24,
+    neckY: -0.215,
   });
 
-  // Curved Golden-Silver Valkyrie Winged Circlet / Tiara (hugs rounded skull cleanly, 0 face shadow)
+  // Soft Side Blonde Volume Curls framing cheekbones under Valkyrie wing roots
+  const sideCurlL = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeHairMat);
+  sideCurlL.position.set(0.168, -0.055, 0.035);
+  sideCurlL.rotation.set(0.06, 0.26, -0.14);
+  sideCurlL.scale.set(0.88, 0.72, 0.85);
+  const sideCurlR = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeHairMat);
+  sideCurlR.position.set(-0.168, -0.055, 0.035);
+  sideCurlR.rotation.set(0.06, -0.26, 0.14);
+  sideCurlR.scale.set(0.88, 0.72, 0.85);
+  disableMeshShadows(sideCurlL);
+  disableMeshShadows(sideCurlR);
+  headGroup.add(sideCurlL, sideCurlR);
+
+  // Curved Golden-Silver Valkyrie Winged Circlet / Tiara (hugs volumetric hair crown cleanly)
   const tiaraGroup = new THREE.Group();
-  tiaraGroup.position.set(0, 0.132, 0.004);
+  tiaraGroup.position.set(0, 0.118, 0.004);
   const tiaraBand = new THREE.Mesh(fGeos.tiaraBandGeo, fMats.valkyrieGoldMat);
   tiaraBand.scale.set(0.96, 1.0, 0.94);
   const tiaraPeak = new THREE.Mesh(fGeos.tiaraPeakGeo, fMats.sapphireGemMat);
-  tiaraPeak.position.set(0, 0.024, 0.205);
+  tiaraPeak.position.set(0, 0.024, 0.194);
   tiaraPeak.scale.set(0.9, 1.15, 0.55);
 
   const makeWingFin = (sign: 1 | -1) => {
     const finGroup = new THREE.Group();
-    finGroup.position.set(sign * 0.202, 0.025, -0.015);
+    finGroup.position.set(sign * 0.192, 0.025, -0.015);
     finGroup.rotation.set(-0.28, sign * 0.36, -sign * 0.32);
     const upperBlade = new THREE.Mesh(fGeos.tiaraWingGeo, fMats.valkyrieGoldMat);
     upperBlade.position.set(0, 0.085, -0.038);
@@ -934,10 +947,10 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   disableMeshShadows(tiaraGroup);
   headGroup.add(tiaraGroup);
 
-  // Smooth Curved Layered Blonde High Ponytail (replaces rigid blocky locks)
+  // Smooth Curved Layered Blonde High Ponytail (clearly separated behind crown)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'ValkyriePonytail';
-  hairGroup.position.set(0, 0.06, -0.215);
+  hairGroup.position.set(0, 0.055, -0.205);
   const hairClasp = new THREE.Mesh(fGeos.tiaraPeakGeo, fMats.valkyrieGoldMat);
   hairClasp.scale.set(1.3, 1.0, 0.9);
   const ribbonL = new THREE.Mesh(fGeos.ponytailRibbonGeo, fMats.maroonClothMat);
