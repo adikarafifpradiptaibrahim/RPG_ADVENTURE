@@ -1537,7 +1537,13 @@ export class GameEngine {
   }
 
   public setPlayerGender(gender: GenderType) {
-    if (this.playerGender === gender && this.currentStats.gender === gender) return;
+    if (
+      this.playerGender === gender &&
+      this.currentStats.gender === gender &&
+      this.playerMesh?.gender === gender
+    ) {
+      return;
+    }
     this.playerGender = gender;
     this.currentStats.gender = gender;
     this.rebuildPlayerMesh();
@@ -1592,7 +1598,19 @@ export class GameEngine {
         this.renderer.setPixelRatio(Math.min(1.0, computeLockedWebGLPixelRatio(this.graphicsSettings)));
         this.renderer.shadowMap.enabled = false;
         this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.setClearColor(0x000000, 0);
       }
+      if (!this.savedExteriorBg && this.scene.background) {
+        this.savedExteriorBg =
+          this.scene.background instanceof THREE.Color
+            ? this.scene.background.clone()
+            : this.scene.background;
+      }
+      if (!this.savedExteriorFog && this.scene.fog) {
+        this.savedExteriorFog = this.scene.fog;
+      }
+      this.scene.background = null;
+      this.scene.fog = null;
       if (this.camera) {
         this.camera.far = 160;
         this.camera.updateProjectionMatrix();
@@ -1606,6 +1624,17 @@ export class GameEngine {
         this.initFullWorld();
       }
       this.clearCharacterSelectScene();
+      if (this.savedExteriorBg && !this.scene.background) {
+        this.scene.background = this.savedExteriorBg;
+        this.savedExteriorBg = null;
+      }
+      if (this.savedExteriorFog && !this.scene.fog) {
+        this.scene.fog = this.savedExteriorFog;
+        this.savedExteriorFog = null;
+      }
+      if (this.renderer) {
+        this.renderer.setClearColor(0x000000, 1);
+      }
       if (this.playerMesh?.group) {
         this.playerMesh.group.visible = true;
       }
@@ -1716,10 +1745,14 @@ export class GameEngine {
     fillLight.position.set(-4.0, 2.8, 3.0);
     this.characterSelectStudioGroup.add(fillLight);
 
-    // Crisp 360° Rim Back Lights
+    // Crisp 360° Rim Back Lights + Soft Blue-Silver Podium Rim Light
     const rimLight = new THREE.DirectionalLight(rimCol, 1.25);
     rimLight.position.set(0, 4.0, -4.5);
     this.characterSelectStudioGroup.add(rimLight);
+
+    const silverRimLight = new THREE.DirectionalLight(0xc7d2fe, 0.95);
+    silverRimLight.position.set(0, 3.2, -5.5);
+    this.characterSelectStudioGroup.add(silverRimLight);
 
     const backSideRimLight = new THREE.DirectionalLight(0xfef3c7, 0.75);
     backSideRimLight.position.set(3.5, 2.6, -3.5);
@@ -2001,9 +2034,10 @@ export class GameEngine {
       Math.max(50, this.graphicsSettings.renderDistance)
     );
 
-    // 2. Setup Renderer (Optimized for high FPS and light GPU load)
+    // 2. Setup Renderer (Optimized for high FPS and light GPU load; alpha enabled for RoleSelection gradient backdrop)
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
+      alpha: true,
       powerPreference: 'high-performance',
       precision: 'mediump',
     });

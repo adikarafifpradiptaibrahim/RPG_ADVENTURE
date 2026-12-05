@@ -399,11 +399,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   const handleContinueRole = (role: CharacterClass) => {
+    const activeGender = selectedGender;
     onPlayRoleAction?.(role);
     soundManager.playLevelUp();
     setIsFadingOut(true);
     setTimeout(() => {
-      onStartSinglePlayer(role, undefined, true, selectedGender);
+      onStartSinglePlayer(role, undefined, true, activeGender);
       setIsFadingOut(false);
     }, 1000);
   };
@@ -667,12 +668,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           />
         </div>
       ) : (
-        /* Twilight Indigo Gradient + Soft Blue-Silver Rim Halo for 3D Character Select */
+        /* Transparent Studio Vignette Overlay (3D Canvas + Twilight Gradient stay 100% visible behind UI) */
         <div
           className="absolute inset-0 pointer-events-none -z-10 transition-opacity duration-700"
           style={{
             background:
-              'radial-gradient(ellipse 75% 52% at 50% 48%, rgba(147, 197, 253, 0.24) 0%, rgba(19, 27, 51, 0) 68%), linear-gradient(180deg, #131b33 0%, #1f2b4d 54%, #131b33 100%)',
+              'radial-gradient(ellipse 74% 62% at 50% 48%, rgba(147, 197, 253, 0.06) 0%, rgba(19, 27, 51, 0.18) 62%, rgba(9, 13, 27, 0.68) 100%)',
           }}
         />
       )}

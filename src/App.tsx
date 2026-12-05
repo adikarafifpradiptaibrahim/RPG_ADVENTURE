@@ -527,9 +527,13 @@ export default function App() {
         const rData = cloudData.roleSaves[currentRole]!;
         if (rData.stats) {
           const clean = sanitizePlayerStats(rData.stats, currentRole);
-          setStats(clean);
-          statsRef.current = clean;
-          engineRef.current?.syncPlayerStats(clean);
+          // Preserve locally chosen gender if already in session/preview
+          const preservedGender: GenderType =
+            statsRef.current?.gender === 'female' ? 'female' : clean.gender;
+          const syncedClean: PlayerStats = { ...clean, gender: preservedGender };
+          setStats(syncedClean);
+          statsRef.current = syncedClean;
+          engineRef.current?.syncPlayerStats(syncedClean);
         }
         if (rData.inventory) {
           const migrated = migrateLegacyInventory(rData.inventory, currentRole);
@@ -632,12 +636,17 @@ export default function App() {
     setGameMode('singleplayer');
     multiplayerClient.disconnect();
 
+    const resolvedGender: GenderType =
+      selectedGender === 'female' || selectedGender === 'male'
+        ? selectedGender
+        : previewGender || 'male';
+
+    let finalLaunchStats: PlayerStats;
     const savedRole = getRoleSave(selectedClass);
     if (continueRole && savedRole && savedRole.stats) {
       sharedConsumableBuffManager.hydrate(savedRole.activeBuffs);
       const migratedInv = migrateLegacyInventory(savedRole.inventory || [], selectedClass);
       const sanitizedStats = sanitizePlayerStats(savedRole.stats, selectedClass);
-      const resolvedGender: GenderType = selectedGender || sanitizedStats.gender || 'male';
       const cleanStats = computeGearRecalculatedStats(
         { ...sanitizedStats, gender: resolvedGender },
         migratedInv
@@ -645,6 +654,7 @@ export default function App() {
       if (savedRole.stats.gender !== resolvedGender) {
         saveRoleProgress(selectedClass, { ...savedRole, stats: cleanStats });
       }
+      finalLaunchStats = cleanStats;
       setCharacterClass(selectedClass);
       setStats(cleanStats);
       statsRef.current = cleanStats;
@@ -668,11 +678,13 @@ export default function App() {
       sharedConsumableBuffManager.reset();
       const starterInv = getStarterItemsForClass(selectedClass);
       setCharacterClass(selectedClass);
-      const freshBase = createInitialPlayerStats(selectedClass, selectedGender);
+      const freshBase = createInitialPlayerStats(selectedClass, resolvedGender);
       const starterStats = computeGearRecalculatedStats(freshBase, starterInv);
+      finalLaunchStats = starterStats;
       setStats(starterStats);
       statsRef.current = starterStats;
-      engineRef.current?.setPlayerGender(selectedGender);
+      setPreviewGender(resolvedGender);
+      engineRef.current?.setPlayerGender(resolvedGender);
       engineRef.current?.syncPlayerStats(starterStats);
       setInventory(starterInv);
       inventoryRef.current = starterInv;
@@ -684,15 +696,19 @@ export default function App() {
       playTimeRef.current = 0;
 
       if (slotData && !slotData.isEmpty && slotData.level) {
-        setStats((prev) => ({
-          ...prev,
+        const slotMerged: PlayerStats = {
+          ...starterStats,
           level: slotData.level || 1,
-          hp: slotData.hp || prev.hp,
-          maxHp: slotData.maxHp || prev.maxHp,
-          mp: slotData.mp || prev.mp,
-          maxMp: slotData.maxMp || prev.maxMp,
-          gold: slotData.gold || prev.gold,
-        }));
+          hp: slotData.hp || starterStats.hp,
+          maxHp: slotData.maxHp || starterStats.maxHp,
+          mp: slotData.mp || starterStats.mp,
+          maxMp: slotData.maxMp || starterStats.maxMp,
+          gold: slotData.gold || starterStats.gold,
+          gender: resolvedGender,
+        };
+        finalLaunchStats = slotMerged;
+        setStats(slotMerged);
+        statsRef.current = slotMerged;
       }
     }
 
@@ -711,6 +727,8 @@ export default function App() {
         setLoadingMessage(text);
       });
       engineRef.current.setGameMode('singleplayer', 'Pahlawan');
+      engineRef.current.setPlayerGender(resolvedGender);
+      engineRef.current.syncPlayerStats(finalLaunchStats);
       engineRef.current.setCharacterClass(selectedClass);
       engineRef.current.syncEquippedWeapons(inventoryRef.current);
       engineRef.current.clearRemotePlayers();
@@ -755,12 +773,16 @@ export default function App() {
     setGameMode('multiplayer');
     setMultiplayerConfig(options);
     sharedConsumableBuffManager.reset();
+    const mpGender: GenderType = options.gender === 'female' ? 'female' : 'male';
     const starterInv = getStarterItemsForClass(options.charClass);
     setCharacterClass(options.charClass);
-    const freshBase = createInitialPlayerStats(options.charClass, options.gender || 'male');
+    const freshBase = createInitialPlayerStats(options.charClass, mpGender);
     const starterStats = computeGearRecalculatedStats(freshBase, starterInv);
     setStats(starterStats);
     statsRef.current = starterStats;
+    setPreviewGender(mpGender);
+    engineRef.current?.setPlayerGender(mpGender);
+    engineRef.current?.syncPlayerStats(starterStats);
     setInventory(starterInv);
     inventoryRef.current = starterInv;
     const starterSlots = autoAssignQuickSlots([null, null, null], starterInv);
@@ -781,6 +803,8 @@ export default function App() {
         setLoadingMessage(text);
       });
       engineRef.current.setGameMode('multiplayer', options.playerName);
+      engineRef.current.setPlayerGender(mpGender);
+      engineRef.current.syncPlayerStats(starterStats);
       engineRef.current.setCharacterClass(options.charClass);
       engineRef.current.syncEquippedWeapons(inventoryRef.current);
       engineRef.current.setMenuMode('gameplay');
@@ -2117,6 +2141,14 @@ export default function App() {
 
   return (
     <div
+      style={
+        !hasStarted
+          ? {
+              background:
+                'radial-gradient(ellipse 75% 52% at 50% 48%, rgba(147, 197, 253, 0.18) 0%, rgba(19, 27, 51, 0) 68%), linear-gradient(180deg, #131b33 0%, #1f2b4d 54%, #131b33 100%)',
+            }
+          : undefined
+      }
       className={`relative w-full h-[100dvh] overflow-hidden bg-stone-950 select-none ${
         isMobileUi ? 'is-mobile-ui' : ''
       } ${isMobileLandscape ? 'is-mobile-landscape' : ''}`}
