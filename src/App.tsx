@@ -636,14 +636,20 @@ export default function App() {
     if (continueRole && savedRole && savedRole.stats) {
       sharedConsumableBuffManager.hydrate(savedRole.activeBuffs);
       const migratedInv = migrateLegacyInventory(savedRole.inventory || [], selectedClass);
+      const sanitizedStats = sanitizePlayerStats(savedRole.stats, selectedClass);
+      const resolvedGender: GenderType = selectedGender || sanitizedStats.gender || 'male';
       const cleanStats = computeGearRecalculatedStats(
-        sanitizePlayerStats(savedRole.stats, selectedClass),
+        { ...sanitizedStats, gender: resolvedGender },
         migratedInv
       );
+      if (savedRole.stats.gender !== resolvedGender) {
+        saveRoleProgress(selectedClass, { ...savedRole, stats: cleanStats });
+      }
       setCharacterClass(selectedClass);
       setStats(cleanStats);
       statsRef.current = cleanStats;
-      engineRef.current?.setPlayerGender(cleanStats.gender);
+      setPreviewGender(resolvedGender);
+      engineRef.current?.setPlayerGender(resolvedGender);
       engineRef.current?.syncPlayerStats(cleanStats);
       setInventory(migratedInv);
       inventoryRef.current = migratedInv;

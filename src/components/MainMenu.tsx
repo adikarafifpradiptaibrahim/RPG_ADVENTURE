@@ -431,7 +431,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     soundManager.playLevelUp();
     setIsFadingOut(true);
     setTimeout(() => {
-      onStartSinglePlayer(slot.role!, slot);
+      onStartSinglePlayer(slot.role!, slot, false, selectedGender);
       setIsFadingOut(false);
     }, 900);
   };

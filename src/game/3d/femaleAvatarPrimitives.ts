@@ -20,9 +20,9 @@ interface FemaleFacePalette {
 
 const FEMALE_FACE_PALETTES: Record<FemaleFaceRole, FemaleFacePalette> = {
   knight: {
-    skinBase: '#fce2d0',
-    skinHex: 0xfce2d0,
-    skinShade: '#efc3a8',
+    skinBase: '#fbd5ba',
+    skinHex: 0xfbd5ba,
+    skinShade: '#eab593',
     browColor: '#c9933b',
     lashColor: '#2b1d17',
     irisOuter: '#1d4ed8',
@@ -35,9 +35,9 @@ const FEMALE_FACE_PALETTES: Record<FemaleFaceRole, FemaleFacePalette> = {
     eyeEmissiveIntensity: 0.25,
   },
   mage: {
-    skinBase: '#fce4d8',
-    skinHex: 0xfce4d8,
-    skinShade: '#ecc3b6',
+    skinBase: '#fbd5ba',
+    skinHex: 0xfbd5ba,
+    skinShade: '#eab593',
     browColor: '#9f85d8',
     lashColor: '#231636',
     irisOuter: '#7e22ce',
@@ -50,9 +50,9 @@ const FEMALE_FACE_PALETTES: Record<FemaleFaceRole, FemaleFacePalette> = {
     eyeEmissiveIntensity: 0.45,
   },
   rogue: {
-    skinBase: '#fae0d0',
-    skinHex: 0xfae0d0,
-    skinShade: '#e8bfa9',
+    skinBase: '#fbd5ba',
+    skinHex: 0xfbd5ba,
+    skinShade: '#eab593',
     browColor: '#1f232c',
     lashColor: '#0f1116',
     irisOuter: '#b91c1c',
@@ -72,11 +72,12 @@ const cachedHeadMaterialArrays: Partial<Record<FemaleFaceRole, THREE.Material[]>
 interface SharedFemaleGeometryCache {
   neckGeo: THREE.CylinderGeometry;
   chinCapGeo: THREE.SphereGeometry;
+  shoulderSphereGeo: THREE.SphereGeometry;
   bustContouredGeo: THREE.CylinderGeometry;
   bangCenterGeo: THREE.BoxGeometry;
   bangSideGeo: THREE.BoxGeometry;
   templeLockGeo: THREE.BoxGeometry;
-  hairTopCapGeo: THREE.BoxGeometry;
+  hairUnitBoxGeo: THREE.BoxGeometry;
   hairPinBarGeo: THREE.CylinderGeometry;
   gemTipGeo: THREE.OctahedronGeometry;
 }
@@ -93,13 +94,14 @@ function getSharedFemaleGeos(): SharedFemaleGeometryCache {
     bustContouredGeo.scale(1.0, 0.84, 0.58);
 
     sharedFemaleGeos = {
-      neckGeo: new THREE.CylinderGeometry(0.068, 0.082, 0.14, 8),
+      neckGeo: new THREE.CylinderGeometry(0.068, 0.082, 0.095, 8),
       chinCapGeo,
+      shoulderSphereGeo: new THREE.SphereGeometry(0.072, 10, 8),
       bustContouredGeo,
-      bangCenterGeo: new THREE.BoxGeometry(0.24, 0.09, 0.045),
-      bangSideGeo: new THREE.BoxGeometry(0.085, 0.15, 0.045),
-      templeLockGeo: new THREE.BoxGeometry(0.046, 0.28, 0.055),
-      hairTopCapGeo: new THREE.BoxGeometry(0.355, 0.055, 0.35),
+      bangCenterGeo: new THREE.BoxGeometry(0.24, 0.095, 0.045),
+      bangSideGeo: new THREE.BoxGeometry(0.095, 0.155, 0.045),
+      templeLockGeo: new THREE.BoxGeometry(0.052, 0.34, 0.062),
+      hairUnitBoxGeo: new THREE.BoxGeometry(1, 1, 1),
       hairPinBarGeo: new THREE.CylinderGeometry(0.008, 0.008, 0.15, 6),
       gemTipGeo: new THREE.OctahedronGeometry(0.015, 0),
     };
@@ -305,7 +307,7 @@ export function getFemaleSkinMaterial(role: FemaleFaceRole): THREE.MeshStandardM
     const palette = FEMALE_FACE_PALETTES[role];
     mat = new THREE.MeshStandardMaterial({
       color: palette.skinHex,
-      roughness: 0.78,
+      roughness: 0.72,
       metalness: 0.02,
       flatShading: true,
     });
@@ -346,6 +348,7 @@ export function attachFemaleHeadDetails(
   options: {
     headMesh: THREE.Mesh;
     headCenterY?: number;
+    headSize?: [number, number, number];
     role: FemaleFaceRole;
     hairMat: THREE.Material;
     hairShadeMat?: THREE.Material;
@@ -357,56 +360,101 @@ export function attachFemaleHeadDetails(
   const geos = getSharedFemaleGeos();
   const skinMat = getFemaleSkinMaterial(options.role);
   const headCenterY = options.headCenterY ?? 0;
+  const [headW, headH, headD] = options.headSize ?? [0.35, 0.36, 0.34];
+  const backHairMat = options.hairShadeMat ?? options.hairMat;
 
   // Soft sculpted lower chin curve beneath boxy corners for feminine jaw silhouette
   const chinMesh = new THREE.Mesh(geos.chinCapGeo, skinMat);
-  chinMesh.position.set(0, headCenterY - 0.145, 0.025);
+  chinMesh.position.set(0, headCenterY - headH * 0.40, 0.022);
+  chinMesh.scale.set(headW / 0.35, 1.0, headD / 0.34);
   chinMesh.castShadow = true;
   headGroup.add(chinMesh);
 
   if (options.includeNeck) {
     const neckMesh = new THREE.Mesh(geos.neckGeo, skinMat);
-    neckMesh.position.set(0, options.neckY ?? headCenterY - 0.19, 0);
+    neckMesh.position.set(0, options.neckY ?? headCenterY - headH * 0.52, 0);
     neckMesh.castShadow = true;
     headGroup.add(neckMesh);
   }
 
-  // Front bangs framing the forehead cleanly above eye line (eyes remain unobstructed)
+  // FULL 360° HAIR SKULL SHELL: wraps Top, Back, Left, Right, and Upper Forehead (+0.04 unit larger)
+  const skullShell = new THREE.Group();
+  skullShell.name = 'FullHairSkullShell';
+
+  const topShell = new THREE.Mesh(geos.hairUnitBoxGeo, options.hairMat);
+  topShell.scale.set(headW + 0.045, 0.055, headD + 0.045);
+  topShell.position.set(0, headCenterY + headH * 0.5 + 0.006, -0.005);
+
+  const backShell = new THREE.Mesh(geos.hairUnitBoxGeo, backHairMat);
+  backShell.scale.set(headW + 0.048, headH + 0.042, 0.055);
+  backShell.position.set(0, headCenterY - 0.005, -(headD * 0.5 + 0.012));
+  backShell.castShadow = true;
+
+  const leftSideShell = new THREE.Mesh(geos.hairUnitBoxGeo, options.hairMat);
+  leftSideShell.scale.set(0.052, headH + 0.032, headD + 0.015);
+  leftSideShell.position.set(headW * 0.5 + 0.012, headCenterY - 0.005, -0.012);
+  leftSideShell.castShadow = true;
+
+  const rightSideShell = new THREE.Mesh(geos.hairUnitBoxGeo, options.hairMat);
+  rightSideShell.scale.set(0.052, headH + 0.032, headD + 0.015);
+  rightSideShell.position.set(-(headW * 0.5 + 0.012), headCenterY - 0.005, -0.012);
+  rightSideShell.castShadow = true;
+
+  const crownFrontShell = new THREE.Mesh(geos.hairUnitBoxGeo, options.hairMat);
+  crownFrontShell.scale.set(headW + 0.042, 0.072, 0.045);
+  crownFrontShell.position.set(0, headCenterY + headH * 0.5 - 0.018, headD * 0.5 + 0.002);
+
+  skullShell.add(topShell, backShell, leftSideShell, rightSideShell, crownFrontShell);
+  headGroup.add(skullShell);
+
+  // Layered swept bangs framing forehead + 2 long face-framing front side locks past chin
   const bangsGroup = new THREE.Group();
   bangsGroup.name = 'FemaleFrontBangs';
-  bangsGroup.position.set(0, headCenterY + 0.125, 0.165);
+  bangsGroup.position.set(0, headCenterY + headH * 0.34, headD * 0.5 + 0.008);
 
   const mainBang = new THREE.Mesh(geos.bangCenterGeo, options.hairMat);
-  mainBang.position.set(options.asymmetricBangs ? -0.025 : 0, 0.01, 0.004);
-  mainBang.rotation.z = options.asymmetricBangs ? -0.22 : -0.08;
+  mainBang.scale.set(headW / 0.35, 1.0, 1.0);
+  mainBang.position.set(options.asymmetricBangs ? -0.025 : 0.012, 0.012, 0.004);
+  mainBang.rotation.z = options.asymmetricBangs ? -0.22 : -0.11;
   mainBang.castShadow = true;
   bangsGroup.add(mainBang);
 
-  // Tapered cheek-framing temple locks on both sides of the face
+  const sideSweep = new THREE.Mesh(geos.bangSideGeo, backHairMat);
+  sideSweep.position.set(options.asymmetricBangs ? headW * 0.33 : -headW * 0.33, -0.028, 0.006);
+  sideSweep.rotation.z = options.asymmetricBangs ? 0.24 : -0.18;
+
   const leftTempleLock = new THREE.Mesh(geos.templeLockGeo, options.hairMat);
-  leftTempleLock.position.set(0.158, -0.14, -0.015);
-  leftTempleLock.rotation.set(0.05, 0.08, -0.06);
+  leftTempleLock.position.set(headW * 0.48, -0.155, -0.022);
+  leftTempleLock.rotation.set(0.05, 0.08, -0.07);
   leftTempleLock.castShadow = true;
 
   const rightTempleLock = new THREE.Mesh(geos.templeLockGeo, options.hairMat);
-  rightTempleLock.position.set(-0.158, -0.14, -0.015);
-  rightTempleLock.rotation.set(0.05, -0.08, 0.06);
+  rightTempleLock.position.set(-headW * 0.48, -0.155, -0.022);
+  rightTempleLock.rotation.set(0.05, -0.08, 0.07);
   rightTempleLock.castShadow = true;
-
-  const sideSweep = new THREE.Mesh(geos.bangSideGeo, options.hairShadeMat ?? options.hairMat);
-  sideSweep.position.set(options.asymmetricBangs ? 0.11 : -0.11, -0.025, 0.008);
-  sideSweep.rotation.z = options.asymmetricBangs ? 0.24 : -0.16;
 
   bangsGroup.add(leftTempleLock, rightTempleLock, sideSweep);
   headGroup.add(bangsGroup);
 
-  // Subtle top hairline volume layer so crown never looks flat
-  const hairTopCap = new THREE.Mesh(geos.hairTopCapGeo, options.hairMat);
-  hairTopCap.position.set(0, headCenterY + 0.162, -0.005);
-  headGroup.add(hairTopCap);
-
   // Keep reference on headMesh neat
   options.headMesh.castShadow = true;
+}
+
+/**
+ * Adds a smooth rounded shoulder joint sphere at the root of an arm group
+ * so upper arms connect seamlessly to the torso without floating gaps.
+ */
+export function attachFemaleShoulderJoint(
+  armGroup: THREE.Object3D,
+  mat: THREE.Material,
+  scale: number = 1.0
+): void {
+  const geos = getSharedFemaleGeos();
+  const joint = new THREE.Mesh(geos.shoulderSphereGeo, mat);
+  joint.position.set(0, -0.01, 0);
+  joint.scale.set(scale, scale, scale);
+  joint.castShadow = true;
+  armGroup.add(joint);
 }
 
 /**

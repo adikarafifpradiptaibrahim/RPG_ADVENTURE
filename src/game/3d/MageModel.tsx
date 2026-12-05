@@ -7,6 +7,7 @@ import { createWeaponMesh } from './weaponModels';
 import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
+  attachFemaleShoulderJoint,
   getFemaleHeadMaterials,
   getFemaleSkinMaterial,
 } from './femaleAvatarPrimitives';
@@ -630,7 +631,7 @@ function getFemaleWitchMaterials(tier: number): FemaleWitchMaterialCache {
         roughness: 0.15,
       }),
       lavenderHairMat: new THREE.MeshLambertMaterial({
-        color: 0xddd6fe,
+        color: 0xd8b4fe,
         flatShading: true,
       }),
       lavenderShadeMat: new THREE.MeshLambertMaterial({
@@ -954,65 +955,80 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   const mGeos = getMageGeometries();
   const skinMat = getFemaleSkinMaterial('mage');
 
-  // 1. Fitted Sweetheart Bodice, Exposed Collarbone, Slim Waist & High-Low Witch Skirt (y = 1.35, scale = 1)
-  const body = new THREE.Mesh(wGeos.bodiceUpperGeo, wMats.velvetPlumMat);
+  // 1. Fitted Smooth Velvet Corset Bodice, Closed Back & High-Low Witch Skirt (y = 1.35, scale = 1)
+  const body = new THREE.Mesh(wGeos.waistCorsetGeo, wMats.velvetPlumMat);
   body.name = 'MageBody';
   body.position.set(0, 1.35, 0);
+  body.scale.set(1.16, 1.24, 0.86);
   body.castShadow = true;
   group.add(body);
 
-  attachFemaleBustContour(body, wMats.velvetPlumMat, 0.035, 0.105, 0.88);
+  attachFemaleBustContour(body, wMats.velvetPlumMat, 0.045, 0.088, 0.78);
 
-  // Bare upper neckline & collarbone under velvet sweetheart bodice
+  // Smooth upper collarbone skin panel (seated inside bodice)
   const collarSkin = new THREE.Mesh(wGeos.collarSkinPanelGeo, skinMat);
-  collarSkin.position.set(0, 0.195, 0.02);
+  collarSkin.position.set(0, 0.165, 0.01);
+  collarSkin.scale.set(0.86, 0.82, 0.88);
   body.add(collarSkin);
 
+  // Sleek flush sweetheart trim & subtle star brooch (no protruding small blocks)
   const sweetL = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
-  sweetL.position.set(0.06, 0.125, 0.128);
-  sweetL.rotation.z = -0.48;
+  sweetL.position.set(0.052, 0.105, 0.145);
+  sweetL.rotation.z = -0.52;
+  sweetL.scale.set(0.75, 0.85, 0.55);
   const sweetR = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
-  sweetR.position.set(-0.06, 0.125, 0.128);
-  sweetR.rotation.z = 0.48;
-  const chestGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.amethystGemMat);
-  chestGem.position.set(0, 0.095, 0.145);
-  body.add(sweetL, sweetR, chestGem);
+  sweetR.position.set(-0.052, 0.105, 0.145);
+  sweetR.rotation.z = 0.52;
+  sweetR.scale.set(0.75, 0.85, 0.55);
+  body.add(sweetL, sweetR);
 
   // Open Violet Silk Shoulder Capelet (replaces stiff male high box collar)
   const capelet = new THREE.Mesh(wGeos.capeletGeo, wMats.violetSilkMat);
-  capelet.position.set(0, 0.24, -0.02);
+  capelet.position.set(0, 0.16, -0.01);
+  capelet.scale.set(0.88, 0.90, 0.86);
   const capeletTrim = new THREE.Mesh(wGeos.capeletTrimGeo, wMats.roseGoldMat);
-  capeletTrim.position.set(0, 0.18, -0.02);
+  capeletTrim.position.set(0, 0.10, -0.01);
+  capeletTrim.scale.set(0.88, 0.90, 0.86);
   body.add(capelet, capeletTrim);
 
-  // Defined hourglass waist & rose-gold corset belt
-  const waist = new THREE.Mesh(wGeos.waistCorsetGeo, wMats.witchBlackMat);
-  waist.position.set(0, -0.175, 0);
-  waist.scale.set(1.0, 1.0, 0.78);
-  body.add(waist);
+  // Closed velvet back corset & criss-cross rose-gold lacing (zero black gap on back!)
+  const backCorset = new THREE.Mesh(wGeos.waistCorsetGeo, wMats.velvetPlumMat);
+  backCorset.position.set(0, -0.14, -0.015);
+  backCorset.scale.set(0.95, 1.05, 0.82);
+  const laceA = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
+  laceA.position.set(0, -0.10, -0.145);
+  laceA.rotation.z = 0.62;
+  laceA.scale.set(0.45, 0.85, 0.45);
+  const laceB = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
+  laceB.position.set(0, -0.10, -0.145);
+  laceB.rotation.z = -0.62;
+  laceB.scale.set(0.45, 0.85, 0.45);
+  body.add(backCorset, laceA, laceB);
 
   const belt = new THREE.Mesh(wGeos.beltGeo, wMats.roseGoldMat);
-  belt.position.set(0, -0.275, 0);
-  belt.scale.set(1.02, 1.0, 0.80);
+  belt.position.set(0, -0.22, 0);
+  belt.scale.set(0.92, 0.85, 0.80);
   const beltGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.crystalCyanMat);
-  beltGem.position.set(0, -0.275, 0.168);
+  beltGem.position.set(0, -0.22, 0.165);
+  beltGem.scale.set(0.8, 0.8, 0.6);
   body.add(belt, beltGem);
 
-  // Cute velvet waist bow at back of belt
+  // Larger Magenta-Gold Ribbon Bow at back of belt
   const bowGroup = new THREE.Group();
-  bowGroup.position.set(0, -0.275, -0.175);
+  bowGroup.position.set(0, -0.22, -0.165);
+  bowGroup.scale.set(1.18, 1.18, 1.0);
   const bowL = new THREE.Mesh(wGeos.bowWingGeo, wMats.magentaSilkMat);
-  bowL.position.set(0.065, 0.01, 0);
+  bowL.position.set(0.068, 0.012, 0);
   bowL.rotation.z = 0.24;
   const bowR = new THREE.Mesh(wGeos.bowWingGeo, wMats.magentaSilkMat);
-  bowR.position.set(-0.065, 0.01, 0);
+  bowR.position.set(-0.068, 0.012, 0);
   bowR.rotation.z = -0.24;
   const bowCenter = new THREE.Mesh(wGeos.bowKnotGeo, wMats.roseGoldMat);
   const bowTailL = new THREE.Mesh(wGeos.bowTailGeo, wMats.magentaSilkMat);
-  bowTailL.position.set(0.04, -0.11, -0.015);
+  bowTailL.position.set(0.042, -0.12, -0.015);
   bowTailL.rotation.set(-0.18, 0, 0.18);
   const bowTailR = new THREE.Mesh(wGeos.bowTailGeo, wMats.magentaSilkMat);
-  bowTailR.position.set(-0.04, -0.11, -0.015);
+  bowTailR.position.set(-0.042, -0.12, -0.015);
   bowTailR.rotation.set(-0.18, 0, -0.18);
   bowGroup.add(bowL, bowR, bowCenter, bowTailL, bowTailR);
   body.add(bowGroup);
@@ -1037,11 +1053,11 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   cape.castShadow = true;
   group.add(cape);
 
-  // 3. Young Amethyst Witch Head, Choker Necklace, Long Wavy Lavender Hair & Stylish Tilted Hat
+  // 3. Young Amethyst Witch Head, Choker Necklace, Long Wavy Layered Lavender Hair & Tilted Hat
   const headGroup = new THREE.Group();
   headGroup.name = 'MageHeadGroup';
-  headGroup.position.set(0, 2.06, 0);
-  headGroup.userData.defaultPos = new THREE.Vector3(0, 2.06, 0);
+  headGroup.position.set(0, 1.97, 0);
+  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.97, 0);
 
   const headMaterials = getFemaleHeadMaterials('mage');
   const headMesh = new THREE.Mesh(wGeos.headBoxGeo, headMaterials);
@@ -1051,49 +1067,54 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   attachFemaleHeadDetails(headGroup, {
     headMesh,
     headCenterY: 0,
+    headSize: [0.345, 0.355, 0.335],
     role: 'mage',
     hairMat: wMats.lavenderHairMat,
     hairShadeMat: wMats.lavenderShadeMat,
     includeNeck: true,
-    neckY: -0.22,
+    neckY: -0.195,
   });
 
   // Glowing Mana Crystal Choker around neck
   const chokerBand = new THREE.Mesh(wGeos.chokerBandGeo, wMats.witchBlackMat);
-  chokerBand.position.set(0, -0.21, 0);
+  chokerBand.position.set(0, -0.185, 0);
   const chokerGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.crystalCyanMat);
-  chokerGem.position.set(0, -0.22, 0.085);
+  chokerGem.position.set(0, -0.19, 0.085);
   headGroup.add(chokerBand, chokerGem);
 
-  // Long Wavy Pastel Lavender Hair (animated via hairGroup)
+  // Layered Tapered Wavy Lilac-Lavender Hair down to waist (4 sculpted locks, animated via hairGroup)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'YoungWitchHair';
-  hairGroup.position.set(0, 0.02, -0.175);
+  hairGroup.position.set(0, 0.02, -0.185);
 
-  const hairBackUpper = new THREE.Mesh(wGeos.hairBackWideGeo, wMats.lavenderHairMat);
-  hairBackUpper.position.set(0, -0.12, -0.02);
-  hairBackUpper.castShadow = true;
+  const hairLockCenter = new THREE.Mesh(wGeos.hairBackWaveGeo, wMats.lavenderHairMat);
+  hairLockCenter.position.set(0, -0.28, -0.025);
+  hairLockCenter.scale.set(0.88, 1.25, 1.0);
+  hairLockCenter.castShadow = true;
 
-  const hairBackLong = new THREE.Mesh(wGeos.hairBackWaveGeo, wMats.lavenderHairMat);
-  hairBackLong.position.set(0, -0.44, -0.04);
-  hairBackLong.rotation.x = -0.06;
-  hairBackLong.castShadow = true;
+  const hairLockL = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
+  hairLockL.position.set(0.115, -0.26, -0.02);
+  hairLockL.rotation.set(-0.04, 0.06, -0.12);
+  hairLockL.scale.set(1.05, 1.20, 1.0);
 
-  const hairWaveL = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
-  hairWaveL.position.set(0.145, -0.34, -0.025);
-  hairWaveL.rotation.set(-0.04, 0, -0.12);
-  const hairWaveR = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
-  hairWaveR.position.set(-0.145, -0.34, -0.025);
-  hairWaveR.rotation.set(-0.04, 0, 0.12);
+  const hairLockR = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
+  hairLockR.position.set(-0.115, -0.26, -0.02);
+  hairLockR.rotation.set(-0.04, -0.06, 0.12);
+  hairLockR.scale.set(1.05, 1.20, 1.0);
 
-  const tipL = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderHairMat);
-  tipL.position.set(0.165, -0.58, -0.03);
-  tipL.rotation.x = Math.PI;
-  const tipR = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderHairMat);
-  tipR.position.set(-0.165, -0.58, -0.03);
-  tipR.rotation.x = Math.PI;
+  const tipCenter = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderHairMat);
+  tipCenter.position.set(0, -0.58, -0.035);
+  tipCenter.rotation.x = Math.PI;
+  tipCenter.scale.set(1.15, 1.25, 0.9);
 
-  hairGroup.add(hairBackUpper, hairBackLong, hairWaveL, hairWaveR, tipL, tipR);
+  const tipL = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderShadeMat);
+  tipL.position.set(0.145, -0.52, -0.03);
+  tipL.rotation.set(Math.PI, 0, -0.08);
+  const tipR = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderShadeMat);
+  tipR.position.set(-0.145, -0.52, -0.03);
+  tipR.rotation.set(Math.PI, 0, 0.08);
+
+  hairGroup.add(hairLockCenter, hairLockL, hairLockR, tipCenter, tipL, tipR);
   headGroup.add(hairGroup);
 
   // Stylish Tilted Wide-Brim Witch Hat (perched slightly high & angled so face/eyes are never darkened!)
@@ -1129,14 +1150,16 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   headGroup.add(hatGroup);
   group.add(headGroup);
 
-  // 4. Slender Arms & Flared Witch Bell Sleeves + Celestial Staff & Floating Grimoire
+  // 4. Slender Arms Connected Seamlessly to Shoulders + Bell Sleeves + Staff & Grimoire
   const buildWitchArm = (isLeft: boolean) => {
     const sign = isLeft ? 1 : -1;
-    const armX = 0.335 * sign;
+    const armX = 0.255 * sign;
     const arm = new THREE.Group();
     arm.name = isLeft ? 'MageLeftArm' : 'MageRightArm';
-    arm.position.set(armX, 1.63, 0);
-    arm.userData.defaultPos = new THREE.Vector3(armX, 1.63, 0);
+    arm.position.set(armX, 1.58, 0);
+    arm.userData.defaultPos = new THREE.Vector3(armX, 1.58, 0);
+
+    attachFemaleShoulderJoint(arm, skinMat, 0.94);
 
     const upperBare = new THREE.Mesh(wGeos.armUpperBareGeo, skinMat);
     upperBare.position.y = -0.14;

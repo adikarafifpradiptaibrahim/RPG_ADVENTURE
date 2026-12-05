@@ -20178,8 +20178,14 @@ export class GameEngine {
         this.assassinPreview.body.position.y = 1.18; // Constant, correct height, no vertical bobbing
         this.assassinPreview.body.rotation.set(0, 0, 0);
         this.assassinPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
-        this.assassinPreview.rightArm.rotation.set(-0.30 + breathe * 0.05, 0, -0.25);
-        this.assassinPreview.leftArm.rotation.set(-0.30 - breathe * 0.05, 0, 0.25);
+        if (this.previewGender === 'female') {
+          // Relaxed elegant arms beside hips for Shadow Kunoichi
+          this.assassinPreview.rightArm.rotation.set(0.05 + breathe * 0.04, 0, 0.10);
+          this.assassinPreview.leftArm.rotation.set(0.05 - breathe * 0.04, 0, -0.10);
+        } else {
+          this.assassinPreview.rightArm.rotation.set(-0.30 + breathe * 0.05, 0, -0.25);
+          this.assassinPreview.leftArm.rotation.set(-0.30 - breathe * 0.05, 0, 0.25);
+        }
         if (this.assassinPreview.hairGroup) {
           this.assassinPreview.hairGroup.rotation.x = 0.05 + Math.sin(t * 2.3 + 1.4) * 0.04;
         }

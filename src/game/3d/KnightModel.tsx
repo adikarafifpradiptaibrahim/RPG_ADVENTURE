@@ -6,6 +6,7 @@ import { createWeaponMesh } from './weaponModels';
 import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
+  attachFemaleShoulderJoint,
   getFemaleHeadMaterials,
 } from './femaleAvatarPrimitives';
 
@@ -462,7 +463,7 @@ interface FemaleValkyrieGeometryCache {
   tiaraPeakGeo: THREE.OctahedronGeometry;
   tiaraWingGeo: THREE.BoxGeometry;
   tiaraWingTipGeo: THREE.BoxGeometry;
-  torsoCorsetGeo: THREE.BoxGeometry;
+  torsoCorsetGeo: THREE.CylinderGeometry;
   waistCorsetGeo: THREE.CylinderGeometry;
   vNeckTrimGeo: THREE.BoxGeometry;
   chestGemGeo: THREE.OctahedronGeometry;
@@ -553,11 +554,11 @@ function getFemaleKnightMaterials(tier: number): FemaleValkyrieMaterialCache {
         roughness: 0.85,
       }),
       blondeHairMat: new THREE.MeshLambertMaterial({
-        color: 0xf6d365,
+        color: 0xfde047,
         flatShading: true,
       }),
       blondeShadeMat: new THREE.MeshLambertMaterial({
-        color: 0xd9a736,
+        color: 0xfacc15,
         flatShading: true,
       }),
     };
@@ -612,7 +613,7 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
       tiaraPeakGeo: new THREE.OctahedronGeometry(0.045, 0),
       tiaraWingGeo: new THREE.BoxGeometry(0.03, 0.16, 0.14),
       tiaraWingTipGeo: new THREE.BoxGeometry(0.024, 0.14, 0.09),
-      torsoCorsetGeo: new THREE.BoxGeometry(0.46, 0.31, 0.27),
+      torsoCorsetGeo: new THREE.CylinderGeometry(0.215, 0.175, 0.31, 8),
       waistCorsetGeo: new THREE.CylinderGeometry(0.185, 0.195, 0.21, 8),
       vNeckTrimGeo: new THREE.BoxGeometry(0.035, 0.18, 0.03),
       chestGemGeo: new THREE.OctahedronGeometry(0.046, 0),
@@ -777,23 +778,27 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   const mMats = getKnightMaterials(tier);
   const mGeos = getKnightGeometries();
 
-  // 1. Torso: Pearl-white Valkyrie Corsair Cuirass & Slim Maroon Corset Waist (scale = 1,1,1)
+  // 1. Torso: Sculpted Angled Pearl-White Valkyrie Cuirass & Slim Maroon Corset Waist (scale = 1,1,1)
   const body = new THREE.Mesh(fGeos.torsoCorsetGeo, fMats.pearlPlateMat);
   body.position.set(0, 1.48, 0);
+  body.scale.set(1.08, 1.0, 0.72);
   body.castShadow = true;
   group.add(body);
 
-  // Subtle sculpted upper bust contour & golden V-neck collar detail
-  attachFemaleBustContour(body, fMats.pearlPlateMat, 0.03, 0.11, 0.94);
+  // Subtle sculpted upper bust contour & flush golden V-trim collar
+  attachFemaleBustContour(body, fMats.pearlPlateMat, 0.04, 0.085, 0.84);
 
   const neckCollarL = new THREE.Mesh(fGeos.vNeckTrimGeo, fMats.valkyrieGoldMat);
-  neckCollarL.position.set(0.065, 0.145, 0.135);
-  neckCollarL.rotation.z = -0.45;
+  neckCollarL.position.set(0.055, 0.115, 0.145);
+  neckCollarL.rotation.z = -0.50;
+  neckCollarL.scale.set(0.72, 0.78, 0.55);
   const neckCollarR = new THREE.Mesh(fGeos.vNeckTrimGeo, fMats.valkyrieGoldMat);
-  neckCollarR.position.set(-0.065, 0.145, 0.135);
-  neckCollarR.rotation.z = 0.45;
+  neckCollarR.position.set(-0.055, 0.115, 0.145);
+  neckCollarR.rotation.z = 0.50;
+  neckCollarR.scale.set(0.72, 0.78, 0.55);
   const chestGem = new THREE.Mesh(fGeos.chestGemGeo, fMats.sapphireGemMat);
-  chestGem.position.set(0, 0.125, 0.155);
+  chestGem.position.set(0, 0.095, 0.155);
+  chestGem.scale.set(0.78, 0.85, 0.45);
   body.add(neckCollarL, neckCollarR, chestGem);
 
   // Narrow waist corset (connected below bust plate)
@@ -853,8 +858,8 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   // 4. Helmetless Valkyrie Head, Winged Golden Circlet & Animated Blonde Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'ValkyrieHeadGroup';
-  headGroup.position.set(0, 1.94, 0);
-  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.94, 0);
+  headGroup.position.set(0, 1.89, 0);
+  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.89, 0);
 
   const headMaterials = getFemaleHeadMaterials('knight');
   const headMesh = new THREE.Mesh(fGeos.headBoxGeo, headMaterials);
@@ -864,11 +869,12 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   attachFemaleHeadDetails(headGroup, {
     headMesh,
     headCenterY: 0,
+    headSize: [0.35, 0.36, 0.34],
     role: 'knight',
     hairMat: fMats.blondeHairMat,
     hairShadeMat: fMats.blondeShadeMat,
     includeNeck: true,
-    neckY: -0.21,
+    neckY: -0.185,
   });
 
   // Golden-Silver Valkyrie Winged Circlet / Tiara (0 helmet occlusion!)
@@ -933,7 +939,7 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
   const buildFemalePauldron = (isLeft: boolean): THREE.Group => {
     const sign = isLeft ? 1 : -1;
     const pGroup = new THREE.Group();
-    pGroup.position.set(0.345 * sign, 1.67, 0);
+    pGroup.position.set(0.315 * sign, 1.65, 0);
     pGroup.rotation.z = -0.22 * sign;
     pGroup.scale.set(pauldronScale, pauldronScale, pauldronScale);
 
@@ -948,10 +954,12 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
 
   const buildFemaleArm = (isLeft: boolean) => {
     const sign = isLeft ? 1 : -1;
-    const armX = 0.35 * sign;
+    const armX = 0.315 * sign;
     const armGroup = new THREE.Group();
-    armGroup.position.set(armX, 1.62, 0);
-    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.62, 0);
+    armGroup.position.set(armX, 1.60, 0);
+    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.60, 0);
+
+    attachFemaleShoulderJoint(armGroup, fMats.sapphireClothMat, 0.94);
 
     const upper = new THREE.Mesh(fGeos.upperArmGeo, fMats.sapphireClothMat);
     upper.castShadow = true;

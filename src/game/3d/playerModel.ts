@@ -7,6 +7,7 @@ import { getCachedOrBuildPbrTexture } from './pbrMaterials';
 import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
+  attachFemaleShoulderJoint,
   createKunoichiHairpins,
   getFemaleHeadMaterials,
   getFemaleSkinMaterial,
@@ -418,8 +419,8 @@ function buildFemaleKunoichiModel(mats: {
     emissive: 0x854d0e,
     emissiveIntensity: 0.2,
   });
-  const matHairBlack = new THREE.MeshLambertMaterial({ color: 0x151720, flatShading: true });
-  const matHairCrimsonTip = new THREE.MeshLambertMaterial({ color: 0xbe123c, flatShading: true });
+  const matHairBlack = new THREE.MeshLambertMaterial({ color: 0x18181b, flatShading: true });
+  const matHairCrimsonTip = new THREE.MeshLambertMaterial({ color: 0xdc2626, flatShading: true });
   const matRubyGem = new THREE.MeshStandardMaterial({
     color: 0xf43f5e,
     emissive: 0xe11d48,
@@ -525,20 +526,26 @@ function buildFemaleKunoichiModel(mats: {
   const obiBowKnot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.065, 0.045), matGoldTrim);
   obiBowGroup.add(obiBowWingL, obiBowWingR, obiBowKnot);
 
-  // Front & Back Short Side-Slit Kunoichi Skirt Panels (open along outer thighs)
-  const frontSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.23, 0.026), matObsidianSuit);
-  frontSkirt.position.set(0, 0.70, 0.155);
-  frontSkirt.rotation.x = -0.22;
-  const frontSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.025, 0.030), matCrimsonSilk);
-  frontSkirtTrim.position.set(0, 0.59, 0.18);
-  frontSkirtTrim.rotation.x = -0.22;
+  // Front & Back Graceful Split Kunoichi Skirt Panels (wider with gold-crimson trim)
+  const frontSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.25, 0.026), matObsidianSuit);
+  frontSkirt.position.set(0, 0.70, 0.16);
+  frontSkirt.rotation.x = -0.24;
+  const frontSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.305, 0.028, 0.030), matCrimsonSilk);
+  frontSkirtTrim.position.set(0, 0.58, 0.188);
+  frontSkirtTrim.rotation.x = -0.24;
+  const frontSkirtGold = new THREE.Mesh(new THREE.BoxGeometry(0.306, 0.014, 0.032), matGoldTrim);
+  frontSkirtGold.position.set(0, 0.60, 0.184);
+  frontSkirtGold.rotation.x = -0.24;
 
-  const backSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.026), matObsidianSuit);
-  backSkirt.position.set(0, 0.68, -0.158);
-  backSkirt.rotation.x = 0.20;
-  const backSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.026, 0.030), matCrimsonSilk);
-  backSkirtTrim.position.set(0, 0.55, -0.185);
-  backSkirtTrim.rotation.x = 0.20;
+  const backSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.30, 0.026), matObsidianSuit);
+  backSkirt.position.set(0, 0.68, -0.162);
+  backSkirt.rotation.x = 0.22;
+  const backSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.345, 0.028, 0.030), matCrimsonSilk);
+  backSkirtTrim.position.set(0, 0.54, -0.192);
+  backSkirtTrim.rotation.x = 0.22;
+  const backSkirtGold = new THREE.Mesh(new THREE.BoxGeometry(0.346, 0.014, 0.032), matGoldTrim);
+  backSkirtGold.position.set(0, 0.56, -0.188);
+  backSkirtGold.rotation.x = 0.22;
 
   // Front Chevron Cyan Emblem Buckle
   const buckleGroup = new THREE.Group();
@@ -548,7 +555,7 @@ function buildFemaleKunoichiModel(mats: {
   buckleCore.position.z = 0.014;
   buckleGroup.add(bucklePlate, buckleCore);
 
-  root.add(pelvis, obiSash, goldBeltCord, obiBowGroup, frontSkirt, frontSkirtTrim, backSkirt, backSkirtTrim, buckleGroup);
+  root.add(pelvis, obiSash, goldBeltCord, obiBowGroup, frontSkirt, frontSkirtTrim, frontSkirtGold, backSkirt, backSkirtTrim, backSkirtGold, buckleGroup);
 
   // 3. Fitted Asymmetrical Kunoichi Kimono Wrap Top (TorsoGroup, y = 1.18, scale = 1,1,1)
   const torsoGroup = new THREE.Group();
@@ -558,135 +565,141 @@ function buildFemaleKunoichiModel(mats: {
   torsoGroup.rotation.reorder('YXZ');
 
   // Sleeveless slim upper shoulder skin V-panel
-  const neckChestSkin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.18), skinMat);
-  neckChestSkin.position.set(0, 0.21, 0.005);
+  const neckChestSkin = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.15, 0.17), skinMat);
+  neckChestSkin.position.set(0, 0.20, 0.005);
   torsoGroup.add(neckChestSkin);
 
-  // Obsidian wrap bodice + bust contour + slim waist taper
-  const wrapCore = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.40, 0.24), matObsidianSuit);
+  // Sculpted fitted wrap bodice + bust contour + slim waist taper
+  const wrapCore = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.155, 0.38, 8), matObsidianSuit);
   wrapCore.position.set(0, -0.02, 0);
+  wrapCore.scale.set(1.06, 1.0, 0.72);
   torsoGroup.add(wrapCore);
-  attachFemaleBustContour(torsoGroup, matObsidianSuit, 0.03, 0.10, 0.86);
+  attachFemaleBustContour(torsoGroup, matObsidianSuit, 0.035, 0.085, 0.80);
 
-  const slimWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.165, 0.18, 8), matObsidianSuit);
+  const slimWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.165, 0.18, 8), matObsidianSuit);
   slimWaist.position.set(0, -0.22, 0);
-  slimWaist.scale.set(1.02, 1.0, 0.78);
+  slimWaist.scale.set(1.02, 1.0, 0.76);
   torsoGroup.add(slimWaist);
 
   // Asymmetric Crimson Silk Kimono Collar Lapels & Thin Cyan Piping Lines
-  const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.30, 0.026), matCrimsonSilk);
-  lapelL.position.set(0.045, 0.06, 0.13);
+  const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.28, 0.024), matCrimsonSilk);
+  lapelL.position.set(0.045, 0.06, 0.125);
   lapelL.rotation.z = -0.38;
-  const lapelR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.30, 0.026), matCrimsonSilk);
-  lapelR.position.set(-0.045, 0.06, 0.132);
+  const lapelR = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.28, 0.024), matCrimsonSilk);
+  lapelR.position.set(-0.045, 0.06, 0.127);
   lapelR.rotation.z = 0.38;
-  const cyanPiping = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.26, 0.030), mats.matCyanGlow);
-  cyanPiping.position.set(-0.048, 0.04, 0.138);
+  const cyanPiping = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.24, 0.028), mats.matCyanGlow);
+  cyanPiping.position.set(-0.048, 0.04, 0.132);
   cyanPiping.rotation.z = 0.38;
   torsoGroup.add(lapelL, lapelR, cyanPiping);
 
   // Preserve Quiver & BackBow neatly on back torso
   attachHunterBackEquipment(torsoGroup, mats, 0.035);
 
-  // Crimson silk neck choker collar hugging upper chest/neck seamlessly during sprint/idle
-  const neckScarfRing = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.075, 10), matCrimsonSilk);
+  // Integrated slim crimson-gold choker collar hugging neck seamlessly
+  const neckScarfRing = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.098, 0.055, 10), matCrimsonSilk);
   neckScarfRing.position.set(0, 0.275, 0.005);
-  const neckScarfTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.140, 0.022, 10), matGoldTrim);
-  neckScarfTrim.position.set(0, 0.245, 0.005);
+  const neckScarfTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.102, 0.018, 10), matGoldTrim);
+  neckScarfTrim.position.set(0, 0.252, 0.005);
   torsoGroup.add(neckScarfRing, neckScarfTrim);
   root.add(torsoGroup);
 
-  // 4. Trailing Crimson Kunoichi Silk Scarf Ribbon (mapped to `cape` pivot at upper back, clear of Quiver/BackBow!)
+  // 4. Two Slim Flowing Crimson Kunoichi Ribbons (clear of BackBow & Quiver)
   const cloakGroup = new THREE.Group();
   cloakGroup.name = 'HunterCloak';
-  cloakGroup.position.set(0, 1.40, -0.15);
+  cloakGroup.position.set(0, 1.38, -0.14);
   cloakGroup.rotation.x = 0.10;
 
-  // Trailing silk scarf tail swept left & outer so it never clips through BackBow
-  const scarfTrailMain = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.56, 0.018), matCrimsonSilk);
-  scarfTrailMain.position.set(-0.16, -0.25, -0.07);
-  scarfTrailMain.rotation.set(0.28, -0.18, -0.16);
-  const scarfTrailSub = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.42, 0.016), matCrimsonSilk);
-  scarfTrailSub.position.set(-0.22, -0.18, -0.04);
-  scarfTrailSub.rotation.set(0.32, -0.25, -0.24);
-  const scarfGoldEnd = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.03, 0.022), matGoldTrim);
-  scarfGoldEnd.position.set(-0.18, -0.50, -0.14);
-  scarfGoldEnd.rotation.set(0.28, -0.18, -0.16);
+  const scarfTrailMain = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.50, 0.014), matCrimsonSilk);
+  scarfTrailMain.position.set(-0.18, -0.22, -0.05);
+  scarfTrailMain.rotation.set(0.24, -0.22, -0.20);
+  const scarfTrailSub = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.38, 0.012), matCrimsonSilk);
+  scarfTrailSub.position.set(-0.24, -0.16, -0.02);
+  scarfTrailSub.rotation.set(0.28, -0.28, -0.28);
+  const scarfGoldEnd = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.024, 0.016), matGoldTrim);
+  scarfGoldEnd.position.set(-0.22, -0.45, -0.11);
+  scarfGoldEnd.rotation.set(0.24, -0.22, -0.20);
 
   cloakGroup.add(scarfTrailMain, scarfTrailSub, scarfGoldEnd);
   root.add(cloakGroup);
 
-  // 5. Hoodless Maskless Head, Sharp Eyes, Angled Bangs & Black-Crimson High Kunoichi Ponytail
+  // 5. Hoodless Maskless Head, Sharp Eyes, Angled Bangs & Thick Black-Crimson High Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'HunterHeadGroup';
-  headGroup.position.set(0, 1.50, 0);
-  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.50, 0);
+  headGroup.position.set(0, 1.48, 0);
+  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.48, 0);
 
   const headMaterials = getFemaleHeadMaterials('rogue');
   const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.315, 0.30), headMaterials);
   headMesh.name = 'HunterHead';
-  headMesh.position.set(0, 0.22, 0.01);
+  headMesh.position.set(0, 0.21, 0.01);
   headGroup.add(headMesh);
 
   attachFemaleHeadDetails(headGroup, {
     headMesh,
-    headCenterY: 0.22,
+    headCenterY: 0.21,
+    headSize: [0.30, 0.315, 0.30],
     role: 'rogue',
     hairMat: matHairBlack,
-    hairShadeMat: matHairCrimsonTip,
+    hairShadeMat: matHairBlack,
     includeNeck: true,
-    neckY: 0.03,
+    neckY: 0.015,
     asymmetricBangs: true,
   });
 
   // Crimson Kunoichi Forehead Headband Tie ribbon
   const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.158, 0.032, 10), matCrimsonSilk);
-  headbandRibbon.position.set(0, 0.355, 0.005);
+  headbandRibbon.position.set(0, 0.345, 0.005);
   const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.036, 0.018), mats.matDarkMetal);
-  emblemGold.position.set(0, 0.355, 0.162);
+  emblemGold.position.set(0, 0.345, 0.162);
   headGroup.add(headbandRibbon, emblemGold);
 
-  // High Kunoichi Ponytail (animated cleanly via `hairGroup`)
+  // Thick Layered Black-to-Crimson High Kunoichi Ponytail (animated cleanly via `hairGroup`)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'HunterFemalePonytail';
-  hairGroup.position.set(0, 0.34, -0.155);
+  hairGroup.position.set(0, 0.34, -0.165);
 
-  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.04, 8), matCrimsonSilk);
+  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.042, 8), matCrimsonSilk);
   const kanzashi = createKunoichiHairpins(matGoldTrim, matRubyGem);
   kanzashi.position.set(0, 0.02, 0);
 
-  const tailRootBlack = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.24, 0.08), matHairBlack);
-  tailRootBlack.position.set(0, -0.10, -0.055);
-  tailRootBlack.rotation.x = 0.34;
-  const tailLowerCrimson = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.30, 6), matHairCrimsonTip);
-  tailLowerCrimson.position.set(0, -0.33, -0.12);
-  tailLowerCrimson.rotation.x = Math.PI + 0.18;
+  const tailRootBlack = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.27, 0.095), matHairBlack);
+  tailRootBlack.position.set(0, -0.11, -0.06);
+  tailRootBlack.rotation.x = 0.32;
+  const tailMidCrimson = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.20, 0.08), matHairCrimsonTip);
+  tailMidCrimson.position.set(0, -0.28, -0.105);
+  tailMidCrimson.rotation.x = 0.24;
+  const tailLowerCrimson = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.28, 6), matHairCrimsonTip);
+  tailLowerCrimson.position.set(0, -0.45, -0.14);
+  tailLowerCrimson.rotation.x = Math.PI + 0.16;
 
-  const tailBladeL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.055), matHairBlack);
-  tailBladeL.position.set(0.055, -0.16, -0.05);
+  const tailBladeL = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.28, 0.06), matHairBlack);
+  tailBladeL.position.set(0.065, -0.18, -0.055);
   tailBladeL.rotation.set(0.28, 0, -0.18);
-  const tailBladeR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.055), matHairBlack);
-  tailBladeR.position.set(-0.055, -0.16, -0.05);
+  const tailBladeR = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.28, 0.06), matHairBlack);
+  tailBladeR.position.set(-0.065, -0.18, -0.055);
   tailBladeR.rotation.set(0.28, 0, 0.18);
 
-  hairGroup.add(hairTie, kanzashi, tailRootBlack, tailLowerCrimson, tailBladeL, tailBladeR);
+  hairGroup.add(hairTie, kanzashi, tailRootBlack, tailMidCrimson, tailLowerCrimson, tailBladeL, tailBladeR);
   headGroup.add(hairGroup);
   root.add(headGroup);
 
-  // 6. Slender Arms, Fingerless Combat Gloves, Hidden Vambraces, Dual Daggers & Bow Pivots
+  // 6. Slender Arms Connected Seamlessly, Fingerless Gloves, Hidden Vambraces, Dual Daggers & Bow
   const buildKunoichiArm = (isLeft: boolean) => {
     const sign = isLeft ? -1 : 1;
-    const armX = 0.265 * sign;
+    const armX = 0.235 * sign;
     const armGroup = new THREE.Group();
     armGroup.name = isLeft ? 'LeftArm' : 'RightArm';
-    armGroup.position.set(armX, 1.40, 0.01);
-    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.40, 0.01);
+    armGroup.position.set(armX, 1.38, 0.01);
+    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.38, 0.01);
+
+    attachFemaleShoulderJoint(armGroup, skinMat, 0.78);
 
     const armPose = new THREE.Group();
     armPose.name = isLeft ? 'LeftArmPose' : 'RightArmPose';
-    armPose.rotation.z = isLeft ? -0.06 : 0.06;
-    armPose.rotation.x = isLeft ? -0.16 : 0.08;
-    armPose.rotation.y = isLeft ? 0.14 : -0.14;
+    armPose.rotation.z = isLeft ? -0.03 : 0.03;
+    armPose.rotation.x = 0;
+    armPose.rotation.y = 0;
 
     // Bare slim athletic upper arm + small sleek ninja shoulder band
     const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.23, 8), skinMat);
