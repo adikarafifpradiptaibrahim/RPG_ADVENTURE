@@ -13566,6 +13566,9 @@ export class GameEngine {
         totalAbsorbed += absorbed;
         this.arcaneShieldHp = 0;
         this.arcaneShieldTimer = 0;
+        totalAbsorbed += absorbed;
+        this.arcaneShieldHp = 0;
+        this.arcaneShieldTimer = 0;
         this.callbacks.onAddFloatingText(`ðŸ›¡ï¸  Perisai Menyerap ${absorbed} Dmg (Hancur)!`, '#38bdf8', 'info');
         return { remainingDamage: dmg, absorbed: totalAbsorbed };
       }
@@ -18093,7 +18096,11 @@ export class GameEngine {
         const kWalkFreq = this.isSprinting ? 9 : 6;
         const walkTime = this.clock.getElapsedTime() * kWalkFreq;
         animateKnightWalk(this.playerMesh, walkTime, this.playerPos.y, this.isAttacking || this.isChargingAttack);
-        this.playerMesh.body.position.y = 1.48;
+        const knightBodyY =
+          typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+            ? this.playerMesh.body.userData.basePos.y
+            : 1.48;
+        this.playerMesh.body.position.y = knightBodyY;
         this.playerMesh.body.rotation.z = 0;
         if (!this.isAttacking) {
           this.playerMesh.body.rotation.y = 0;
@@ -18300,7 +18307,11 @@ export class GameEngine {
 
         // Breathing cycle halus saat diam
         const breathe = Math.sin(this.clock.getElapsedTime() * 2.0) * 0.015;
-        this.playerMesh.body.position.y = THREE.MathUtils.lerp(this.playerMesh.body.position.y, 1.48 + breathe, 0.15);
+        const knightIdleBodyY =
+          typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+            ? this.playerMesh.body.userData.basePos.y
+            : 1.48;
+        this.playerMesh.body.position.y = THREE.MathUtils.lerp(this.playerMesh.body.position.y, knightIdleBodyY + breathe, 0.15);
         if (!this.isAttacking) {
           this.playerMesh.body.rotation.set(0, 0, 0);
         }
@@ -18809,7 +18820,11 @@ export class GameEngine {
         this.isDashing = false;
         if (this.charClass === 'mage' && this.playerMesh?.body) {
           this.playerMesh.body.rotation.x = 0;
-          this.playerMesh.body.position.y = 1.35;
+          const mageBodyY =
+            typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+              ? this.playerMesh.body.userData.basePos.y
+              : 1.35;
+          this.playerMesh.body.position.y = mageBodyY;
         }
       }
     }
@@ -20210,7 +20225,11 @@ export class GameEngine {
       } else if (this.previewActionRole === 'mage' && this.magePreview) {
         // Raise glowing staff into the air
         this.magePreview.rightArm.rotation.set(-Math.PI * 0.85, -0.15, -0.20);
-        this.magePreview.body.position.y = 1.35;
+        const mageActionBodyY =
+          typeof this.magePreview.body.userData?.basePos?.y === 'number'
+            ? this.magePreview.body.userData.basePos.y
+            : 1.35;
+        this.magePreview.body.position.y = mageActionBodyY;
       } else if (this.previewActionRole === 'rogue' && this.assassinPreview) {
         // Scissor blades cross slash
         const crossPhase = Math.sin(progress * Math.PI * 2);
@@ -20230,21 +20249,37 @@ export class GameEngine {
       }
 
       if (this.knightPreview?.body) {
-        this.knightPreview.body.position.y = 1.48; // Constant, no vertical bobbing
+        const knightPreviewBodyY =
+          typeof this.knightPreview.body.userData?.basePos?.y === 'number'
+            ? this.knightPreview.body.userData.basePos.y
+            : 1.48;
+        this.knightPreview.body.position.y = knightPreviewBodyY; // Constant, no vertical bobbing
         this.knightPreview.body.rotation.set(0, 0, 0);
         this.knightPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
-        this.knightPreview.rightArm.rotation.set(-0.28 + breathe * 0.06, -0.15, this.previewGender === 'female' ? -0.11 : -0.22);
-        this.knightPreview.leftArm.rotation.set(-0.30, 0.20, this.previewGender === 'female' ? 0.10 : 0.15);
+        this.knightPreview.rightArm.rotation.set(
+          this.previewGender === 'female' ? -0.22 + breathe * 0.04 : -0.28 + breathe * 0.06,
+          -0.15,
+          this.previewGender === 'female' ? -0.11 : -0.22
+        );
+        this.knightPreview.leftArm.rotation.set(
+          this.previewGender === 'female' ? -0.24 : -0.30,
+          0.20,
+          this.previewGender === 'female' ? 0.11 : 0.15
+        );
         if (this.knightPreview.hairGroup) {
           this.knightPreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.1) * 0.035;
         }
       }
       if (this.magePreview?.body) {
-        this.magePreview.body.position.y = 1.35; // Constant, no vertical bobbing
+        const magePreviewBodyY =
+          typeof this.magePreview.body.userData?.basePos?.y === 'number'
+            ? this.magePreview.body.userData.basePos.y
+            : 1.35;
+        this.magePreview.body.position.y = magePreviewBodyY; // Constant, no vertical bobbing
         this.magePreview.body.rotation.set(0, 0, 0);
         this.magePreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
-        this.magePreview.rightArm.rotation.set(-0.20 + breathe * 0.05, -0.10, this.previewGender === 'female' ? -0.06 : -0.15);
-        this.magePreview.leftArm.rotation.set(0.06, 0.10, 0.12);
+        this.magePreview.rightArm.rotation.set(-0.18 + breathe * 0.04, -0.10, this.previewGender === 'female' ? -0.09 : -0.15);
+        this.magePreview.leftArm.rotation.set(0.06 - breathe * 0.03, 0.12, 0.12);
         if (this.magePreview.weapon) {
           const weaponDefaultRotZ = typeof this.magePreview.weapon.userData?.defaultRotZ === 'number' ? this.magePreview.weapon.userData.defaultRotZ : 0.05;
           this.magePreview.weapon.rotation.set(0.30, 0.08, weaponDefaultRotZ);
@@ -20271,9 +20306,9 @@ export class GameEngine {
         this.assassinPreview.body.rotation.set(0, 0, 0);
         this.assassinPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
         if (this.previewGender === 'female') {
-          // Relaxed elegant arms beside hips for Shadow Kunoichi
-          this.assassinPreview.rightArm.rotation.set(0.05 + breathe * 0.04, 0, 0.06);
-          this.assassinPreview.leftArm.rotation.set(0.05 - breathe * 0.04, 0, -0.06);
+          // Poised adult Shadow Kunoichi heroine stance with natural outward shoulder angle
+          this.assassinPreview.rightArm.rotation.set(-0.08 + breathe * 0.04, 0.08, 0.095);
+          this.assassinPreview.leftArm.rotation.set(-0.08 - breathe * 0.04, -0.08, -0.095);
         } else {
           this.assassinPreview.rightArm.rotation.set(-0.30 + breathe * 0.05, 0, -0.25);
           this.assassinPreview.leftArm.rotation.set(-0.30 - breathe * 0.05, 0, 0.25);
