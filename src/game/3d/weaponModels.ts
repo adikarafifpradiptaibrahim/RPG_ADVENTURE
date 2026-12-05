@@ -301,29 +301,43 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
   const bladeLength = isGreatsword ? 1.24 : 1.06;
   const bladeWidth =
     visualStyle === 'knight_obsidian_greatsword' ? 0.16 : isGreatsword ? 0.135 : 0.12;
+  const coreWidth = bladeWidth * 0.62;
+  const coreThickness = 0.028;
+  const edgeThickness = 0.018;
 
-  const bladeCore = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth * 0.62, bladeLength, 0.038), matBlade);
+  const bladeCore = new THREE.Mesh(new THREE.BoxGeometry(coreWidth, bladeLength, coreThickness), matBlade);
   bladeCore.name = 'Blade';
   bladeCore.position.y = 0.15 + bladeLength * 0.5;
   bladeCore.userData.isBlade = true;
   bladeCore.userData.isSwordBlade = true;
   bladeCore.userData.baseEmissiveIntensity = matBlade.emissiveIntensity;
 
-  const bladeEdge = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth, bladeLength * 0.96, 0.018), matEdge);
-  bladeEdge.position.y = 0.15 + bladeLength * 0.49;
+  const bladeCoreTip = new THREE.Mesh(
+    new THREE.ConeGeometry(coreWidth / Math.SQRT2, 0.20, 4),
+    matBlade
+  );
+  bladeCoreTip.position.y = 0.15 + bladeLength + 0.10;
+  bladeCoreTip.rotation.y = Math.PI / 4;
+  bladeCoreTip.scale.set(1.0, 1.0, coreThickness / coreWidth);
+  bladeCoreTip.userData.isSwordBlade = true;
+  bladeCoreTip.userData.baseEmissiveIntensity = matBlade.emissiveIntensity;
+
+  const bladeEdge = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth, bladeLength, edgeThickness), matEdge);
+  bladeEdge.position.y = 0.15 + bladeLength * 0.5;
   bladeEdge.userData.isSwordBlade = true;
   bladeEdge.userData.baseEmissiveIntensity = matEdge.emissiveIntensity;
 
-  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(bladeWidth * 0.707, 0.22, 4), matEdge);
+  // Flush 4-sided pyramid tip: exact width = bladeWidth, exact thickness = edgeThickness (0% arrowhead bulge from side)
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(bladeWidth / Math.SQRT2, 0.22, 4), matEdge);
   bladeTip.name = 'BladeTip';
-  bladeTip.position.y = 0.15 + bladeLength + 0.09;
+  bladeTip.position.y = 0.15 + bladeLength + 0.11;
   bladeTip.rotation.y = Math.PI / 4;
-  bladeTip.scale.set(1.0, 1.0, 0.28);
+  bladeTip.scale.set(1.0, 1.0, edgeThickness / bladeWidth);
   bladeTip.userData.isBlade = true;
   bladeTip.userData.isSwordBlade = true;
   bladeTip.userData.baseEmissiveIntensity = matEdge.emissiveIntensity;
 
-  root.add(bladeCore, bladeEdge, bladeTip);
+  root.add(bladeCore, bladeCoreTip, bladeEdge, bladeTip);
 
   // Style-specific signature silhouettes
   if (visualStyle === 'knight_obsidian_greatsword') {
@@ -336,12 +350,13 @@ function buildKnightSwordMesh(visualStyle: string, enhancementLevel: number): TH
       root.add(vein);
     }
   } else if (visualStyle === 'knight_ignis_emberblade') {
-    // Flaming dragon serrated teeth along both edges
+    // Flaming dragon serrated teeth along both edges (flattened to blade plane)
     for (let i = 0; i < 4; i++) {
-      const flameTooth = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.11, 4), matAccent);
+      const flameTooth = new THREE.Mesh(new THREE.ConeGeometry(0.032 / Math.SQRT2, 0.10, 4), matAccent);
       const side = i % 2 === 0 ? 1 : -1;
-      flameTooth.position.set(side * (bladeWidth * 0.62), 0.36 + i * (bladeLength * 0.21), 0);
-      flameTooth.rotation.z = -side * 0.65;
+      flameTooth.position.set(side * (bladeWidth * 0.56), 0.36 + i * (bladeLength * 0.21), 0);
+      flameTooth.rotation.set(0, Math.PI / 4, -side * 0.65);
+      flameTooth.scale.set(1.0, 1.0, 0.018 / 0.032);
       flameTooth.userData.isSwordBlade = true;
       root.add(flameTooth);
     }
@@ -552,27 +567,38 @@ function buildDaggerMesh(visualStyle: string, enhancementLevel: number): THREE.G
 
   const isKodachi = visualStyle === 'rogue_obsidian_kodachi';
   const bladeLen = isKodachi ? 0.34 : 0.22;
+  const dCoreW = 0.042;
+  const dCoreT = 0.015;
+  const dEdgeW = 0.052;
+  const dEdgeT = 0.008;
 
-  const bladeCore = new THREE.Mesh(new THREE.BoxGeometry(0.042, bladeLen, 0.015), matBlade);
+  const bladeCore = new THREE.Mesh(new THREE.BoxGeometry(dCoreW, bladeLen, dCoreT), matBlade);
   bladeCore.position.y = 0.06 + bladeLen * 0.5;
   if (visualStyle === 'rogue_jarrus_dagger') {
     bladeCore.rotation.z = 0.11; // Curved sandfang fang angle
   }
   bladeCore.userData.isEnhanceTarget = true;
 
-  const bladeEdge = new THREE.Mesh(new THREE.BoxGeometry(0.052, bladeLen * 0.92, 0.008), matEdge);
-  bladeEdge.position.y = 0.06 + bladeLen * 0.48;
+  const coreTip = new THREE.Mesh(new THREE.ConeGeometry(dCoreW / Math.SQRT2, 0.095, 4), matBlade);
+  coreTip.position.set(visualStyle === 'rogue_jarrus_dagger' ? -0.018 : 0, 0.06 + bladeLen + 0.0475, 0);
+  coreTip.rotation.y = Math.PI / 4;
+  coreTip.scale.set(1.0, 1.0, dCoreT / dCoreW);
+  coreTip.userData.isEnhanceTarget = true;
+
+  const bladeEdge = new THREE.Mesh(new THREE.BoxGeometry(dEdgeW, bladeLen, dEdgeT), matEdge);
+  bladeEdge.position.y = 0.06 + bladeLen * 0.5;
   if (visualStyle === 'rogue_jarrus_dagger') {
     bladeEdge.rotation.z = 0.11;
   }
   bladeEdge.userData.isEnhanceTarget = true;
 
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.029, 0.11, 4), matEdge);
-  tip.position.set(visualStyle === 'rogue_jarrus_dagger' ? -0.018 : 0, 0.06 + bladeLen + 0.04, 0);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(dEdgeW / Math.SQRT2, 0.11, 4), matEdge);
+  tip.position.set(visualStyle === 'rogue_jarrus_dagger' ? -0.018 : 0, 0.06 + bladeLen + 0.055, 0);
   tip.rotation.y = Math.PI / 4;
+  tip.scale.set(1.0, 1.0, dEdgeT / dEdgeW);
   tip.userData.isEnhanceTarget = true;
 
-  root.add(bladeCore, bladeEdge, tip);
+  root.add(bladeCore, coreTip, bladeEdge, tip);
 
   applyEnhanceAuraToWeapon(
     root,
