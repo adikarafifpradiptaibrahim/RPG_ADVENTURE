@@ -1670,7 +1670,7 @@ export class GameEngine {
     this.characterSelectStudioGroup = new THREE.Group();
 
     // 1. Isolated Round Stone Platform Pedestal
-    const pedestalGeo = new THREE.CylinderGeometry(2.7, 2.9, 0.36, 48);
+    const pedestalGeo = new THREE.CylinderGeometry(3.05, 3.25, 0.36, 48);
     const pedestalMat = new THREE.MeshStandardMaterial({
       color: 0x1f242d,
       roughness: 0.85,
@@ -1682,7 +1682,7 @@ export class GameEngine {
     this.characterSelectStudioGroup.add(pedestalMesh);
 
     // Stone Top Trim
-    const trimGeo = new THREE.CylinderGeometry(2.55, 2.7, 0.08, 48);
+    const trimGeo = new THREE.CylinderGeometry(2.90, 3.05, 0.08, 48);
     const trimMat = new THREE.MeshStandardMaterial({
       color: 0x333b47,
       roughness: 0.65,
@@ -1693,7 +1693,7 @@ export class GameEngine {
     this.characterSelectStudioGroup.add(trimMesh);
 
     // Golden Rune Ornamental Rim
-    const goldRimGeo = new THREE.TorusGeometry(2.62, 0.035, 12, 48);
+    const goldRimGeo = new THREE.TorusGeometry(2.96, 0.035, 12, 48);
     goldRimGeo.rotateX(Math.PI / 2);
     const goldRimMat = new THREE.MeshStandardMaterial({
       color: 0xd97706,
@@ -1788,7 +1788,7 @@ export class GameEngine {
     const initialOffset = this.selectedPreviewRole === 'warrior' ? -1.8 : this.selectedPreviewRole === 'mage' ? 0 : 1.8;
 
     // Magic Rune Pedestal Ring (di bawah kaki karakter pada permukaan platform)
-    const ringGeo = new THREE.RingGeometry(0.85, 1.05, 32);
+    const ringGeo = new THREE.RingGeometry(0.68, 0.86, 32);
     ringGeo.rotateX(-Math.PI / 2);
     this.selectionPedestalMat = new THREE.MeshBasicMaterial({
       color:
@@ -1877,16 +1877,14 @@ export class GameEngine {
 
   private updatePreviewDimming(group: THREE.Group | null, isSelected: boolean, delta: number) {
     if (!group) return;
-    const targetBrightness = isSelected ? 1.0 : 0.72;
-    const targetEmissiveMult = isSelected ? 1.0 : 0.35;
+    const targetBrightness = isSelected ? 1.0 : 0.76;
+    const targetEmissiveMult = isSelected ? 1.0 : 0.40;
     const lerpAlpha = Math.min(1.0, delta * 10.0);
 
-    // Keep characters 100% solid (zero see-through internal mesh glitches); distinguish via depth & scale
-    const targetPosZ = isSelected ? 0 : -0.45;
-    const targetScale = isSelected ? 1.0 : 0.92;
+    // Keep all 3 heroes 100% solid & constant scale = 1.0; highlight selected hero by stepping forward (+Z)
+    const targetPosZ = isSelected ? 0.85 : -0.35;
     group.position.z = THREE.MathUtils.lerp(group.position.z, targetPosZ, lerpAlpha);
-    const nextScale = THREE.MathUtils.lerp(group.scale.x || 1.0, targetScale, lerpAlpha);
-    group.scale.set(nextScale, nextScale, nextScale);
+    group.scale.set(1.0, 1.0, 1.0);
 
     group.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
@@ -13568,7 +13566,7 @@ export class GameEngine {
         totalAbsorbed += absorbed;
         this.arcaneShieldHp = 0;
         this.arcaneShieldTimer = 0;
-        this.callbacks.onAddFloatingText(`ðŸ›¡ï¸ Perisai Menyerap ${absorbed} Dmg (Hancur)!`, '#38bdf8', 'info');
+        this.callbacks.onAddFloatingText(`ðŸ›¡ï¸  Perisai Menyerap ${absorbed} Dmg (Hancur)!`, '#38bdf8', 'info');
         return { remainingDamage: dmg, absorbed: totalAbsorbed };
       }
     }
@@ -18064,10 +18062,14 @@ export class GameEngine {
         this.playerMesh.group.rotation.z = 0;
       }
       if (this.playerMesh.body) {
+        const baseBodyY =
+          typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+            ? this.playerMesh.body.userData.basePos.y
+            : 1.18;
         const isSprintPosture = this.isSprinting && isMoving && this.playerStamina > 0;
         this.playerMesh.body.rotation.x = isSprintPosture ? 0.36 : 0;
         this.playerMesh.body.rotation.z = 0;
-        this.playerMesh.body.position.y = isSprintPosture ? 1.16 : 1.18;
+        this.playerMesh.body.position.y = isSprintPosture ? baseBodyY - 0.02 : baseBodyY;
         this.playerMesh.body.position.z = isSprintPosture ? 0.06 : 0;
       }
     } else if (this.charClass === 'warrior') {
@@ -20261,7 +20263,11 @@ export class GameEngine {
         }
       }
       if (this.assassinPreview?.body) {
-        this.assassinPreview.body.position.y = 1.18; // Constant, correct height, no vertical bobbing
+        const assassinBaseBodyY =
+          typeof this.assassinPreview.body.userData?.basePos?.y === 'number'
+            ? this.assassinPreview.body.userData.basePos.y
+            : 1.18;
+        this.assassinPreview.body.position.y = assassinBaseBodyY; // Respects female height (1.30) & male height (1.18)
         this.assassinPreview.body.rotation.set(0, 0, 0);
         this.assassinPreview.body.scale.set(1 + breathe * 0.02, 1, 1 + breathe * 0.02);
         if (this.previewGender === 'female') {

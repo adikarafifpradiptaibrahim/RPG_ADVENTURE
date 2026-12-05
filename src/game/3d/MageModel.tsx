@@ -1105,6 +1105,7 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
     hairShadeMat: wMats.lavenderShadeMat,
     includeNeck: true,
     neckY: -0.215,
+    bangStyle: 'mage_swept',
   });
 
   // Glowing Mana Crystal Choker wrapped snugly on short slender neck (0 gap below!)
@@ -1117,12 +1118,12 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   disableMeshShadows(chokerGem);
   headGroup.add(chokerBand, chokerGem);
 
-  // Flowing Curved Lavender-Silver Back Hair tailored cleanly to slimmer faceted skull
+  // Flowing Curved Lavender-Silver Back Hair tailored cleanly to sculpted V-chin skull
   const hairGroup = new THREE.Group();
   hairGroup.name = 'YoungWitchHair';
-  hairGroup.position.set(0, 0.02, -0.158);
+  hairGroup.position.set(0, 0.02, -0.148);
   hairGroup.rotation.x = 0.09;
-  hairGroup.scale.set(0.92, 1.0, 0.92);
+  hairGroup.scale.set(0.90, 1.0, 0.90);
 
   const hairCrownCurve = new THREE.Mesh(wGeos.hairBackWideGeo, wMats.lavenderHairMat);
   hairCrownCurve.position.set(0, -0.14, -0.022);
@@ -1147,12 +1148,12 @@ function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
   hairGroup.add(hairCrownCurve, hairLockCenter, hairLockL, hairLockR);
   headGroup.add(hairGroup);
 
-  // Stylish Tilted Wide-Brim Witch Hat seated neatly atop slimmer faceted crown (0 face shadow!)
+  // Stylish Tilted Wide-Brim Witch Hat seated neatly atop sculpted V-chin crown (0 face shadow!)
   const hatGroup = new THREE.Group();
   hatGroup.name = 'MageWizardHat';
-  hatGroup.position.set(0.012, 0.156, -0.012);
+  hatGroup.position.set(0.012, 0.145, -0.012);
   hatGroup.rotation.set(-0.14, 0, 0.10);
-  hatGroup.scale.set(0.93, 0.96, 0.93);
+  hatGroup.scale.set(0.90, 0.94, 0.90);
 
   const hatBrim = new THREE.Mesh(wGeos.hatBrimWideGeo, wMats.witchBlackMat);
   const hatBrimGold = new THREE.Mesh(wGeos.hatBrimGoldGeo, wMats.roseGoldMat);

@@ -907,39 +907,45 @@ function buildFemaleValkyrieKnight(tier: number): PlayerMeshObjects {
     hairShadeMat: fMats.blondeShadeMat,
     includeNeck: true,
     neckY: -0.215,
+    bangStyle: 'knight_neat',
   });
 
   // Soft Side Blonde Volume Curls framing cheekbones under Valkyrie wing roots
   const sideCurlL = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeHairMat);
-  sideCurlL.position.set(0.168, -0.055, 0.035);
-  sideCurlL.rotation.set(0.06, 0.26, -0.14);
-  sideCurlL.scale.set(0.88, 0.72, 0.85);
+  sideCurlL.position.set(0.165, -0.055, 0.038);
+  sideCurlL.rotation.set(0.06, 0.24, -0.14);
+  sideCurlL.scale.set(0.84, 0.74, 0.84);
   const sideCurlR = new THREE.Mesh(fGeos.ponytailLockSideGeo, fMats.blondeHairMat);
-  sideCurlR.position.set(-0.168, -0.055, 0.035);
-  sideCurlR.rotation.set(0.06, -0.26, 0.14);
-  sideCurlR.scale.set(0.88, 0.72, 0.85);
+  sideCurlR.position.set(-0.165, -0.055, 0.038);
+  sideCurlR.rotation.set(0.06, -0.24, 0.14);
+  sideCurlR.scale.set(0.84, 0.74, 0.84);
   disableMeshShadows(sideCurlL);
   disableMeshShadows(sideCurlR);
   headGroup.add(sideCurlL, sideCurlR);
 
-  // Curved Golden-Silver Valkyrie Winged Circlet / Tiara (hugs volumetric hair crown cleanly)
+  // Curved Golden-Silver Valkyrie Winged Circlet / Tiara (hugs sculpted crown flush without cat-ear spikes)
   const tiaraGroup = new THREE.Group();
-  tiaraGroup.position.set(0, 0.118, 0.004);
-  const tiaraBand = new THREE.Mesh(fGeos.tiaraBandGeo, fMats.valkyrieGoldMat);
-  tiaraBand.scale.set(0.96, 1.0, 0.94);
+  tiaraGroup.position.set(0, 0.090, 0.006);
+  const tiaraBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.188, 0.192, 0.028, 14),
+    fMats.valkyrieGoldMat
+  );
+  tiaraBand.scale.set(0.94, 1.0, 0.90);
   const tiaraPeak = new THREE.Mesh(fGeos.tiaraPeakGeo, fMats.sapphireGemMat);
-  tiaraPeak.position.set(0, 0.024, 0.194);
-  tiaraPeak.scale.set(0.9, 1.15, 0.55);
+  tiaraPeak.position.set(0, 0.020, 0.178);
+  tiaraPeak.scale.set(0.86, 1.05, 0.52);
 
   const makeWingFin = (sign: 1 | -1) => {
     const finGroup = new THREE.Group();
-    finGroup.position.set(sign * 0.192, 0.025, -0.015);
-    finGroup.rotation.set(-0.28, sign * 0.36, -sign * 0.32);
+    finGroup.position.set(sign * 0.180, 0.010, -0.010);
+    finGroup.rotation.set(-0.18, sign * 0.45, -sign * 0.72);
     const upperBlade = new THREE.Mesh(fGeos.tiaraWingGeo, fMats.valkyrieGoldMat);
-    upperBlade.position.set(0, 0.085, -0.038);
+    upperBlade.position.set(0, 0.056, -0.034);
+    upperBlade.scale.set(0.82, 0.74, 0.84);
     const lowerBlade = new THREE.Mesh(fGeos.tiaraWingTipGeo, fMats.silverTrimMat);
-    lowerBlade.position.set(sign * 0.008, 0.022, -0.070);
-    lowerBlade.rotation.x = -0.26;
+    lowerBlade.position.set(sign * 0.008, 0.012, -0.062);
+    lowerBlade.rotation.x = -0.24;
+    lowerBlade.scale.set(0.84, 0.78, 0.84);
     finGroup.add(upperBlade, lowerBlade);
     return finGroup;
   };

@@ -530,24 +530,25 @@ function buildFemaleKunoichiModel(mats: {
       rightKneeMesh = knee;
     }
   });
+  legGroup.scale.set(1, 1.14, 1);
   root.add(legGroup);
 
   // 2. Slim Hips, Side-Slit Kunoichi Skirt & Structured Crimson Obi Sash with Back Bow
   const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.19, 0.14, 8), matObsidianSuit);
-  pelvis.position.set(0, 0.79, 0);
+  pelvis.position.set(0, 0.90, 0);
   pelvis.scale.set(1.06, 1.0, 0.78);
 
   const obiSash = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.195, 0.125, 8), matCrimsonSilk);
-  obiSash.position.set(0, 0.85, 0);
+  obiSash.position.set(0, 0.96, 0);
   obiSash.scale.set(1.06, 1.0, 0.80);
 
   const goldBeltCord = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.028, 8), matGoldTrim);
-  goldBeltCord.position.set(0, 0.86, 0.004);
+  goldBeltCord.position.set(0, 0.97, 0.004);
   goldBeltCord.scale.set(1.06, 1.0, 0.81);
 
   // Back Obi Bow cleanly offset behind sash (never z-fights)
   const obiBowGroup = new THREE.Group();
-  obiBowGroup.position.set(0, 0.86, -0.155);
+  obiBowGroup.position.set(0, 0.97, -0.155);
   const obiBowWingL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.03), matCrimsonSilk);
   obiBowWingL.position.set(0.068, 0.015, 0);
   obiBowWingL.rotation.z = 0.25;
@@ -559,28 +560,28 @@ function buildFemaleKunoichiModel(mats: {
 
   // Front & Back Graceful Split Kunoichi Skirt Panels (closely hugging thighs at ~10° angle)
   const frontSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.024), matObsidianSuit);
-  frontSkirt.position.set(0, 0.70, 0.148);
+  frontSkirt.position.set(0, 0.81, 0.148);
   frontSkirt.rotation.x = -0.17;
   const frontSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.026, 0.028), matCrimsonSilk);
-  frontSkirtTrim.position.set(0, 0.575, 0.170);
+  frontSkirtTrim.position.set(0, 0.685, 0.170);
   frontSkirtTrim.rotation.x = -0.17;
   const frontSkirtGold = new THREE.Mesh(new THREE.BoxGeometry(0.286, 0.013, 0.030), matGoldTrim);
-  frontSkirtGold.position.set(0, 0.592, 0.167);
+  frontSkirtGold.position.set(0, 0.702, 0.167);
   frontSkirtGold.rotation.x = -0.17;
 
   const backSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.30, 0.024), matObsidianSuit);
-  backSkirt.position.set(0, 0.68, -0.150);
+  backSkirt.position.set(0, 0.79, -0.150);
   backSkirt.rotation.x = 0.17;
   const backSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.325, 0.026, 0.028), matCrimsonSilk);
-  backSkirtTrim.position.set(0, 0.54, -0.174);
+  backSkirtTrim.position.set(0, 0.65, -0.174);
   backSkirtTrim.rotation.x = 0.17;
   const backSkirtGold = new THREE.Mesh(new THREE.BoxGeometry(0.326, 0.013, 0.030), matGoldTrim);
-  backSkirtGold.position.set(0, 0.558, -0.171);
+  backSkirtGold.position.set(0, 0.668, -0.171);
   backSkirtGold.rotation.x = 0.17;
 
   // Front Chevron Cyan Emblem Buckle (flush against waist sash, zero sharp side protrusion)
   const buckleGroup = new THREE.Group();
-  buckleGroup.position.set(0, 0.85, 0.148);
+  buckleGroup.position.set(0, 0.96, 0.148);
   const bucklePlate = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.068, 0.012), mats.matDarkMetal);
   const buckleCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.014, 0), mats.matCyanGlow);
   buckleCore.position.z = 0.008;
@@ -589,11 +590,11 @@ function buildFemaleKunoichiModel(mats: {
 
   root.add(pelvis, obiSash, goldBeltCord, obiBowGroup, frontSkirt, frontSkirtTrim, frontSkirtGold, backSkirt, backSkirtTrim, backSkirtGold, buckleGroup);
 
-  // 3. Fitted Asymmetrical Kunoichi Kimono Wrap Top (TorsoGroup, y = 1.18, scale = 1,1,1)
+  // 3. Fitted Asymmetrical Kunoichi Kimono Wrap Top (TorsoGroup, y = 1.30, scale = 1,1,1)
   const torsoGroup = new THREE.Group();
   torsoGroup.name = 'TorsoGroup';
-  torsoGroup.position.set(0, 1.18, 0);
-  torsoGroup.userData.basePos = new THREE.Vector3(0, 1.18, 0);
+  torsoGroup.position.set(0, 1.30, 0);
+  torsoGroup.userData.basePos = new THREE.Vector3(0, 1.30, 0);
   torsoGroup.userData.defaultPos = torsoGroup.userData.basePos.clone();
   torsoGroup.rotation.set(0, 0, 0);
   torsoGroup.rotation.reorder('YXZ');
@@ -645,7 +646,7 @@ function buildFemaleKunoichiModel(mats: {
   // 4. Two Slim Curved Flowing Crimson Side Waist/Shoulder Ribbons (100% clear of Quiver & BackBow!)
   const cloakGroup = new THREE.Group();
   cloakGroup.name = 'HunterCloak';
-  cloakGroup.position.set(0, 1.08, -0.12);
+  cloakGroup.position.set(0, 1.20, -0.12);
   cloakGroup.rotation.x = 0.10;
 
   const scarfTrailMain = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.44, 0.012), matCrimsonSilk);
@@ -661,33 +662,34 @@ function buildFemaleKunoichiModel(mats: {
   cloakGroup.add(scarfTrailMain, scarfTrailSub, scarfGoldEnd);
   root.add(cloakGroup);
 
-  // 5. Hoodless Maskless Faceted Anime Head, Voluminous Charcoal Hair & Distinct High Kunoichi Ponytail
+  // 5. Hoodless Maskless Sculpted V-Chin Anime Head, Voluminous Charcoal Hair & Distinct High Kunoichi Ponytail
   const headGroup = new THREE.Group();
   headGroup.name = 'HunterHeadGroup';
-  headGroup.position.set(0, 1.435, 0);
-  headGroup.userData.basePos = new THREE.Vector3(0, 1.435, 0);
+  headGroup.position.set(0, 1.56, 0);
+  headGroup.userData.basePos = new THREE.Vector3(0, 1.56, 0);
   headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
   const headMaterials = getFemaleHeadMaterials('rogue');
   const headMesh = new THREE.Mesh(createStylizedFemaleHeadGeometry(), headMaterials);
   headMesh.name = 'HunterHead';
-  headMesh.scale.set(0.94, 0.94, 0.94);
-  headMesh.position.set(0, 0.225, 0.006);
+  headMesh.scale.set(0.98, 0.98, 0.98);
+  headMesh.position.set(0, 0.222, 0.006);
   headGroup.add(headMesh);
 
   attachFemaleHeadDetails(headGroup, {
     headMesh,
-    headCenterY: 0.225,
-    headScale: 0.94,
+    headCenterY: 0.222,
+    headScale: 0.98,
     role: 'rogue',
     hairMat: matHairBlack,
     hairShadeMat: matHairBlack,
     includeNeck: true,
     neckY: 0.005,
     asymmetricBangs: true,
+    bangStyle: 'rogue_sharp',
   });
 
-  // Extra layered framing cheek locks (eliminates swim-cap look & sharpens Kunoichi silhouette)
+  // Extra layered framing cheek locks (eliminates swim-cap look & sharpens Kunoichi V-chin silhouette)
   const kunoichiFrameGeo = createCurvedHairSheetGeo({
     widthTop: 0.075,
     widthBot: 0.018,
@@ -699,21 +701,21 @@ function buildFemaleKunoichiModel(mats: {
     segY: 5,
   });
   const frameL = new THREE.Mesh(kunoichiFrameGeo, matHairCrimsonTip);
-  frameL.position.set(0.178, 0.16, 0.065);
-  frameL.rotation.set(0.06, 0.28, -0.14);
+  frameL.position.set(0.168, 0.165, 0.068);
+  frameL.rotation.set(0.05, 0.24, -0.14);
   const frameR = new THREE.Mesh(kunoichiFrameGeo, matHairCrimsonTip);
-  frameR.position.set(-0.178, 0.16, 0.065);
-  frameR.rotation.set(0.06, -0.28, 0.14);
+  frameR.position.set(-0.168, 0.165, 0.068);
+  frameR.rotation.set(0.05, -0.24, 0.14);
   disableMeshShadows(frameL);
   disableMeshShadows(frameR);
   headGroup.add(frameL, frameR);
 
-  // Curved Crimson Kunoichi Forehead Headband Tie ribbon hugging crown hair volume
-  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.206, 0.210, 0.026, 14), matCrimsonSilk);
-  headbandRibbon.position.set(0, 0.326, 0.004);
-  headbandRibbon.scale.set(0.95, 1.0, 0.93);
-  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.028, 0.016), mats.matDarkMetal);
-  emblemGold.position.set(0, 0.326, 0.196);
+  // Curved Crimson Kunoichi Forehead Headband Tie ribbon hugging crown hair volume flush
+  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.192, 0.196, 0.024, 14), matCrimsonSilk);
+  headbandRibbon.position.set(0, 0.312, 0.008);
+  headbandRibbon.scale.set(0.98, 1.0, 0.92);
+  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.026, 0.016), mats.matDarkMetal);
+  emblemGold.position.set(0, 0.312, 0.184);
   disableMeshShadows(headbandRibbon);
   disableMeshShadows(emblemGold);
   headGroup.add(headbandRibbon, emblemGold);
@@ -721,7 +723,7 @@ function buildFemaleKunoichiModel(mats: {
   // Voluminous High Kunoichi Ponytail clearly separated behind skull + Crimson Ombre Tips & Kanzashi Pins
   const hairGroup = new THREE.Group();
   hairGroup.name = 'HunterFemalePonytail';
-  hairGroup.position.set(0, 0.315, -0.205);
+  hairGroup.position.set(0, 0.305, -0.195);
 
   const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.044, 10), matCrimsonSilk);
   hairTie.position.set(0, 0.005, -0.015);
@@ -761,13 +763,14 @@ function buildFemaleKunoichiModel(mats: {
   const tailLayerTip = new THREE.Mesh(tailMidGeo, matHairCrimsonTip);
   tailLayerTip.position.set(0, -0.32, -0.145);
   tailLayerTip.rotation.x = 0.14;
+  tailLayerTip.scale.set(1.12, 1.06, 1.0);
 
   const tailSideL = new THREE.Mesh(tailSideGeo, matHairBlack);
-  tailSideL.position.set(0.082, -0.14, -0.078);
-  tailSideL.rotation.set(0.32, 0.16, -0.16);
+  tailSideL.position.set(0.098, -0.135, -0.074);
+  tailSideL.rotation.set(0.30, 0.18, -0.26);
   const tailSideR = new THREE.Mesh(tailSideGeo, matHairBlack);
-  tailSideR.position.set(-0.082, -0.14, -0.078);
-  tailSideR.rotation.set(0.32, -0.16, 0.16);
+  tailSideR.position.set(-0.098, -0.135, -0.074);
+  tailSideR.rotation.set(0.30, -0.18, 0.26);
 
   hairGroup.add(hairTie, kanzashi, tailLayerTop, tailLayerTip, tailSideL, tailSideR);
   headGroup.add(hairGroup);
@@ -779,8 +782,8 @@ function buildFemaleKunoichiModel(mats: {
     const armX = 0.202 * sign;
     const armGroup = new THREE.Group();
     armGroup.name = isLeft ? 'LeftArm' : 'RightArm';
-    armGroup.position.set(armX, 1.35, 0.01);
-    armGroup.userData.basePos = new THREE.Vector3(armX, 1.35, 0.01);
+    armGroup.position.set(armX, 1.47, 0.01);
+    armGroup.userData.basePos = new THREE.Vector3(armX, 1.47, 0.01);
     armGroup.userData.defaultPos = armGroup.userData.basePos.clone();
 
     attachFemaleShoulderJoint(armGroup, skinMat, 0.80);
