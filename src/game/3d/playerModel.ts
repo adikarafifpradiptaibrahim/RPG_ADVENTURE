@@ -557,12 +557,13 @@ function buildFemaleKunoichiModel(mats: {
   backSkirtGold.position.set(0, 0.558, -0.171);
   backSkirtGold.rotation.x = 0.17;
 
-  // Front Chevron Cyan Emblem Buckle
+  // Front Chevron Cyan Emblem Buckle (flush against waist sash, zero sharp side protrusion)
   const buckleGroup = new THREE.Group();
-  buckleGroup.position.set(0, 0.85, 0.155);
-  const bucklePlate = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.02), mats.matDarkMetal);
-  const buckleCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), mats.matCyanGlow);
-  buckleCore.position.z = 0.014;
+  buckleGroup.position.set(0, 0.85, 0.148);
+  const bucklePlate = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.068, 0.012), mats.matDarkMetal);
+  const buckleCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.014, 0), mats.matCyanGlow);
+  buckleCore.position.z = 0.008;
+  buckleCore.scale.set(0.85, 0.85, 0.30);
   buckleGroup.add(bucklePlate, buckleCore);
 
   root.add(pelvis, obiSash, goldBeltCord, obiBowGroup, frontSkirt, frontSkirtTrim, frontSkirtGold, backSkirt, backSkirtTrim, backSkirtGold, buckleGroup);
@@ -667,7 +668,7 @@ function buildFemaleKunoichiModel(mats: {
   emblemGold.position.set(0, 0.345, 0.160);
   headGroup.add(headbandRibbon, emblemGold);
 
-  // 4-Segment Gracefully Curved High Kunoichi Ponytail (charcoal -> crimson ombre, zero rigid triangle)
+  // Wide, Flat-Layered Cascading Kunoichi Ponytail (zero rigid beak cone)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'HunterFemalePonytail';
   hairGroup.position.set(0, 0.33, -0.165);
@@ -676,30 +677,26 @@ function buildFemaleKunoichiModel(mats: {
   const kanzashi = createKunoichiHairpins(matGoldTrim, matRubyGem);
   kanzashi.position.set(0, 0.018, 0);
 
-  const tailSeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.056, 0.17, 7), matHairBlack);
-  tailSeg1.position.set(0, -0.06, -0.055);
-  tailSeg1.rotation.x = 0.42;
+  const tailLayerTop = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.22, 0.052), matHairBlack);
+  tailLayerTop.position.set(0, -0.09, -0.055);
+  tailLayerTop.rotation.x = 0.34;
 
-  const tailSeg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.19, 7), matHairBlack);
-  tailSeg2.position.set(0, -0.20, -0.105);
-  tailSeg2.rotation.x = 0.22;
+  const tailLayerMid = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.22, 0.044), matHairCrimsonTip);
+  tailLayerMid.position.set(0, -0.26, -0.105);
+  tailLayerMid.rotation.x = 0.16;
 
-  const tailSeg3 = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.034, 0.19, 7), matHairCrimsonTip);
-  tailSeg3.position.set(0, -0.35, -0.130);
-  tailSeg3.rotation.x = 0.12;
+  const tailLayerTip = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.18, 0.032), matHairCrimsonTip);
+  tailLayerTip.position.set(0, -0.41, -0.125);
+  tailLayerTip.rotation.x = 0.05;
 
-  const tailSeg4 = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.16, 6), matHairCrimsonTip);
-  tailSeg4.position.set(0, -0.49, -0.142);
-  tailSeg4.rotation.x = Math.PI + 0.08;
+  const tailSideL = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.035), matHairBlack);
+  tailSideL.position.set(0.068, -0.15, -0.062);
+  tailSideL.rotation.set(0.24, 0, -0.12);
+  const tailSideR = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.24, 0.035), matHairBlack);
+  tailSideR.position.set(-0.068, -0.15, -0.062);
+  tailSideR.rotation.set(0.24, 0, 0.12);
 
-  const tailSideL = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.018, 0.22, 6), matHairBlack);
-  tailSideL.position.set(0.045, -0.15, -0.065);
-  tailSideL.rotation.set(0.28, 0, -0.16);
-  const tailSideR = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.018, 0.22, 6), matHairBlack);
-  tailSideR.position.set(-0.045, -0.15, -0.065);
-  tailSideR.rotation.set(0.28, 0, 0.16);
-
-  hairGroup.add(hairTie, kanzashi, tailSeg1, tailSeg2, tailSeg3, tailSeg4, tailSideL, tailSideR);
+  hairGroup.add(hairTie, kanzashi, tailLayerTop, tailLayerMid, tailLayerTip, tailSideL, tailSideR);
   headGroup.add(hairGroup);
   root.add(headGroup);
 
@@ -726,13 +723,17 @@ function buildFemaleKunoichiModel(mats: {
     const armRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.057, 0.054, 0.03, 8), matCrimsonSilk);
     armRibbon.position.set(0, -0.07, 0);
 
-    // Forearm dark arm-warmer & fingerless combat hand
+    // Forearm dark arm-warmer, gold wrist cuff, fingerless glove & warm skin fingers/palm clearly visible
     const forearmSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.050, 0.19, 8), matObsidianSuit);
     forearmSleeve.position.set(0, -0.29, 0);
-    const gloveHand = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.095, 0.092), matObsidianSuit);
-    gloveHand.position.set(0, -0.415, 0.01);
+    const gloveCuffGold = new THREE.Mesh(new THREE.CylinderGeometry(0.053, 0.053, 0.022, 8), matGoldTrim);
+    gloveCuffGold.position.set(0, -0.375, 0);
+    const gloveHand = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.055, 0.088), matObsidianSuit);
+    gloveHand.position.set(0, -0.405, 0.01);
+    const bareFingers = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.065, 0.082), skinMat);
+    bareFingers.position.set(0, -0.458, 0.012);
 
-    armPose.add(upperArm, armRibbon, forearmSleeve, gloveHand);
+    armPose.add(upperArm, armRibbon, forearmSleeve, gloveCuffGold, gloveHand, bareFingers);
     const vambrace = createForearmVambrace(sign, matObsidianSuit, mats.matDarkMetal, matGoldTrim, mats.matCyanGlow);
     vambrace.scale.set(0.76, 0.85, 0.76);
     armPose.add(vambrace);
