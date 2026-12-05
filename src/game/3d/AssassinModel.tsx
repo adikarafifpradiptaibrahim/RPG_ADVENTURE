@@ -1,5 +1,6 @@
 import React from 'react';
 import * as THREE from 'three';
+import type { GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import {
   HunterModel,
@@ -14,8 +15,8 @@ import {
 /**
  * Factory pembuatan Assassin Mesh dengan rotasi dasar netral
  */
-export function createAssassinModel(): THREE.Group {
-  const root = createHunterModel();
+export function createAssassinModel(gender: GenderType = 'male'): THREE.Group {
+  const root = createHunterModel(gender);
   root.rotation.set(0, 0, 0);
   root.traverse((child) => {
     if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
@@ -31,8 +32,8 @@ export function createAssassinModel(): THREE.Group {
   return root;
 }
 
-export function createBlockyAssassinMesh(tier: number = 1): PlayerMeshObjects {
-  const meshObj = createBlockyHunterMesh(tier);
+export function createBlockyAssassinMesh(tier: number = 1, gender: GenderType = 'male'): PlayerMeshObjects {
+  const meshObj = createBlockyHunterMesh(tier, gender);
   meshObj.group.rotation.set(0, 0, 0);
   if (meshObj.rotation) {
     meshObj.rotation.set(0, 0, 0);

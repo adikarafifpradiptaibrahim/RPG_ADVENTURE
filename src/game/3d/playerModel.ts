@@ -4,6 +4,13 @@ import { CharacterClass, GenderType } from '../../types/game';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 import { createWeaponMesh } from './weaponModels';
 import { getCachedOrBuildPbrTexture } from './pbrMaterials';
+import {
+  attachFemaleBustContour,
+  attachFemaleHeadDetails,
+  createKunoichiHairpins,
+  getFemaleHeadMaterials,
+  getFemaleSkinMaterial,
+} from './femaleAvatarPrimitives';
 
 export type { PlayerMeshObjects };
 export const USE_LEGACY_HUNTER = false;
@@ -307,19 +314,438 @@ function createForearmVambrace(
   return vambrace;
 }
 
-export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
+/**
+ * Shared Back Quiver + Recurve Bow helper mounted onto the torso back cleanly.
+ */
+function attachHunterBackEquipment(
+  torsoGroup: THREE.Group,
+  mats: {
+    matLeather: THREE.Material;
+    matDarkMetal: THREE.Material;
+    matCrimson: THREE.Material;
+    matWood: THREE.Material;
+    matString: THREE.LineBasicMaterial;
+    matFletchWhite: THREE.Material;
+    matFletchRed: THREE.Material;
+  },
+  zShift: number = 0
+): void {
+  const backMountStrap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.036), mats.matLeather);
+  backMountStrap.position.set(0.01, 0.04, -0.184 + zShift);
+  backMountStrap.rotation.z = 0.65;
+  torsoGroup.add(backMountStrap);
+
+  const quiverGroup = new THREE.Group();
+  quiverGroup.name = 'Quiver';
+  quiverGroup.position.set(0.085, 0.045, -0.228 + zShift);
+  quiverGroup.rotation.set(0.02, 0, -0.52);
+
+  const quiverBody = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.036, 0.48, 8), mats.matLeather);
+  const quiverCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.052, 0.055, 8), mats.matDarkMetal);
+  quiverCollar.position.set(0, 0.22, 0);
+  const quiverBand = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.045, 0.045, 8), mats.matCrimson);
+  quiverBand.position.set(0, 0.07, 0);
+  quiverGroup.add(quiverBody, quiverCollar, quiverBand);
+
+  const fletchSpecs: [number, number, boolean][] = [
+    [-0.020, 0.014, true],
+    [0.0, -0.015, false],
+    [0.020, 0.012, true],
+    [0.008, 0.022, false],
+  ];
+  fletchSpecs.forEach(([fx, fz, isRed], idx) => {
+    const arrowStick = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.14, 5), mats.matWood);
+    arrowStick.position.set(fx, 0.30, fz);
+    const fletchMat = isRed ? mats.matFletchRed : mats.matFletchWhite;
+    const fletchFinA = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.075, 0.006), fletchMat);
+    fletchFinA.position.set(fx, 0.34, fz);
+    fletchFinA.rotation.y = idx * 0.55;
+    const fletchFinB = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.075, 0.034), fletchMat);
+    fletchFinB.position.set(fx, 0.34, fz);
+    fletchFinB.rotation.y = idx * 0.55;
+    quiverGroup.add(arrowStick, fletchFinA, fletchFinB);
+  });
+  torsoGroup.add(quiverGroup);
+
+  const backBowHolder = new THREE.Group();
+  backBowHolder.name = 'BackBow';
+  backBowHolder.position.set(-0.02, 0.03, -0.312 + zShift);
+  backBowHolder.rotation.set(0, 0, 0.65);
+
+  const backBowMesh = createSegmentedBow(mats.matWood, mats.matString);
+  backBowMesh.scale.set(0.80, 0.80, 0.80);
+  backBowMesh.rotation.set(0, Math.PI / 2, 0);
+  backBowHolder.add(backBowMesh);
+  torsoGroup.add(backBowHolder);
+}
+
+/**
+ * Builds the bespoke "Shadow Kunoichi" female Assassin model:
+ * Zero dark hood or full mask; gorgeous sharp young face with crimson-cyan glowing eyes,
+ * angled kunoichi bangs, glossy black ponytail with crimson-ombre tips & kanzashi hairpins,
+ * obsidian kimono wrap top with crimson silk & cyan lines, crimson obi sash + back bow,
+ * side-slit short skirt over tights, fingerless gloves, and trailing silk scarf clear of weapons.
+ */
+function buildFemaleKunoichiModel(mats: {
+  matTunic: THREE.Material;
+  matCrimson: THREE.Material;
+  matFletchWhite: THREE.Material;
+  matFletchRed: THREE.Material;
+  matPants: THREE.Material;
+  matLeather: THREE.Material;
+  matDarkMetal: THREE.Material;
+  matBladeCore: THREE.Material;
+  matSilver: THREE.Material;
+  matWood: THREE.Material;
+  matCyanGlow: THREE.Material;
+  matString: THREE.LineBasicMaterial;
+}): THREE.Group {
   const root = new THREE.Group();
   root.name = 'Hunter_ShadowRogue';
-  const isFemale = gender === 'female';
 
-  // --- PALET MASTER ASSASSIN ---
-  const matHood = new THREE.MeshStandardMaterial({ color: 0x232a36, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide });
-  const matHoodFold = new THREE.MeshStandardMaterial({ color: 0x181d26, roughness: 0.94, metalness: 0.02, side: THREE.DoubleSide });
-  const matCowl = new THREE.MeshStandardMaterial({ color: 0x262e3c, roughness: 0.90, metalness: 0.02, side: THREE.DoubleSide });
-  const matHoodShadow = new THREE.MeshStandardMaterial({ color: 0x0f1217, roughness: 0.96 });
-  const matCloakCloth = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.86, side: THREE.DoubleSide });
+  const skinMat = getFemaleSkinMaterial('rogue');
+  const matObsidianSuit = new THREE.MeshStandardMaterial({ color: 0x101218, roughness: 0.78, metalness: 0.08 });
+  const matCrimsonSilk = new THREE.MeshStandardMaterial({
+    color: 0xbe123c,
+    roughness: 0.52,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+  });
+  const matGoldTrim = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    metalness: 0.85,
+    roughness: 0.24,
+    emissive: 0x854d0e,
+    emissiveIntensity: 0.2,
+  });
+  const matHairBlack = new THREE.MeshLambertMaterial({ color: 0x151720, flatShading: true });
+  const matHairCrimsonTip = new THREE.MeshLambertMaterial({ color: 0xbe123c, flatShading: true });
+  const matRubyGem = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    emissive: 0xe11d48,
+    emissiveIntensity: 1.4,
+  });
+
+  // 1. Slender Agile Legs, Compression Tights, Crimson Thigh Garter & Wrapped Shin Guards (boot bottom ~0.005)
+  const legGroup = new THREE.Group();
+  legGroup.name = 'LegGroup';
+  let leftLegGroup: THREE.Group | undefined;
+  let rightLegGroup: THREE.Group | undefined;
+  let leftKneeMesh: THREE.Mesh | undefined;
+  let rightKneeMesh: THREE.Mesh | undefined;
+
+  [-0.125, 0.125].forEach((xPos, idx) => {
+    const isLeft = idx === 0;
+    const sideSign = isLeft ? -1 : 1;
+    const legPivot = new THREE.Group();
+    legPivot.name = isLeft ? 'Leg_Left' : 'Leg_Right';
+    legPivot.position.set(xPos, 0.74, 0);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.070, 0.34, 8), matObsidianSuit);
+    thigh.position.set(0, -0.17, 0);
+
+    const knee = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), mats.matDarkMetal);
+    knee.name = isLeft ? 'Knee_Left' : 'Knee_Right';
+    knee.position.set(0, -0.35, 0.048);
+    knee.scale.set(0.9, 1.1, 0.55);
+
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.070, 0.058, 0.26, 8), matObsidianSuit);
+    shin.position.set(0, -0.47, 0);
+
+    // Shin guards & criss-cross crimson ankle straps
+    const shinPlate = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.20, 0.05), mats.matDarkMetal);
+    shinPlate.position.set(0, -0.49, 0.05);
+    const shinStrapTop = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.070, 0.025, 8), matCrimsonSilk);
+    shinStrapTop.position.set(0, -0.41, 0);
+    const shinStrapMid = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.066, 0.024, 8), matGoldTrim);
+    shinStrapMid.position.set(0, -0.52, 0);
+
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.145, 0.22), matObsidianSuit);
+    boot.position.set(0, -0.665, 0.02);
+    const bootTrim = new THREE.Mesh(new THREE.BoxGeometry(0.152, 0.025, 0.23), mats.matCyanGlow);
+    bootTrim.position.set(0, -0.725, 0.02);
+
+    // Right thigh crimson kunai strap & dual hip dagger sheaths (preserves HipDaggerHilt pivot!)
+    if (!isLeft) {
+      const garterBand = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.079, 0.035, 8), matCrimsonSilk);
+      garterBand.position.set(0, -0.14, 0);
+      legPivot.add(garterBand);
+    }
+
+    const thighSheath = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.22, 0.082), mats.matLeather);
+    thighSheath.position.set(sideSign * 0.095, -0.16, 0.01);
+    const sheathTrim = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.026, 0.086), matGoldTrim);
+    sheathTrim.position.set(sideSign * 0.095, -0.055, 0.01);
+
+    const hipDaggerHilt = new THREE.Group();
+    hipDaggerHilt.name = 'HipDaggerHilt';
+    const sheathGuard = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.018, 0.086), matGoldTrim);
+    sheathGuard.position.set(sideSign * 0.10, -0.04, 0.01);
+    const sheathGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.085, 6), mats.matLeather);
+    sheathGrip.position.set(sideSign * 0.10, 0.005, 0.01);
+    const sheathPommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.020, 0), mats.matCyanGlow);
+    sheathPommel.position.set(sideSign * 0.10, 0.05, 0.01);
+    hipDaggerHilt.add(sheathGuard, sheathGrip, sheathPommel);
+
+    legPivot.add(thigh, knee, shin, shinPlate, shinStrapTop, shinStrapMid, boot, bootTrim, thighSheath, sheathTrim, hipDaggerHilt);
+    legGroup.add(legPivot);
+
+    if (isLeft) {
+      leftLegGroup = legPivot;
+      leftKneeMesh = knee;
+    } else {
+      rightLegGroup = legPivot;
+      rightKneeMesh = knee;
+    }
+  });
+  root.add(legGroup);
+
+  // 2. Slim Hips, Side-Slit Kunoichi Skirt & Structured Crimson Obi Sash with Back Bow
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.19, 0.14, 8), matObsidianSuit);
+  pelvis.position.set(0, 0.79, 0);
+  pelvis.scale.set(1.06, 1.0, 0.78);
+
+  const obiSash = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.195, 0.125, 8), matCrimsonSilk);
+  obiSash.position.set(0, 0.85, 0);
+  obiSash.scale.set(1.06, 1.0, 0.80);
+
+  const goldBeltCord = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.028, 8), matGoldTrim);
+  goldBeltCord.position.set(0, 0.86, 0.004);
+  goldBeltCord.scale.set(1.06, 1.0, 0.81);
+
+  // Back Obi Bow cleanly offset behind sash (never z-fights)
+  const obiBowGroup = new THREE.Group();
+  obiBowGroup.position.set(0, 0.86, -0.155);
+  const obiBowWingL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.03), matCrimsonSilk);
+  obiBowWingL.position.set(0.068, 0.015, 0);
+  obiBowWingL.rotation.z = 0.25;
+  const obiBowWingR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.03), matCrimsonSilk);
+  obiBowWingR.position.set(-0.068, 0.015, 0);
+  obiBowWingR.rotation.z = -0.25;
+  const obiBowKnot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.065, 0.045), matGoldTrim);
+  obiBowGroup.add(obiBowWingL, obiBowWingR, obiBowKnot);
+
+  // Front & Back Short Side-Slit Kunoichi Skirt Panels (open along outer thighs)
+  const frontSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.23, 0.026), matObsidianSuit);
+  frontSkirt.position.set(0, 0.70, 0.155);
+  frontSkirt.rotation.x = -0.22;
+  const frontSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.245, 0.025, 0.030), matCrimsonSilk);
+  frontSkirtTrim.position.set(0, 0.59, 0.18);
+  frontSkirtTrim.rotation.x = -0.22;
+
+  const backSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.026), matObsidianSuit);
+  backSkirt.position.set(0, 0.68, -0.158);
+  backSkirt.rotation.x = 0.20;
+  const backSkirtTrim = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.026, 0.030), matCrimsonSilk);
+  backSkirtTrim.position.set(0, 0.55, -0.185);
+  backSkirtTrim.rotation.x = 0.20;
+
+  // Front Chevron Cyan Emblem Buckle
+  const buckleGroup = new THREE.Group();
+  buckleGroup.position.set(0, 0.85, 0.155);
+  const bucklePlate = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.02), mats.matDarkMetal);
+  const buckleCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.016, 0), mats.matCyanGlow);
+  buckleCore.position.z = 0.014;
+  buckleGroup.add(bucklePlate, buckleCore);
+
+  root.add(pelvis, obiSash, goldBeltCord, obiBowGroup, frontSkirt, frontSkirtTrim, backSkirt, backSkirtTrim, buckleGroup);
+
+  // 3. Fitted Asymmetrical Kunoichi Kimono Wrap Top (TorsoGroup, y = 1.18, scale = 1,1,1)
+  const torsoGroup = new THREE.Group();
+  torsoGroup.name = 'TorsoGroup';
+  torsoGroup.position.set(0, 1.18, 0);
+  torsoGroup.rotation.set(0, 0, 0);
+  torsoGroup.rotation.reorder('YXZ');
+
+  // Sleeveless slim upper shoulder skin V-panel
+  const neckChestSkin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.18), skinMat);
+  neckChestSkin.position.set(0, 0.21, 0.005);
+  torsoGroup.add(neckChestSkin);
+
+  // Obsidian wrap bodice + bust contour + slim waist taper
+  const wrapCore = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.40, 0.24), matObsidianSuit);
+  wrapCore.position.set(0, -0.02, 0);
+  torsoGroup.add(wrapCore);
+  attachFemaleBustContour(torsoGroup, matObsidianSuit, 0.03, 0.10, 0.86);
+
+  const slimWaist = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.165, 0.18, 8), matObsidianSuit);
+  slimWaist.position.set(0, -0.22, 0);
+  slimWaist.scale.set(1.02, 1.0, 0.78);
+  torsoGroup.add(slimWaist);
+
+  // Asymmetric Crimson Silk Kimono Collar Lapels & Thin Cyan Piping Lines
+  const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.30, 0.026), matCrimsonSilk);
+  lapelL.position.set(0.045, 0.06, 0.13);
+  lapelL.rotation.z = -0.38;
+  const lapelR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.30, 0.026), matCrimsonSilk);
+  lapelR.position.set(-0.045, 0.06, 0.132);
+  lapelR.rotation.z = 0.38;
+  const cyanPiping = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.26, 0.030), mats.matCyanGlow);
+  cyanPiping.position.set(-0.048, 0.04, 0.138);
+  cyanPiping.rotation.z = 0.38;
+  torsoGroup.add(lapelL, lapelR, cyanPiping);
+
+  // Preserve Quiver & BackBow neatly on back torso
+  attachHunterBackEquipment(torsoGroup, mats, 0.035);
+
+  // Crimson silk neck choker collar hugging upper chest/neck seamlessly during sprint/idle
+  const neckScarfRing = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.075, 10), matCrimsonSilk);
+  neckScarfRing.position.set(0, 0.275, 0.005);
+  const neckScarfTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.140, 0.022, 10), matGoldTrim);
+  neckScarfTrim.position.set(0, 0.245, 0.005);
+  torsoGroup.add(neckScarfRing, neckScarfTrim);
+  root.add(torsoGroup);
+
+  // 4. Trailing Crimson Kunoichi Silk Scarf Ribbon (mapped to `cape` pivot at upper back, clear of Quiver/BackBow!)
+  const cloakGroup = new THREE.Group();
+  cloakGroup.name = 'HunterCloak';
+  cloakGroup.position.set(0, 1.40, -0.15);
+  cloakGroup.rotation.x = 0.10;
+
+  // Trailing silk scarf tail swept left & outer so it never clips through BackBow
+  const scarfTrailMain = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.56, 0.018), matCrimsonSilk);
+  scarfTrailMain.position.set(-0.16, -0.25, -0.07);
+  scarfTrailMain.rotation.set(0.28, -0.18, -0.16);
+  const scarfTrailSub = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.42, 0.016), matCrimsonSilk);
+  scarfTrailSub.position.set(-0.22, -0.18, -0.04);
+  scarfTrailSub.rotation.set(0.32, -0.25, -0.24);
+  const scarfGoldEnd = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.03, 0.022), matGoldTrim);
+  scarfGoldEnd.position.set(-0.18, -0.50, -0.14);
+  scarfGoldEnd.rotation.set(0.28, -0.18, -0.16);
+
+  cloakGroup.add(scarfTrailMain, scarfTrailSub, scarfGoldEnd);
+  root.add(cloakGroup);
+
+  // 5. Hoodless Maskless Head, Sharp Eyes, Angled Bangs & Black-Crimson High Kunoichi Ponytail
+  const headGroup = new THREE.Group();
+  headGroup.name = 'HunterHeadGroup';
+  headGroup.position.set(0, 1.50, 0);
+  headGroup.userData.defaultPos = new THREE.Vector3(0, 1.50, 0);
+
+  const headMaterials = getFemaleHeadMaterials('rogue');
+  const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.315, 0.30), headMaterials);
+  headMesh.name = 'HunterHead';
+  headMesh.position.set(0, 0.22, 0.01);
+  headGroup.add(headMesh);
+
+  attachFemaleHeadDetails(headGroup, {
+    headMesh,
+    headCenterY: 0.22,
+    role: 'rogue',
+    hairMat: matHairBlack,
+    hairShadeMat: matHairCrimsonTip,
+    includeNeck: true,
+    neckY: 0.03,
+    asymmetricBangs: true,
+  });
+
+  // Crimson Kunoichi Forehead Headband Tie ribbon
+  const headbandRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.158, 0.032, 10), matCrimsonSilk);
+  headbandRibbon.position.set(0, 0.355, 0.005);
+  const emblemGold = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.036, 0.018), mats.matDarkMetal);
+  emblemGold.position.set(0, 0.355, 0.162);
+  headGroup.add(headbandRibbon, emblemGold);
+
+  // High Kunoichi Ponytail (animated cleanly via `hairGroup`)
+  const hairGroup = new THREE.Group();
+  hairGroup.name = 'HunterFemalePonytail';
+  hairGroup.position.set(0, 0.34, -0.155);
+
+  const hairTie = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.04, 8), matCrimsonSilk);
+  const kanzashi = createKunoichiHairpins(matGoldTrim, matRubyGem);
+  kanzashi.position.set(0, 0.02, 0);
+
+  const tailRootBlack = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.24, 0.08), matHairBlack);
+  tailRootBlack.position.set(0, -0.10, -0.055);
+  tailRootBlack.rotation.x = 0.34;
+  const tailLowerCrimson = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.30, 6), matHairCrimsonTip);
+  tailLowerCrimson.position.set(0, -0.33, -0.12);
+  tailLowerCrimson.rotation.x = Math.PI + 0.18;
+
+  const tailBladeL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.055), matHairBlack);
+  tailBladeL.position.set(0.055, -0.16, -0.05);
+  tailBladeL.rotation.set(0.28, 0, -0.18);
+  const tailBladeR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.055), matHairBlack);
+  tailBladeR.position.set(-0.055, -0.16, -0.05);
+  tailBladeR.rotation.set(0.28, 0, 0.18);
+
+  hairGroup.add(hairTie, kanzashi, tailRootBlack, tailLowerCrimson, tailBladeL, tailBladeR);
+  headGroup.add(hairGroup);
+  root.add(headGroup);
+
+  // 6. Slender Arms, Fingerless Combat Gloves, Hidden Vambraces, Dual Daggers & Bow Pivots
+  const buildKunoichiArm = (isLeft: boolean) => {
+    const sign = isLeft ? -1 : 1;
+    const armX = 0.265 * sign;
+    const armGroup = new THREE.Group();
+    armGroup.name = isLeft ? 'LeftArm' : 'RightArm';
+    armGroup.position.set(armX, 1.40, 0.01);
+    armGroup.userData.defaultPos = new THREE.Vector3(armX, 1.40, 0.01);
+
+    const armPose = new THREE.Group();
+    armPose.name = isLeft ? 'LeftArmPose' : 'RightArmPose';
+    armPose.rotation.z = isLeft ? -0.06 : 0.06;
+    armPose.rotation.x = isLeft ? -0.16 : 0.08;
+    armPose.rotation.y = isLeft ? 0.14 : -0.14;
+
+    // Bare slim athletic upper arm + small sleek ninja shoulder band
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.23, 8), skinMat);
+    upperArm.position.set(0, -0.11, 0);
+    const armRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.057, 0.054, 0.03, 8), matCrimsonSilk);
+    armRibbon.position.set(0, -0.07, 0);
+
+    // Forearm dark arm-warmer & fingerless combat hand
+    const forearmSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.050, 0.19, 8), matObsidianSuit);
+    forearmSleeve.position.set(0, -0.29, 0);
+    const gloveHand = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.095, 0.092), matObsidianSuit);
+    gloveHand.position.set(0, -0.415, 0.01);
+
+    armPose.add(upperArm, armRibbon, forearmSleeve, gloveHand);
+    const vambrace = createForearmVambrace(sign, matObsidianSuit, mats.matDarkMetal, matGoldTrim, mats.matCyanGlow);
+    vambrace.scale.set(0.76, 0.85, 0.76);
+    armPose.add(vambrace);
+
+    const dagger = createAssassinDagger(mats.matLeather, mats.matSilver, mats.matCyanGlow, mats.matBladeCore);
+    dagger.position.set(sign * 0.020, -0.42, 0.01);
+    dagger.rotation.set(isLeft ? Math.PI * 0.78 : Math.PI * 0.72, isLeft ? 0.16 : -0.16, 0);
+    armPose.add(dagger);
+
+    if (isLeft) {
+      const handBow = createSegmentedBow(mats.matWood, mats.matString, true);
+      handBow.name = 'HandBow';
+      handBow.position.set(0.02, -0.42, 0.03);
+      handBow.rotation.set(0.20, Math.PI, 0.18);
+      handBow.visible = false;
+      armPose.add(handBow);
+    }
+
+    armGroup.add(armPose);
+    root.add(armGroup);
+    return armGroup;
+  };
+
+  const leftArmGroup = buildKunoichiArm(true);
+  const rightArmGroup = buildKunoichiArm(false);
+
+  (root as any).leftLeg = leftLegGroup;
+  (root as any).rightLeg = rightLegGroup;
+  (root as any).leftKnee = leftKneeMesh;
+  (root as any).rightKnee = rightKneeMesh;
+  (root as any).leftArm = leftArmGroup;
+  (root as any).rightArm = rightArmGroup;
+  (root as any).body = torsoGroup;
+  (root as any).head = headGroup;
+  (root as any).cape = cloakGroup;
+  (root as any).chestplate = wrapCore;
+  (root as any).weapon = rightArmGroup;
+  (root as any).leftWeapon = leftArmGroup;
+  (root as any).hairGroup = hairGroup;
+
+  return root;
+}
+
+export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const matTunic = new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.82 });
-  const matLeatherVest = new THREE.MeshStandardMaterial({ color: 0x2a221f, roughness: 0.76 });
   const matCrimson = new THREE.MeshStandardMaterial({ color: 0x8b1a1a, roughness: 0.76, side: THREE.DoubleSide });
   const matFletchWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.75, side: THREE.DoubleSide });
   const matFletchRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.72, side: THREE.DoubleSide });
@@ -336,6 +762,34 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
     roughness: 0.18,
   });
   const matString = new THREE.LineBasicMaterial({ color: 0x00e5ff });
+
+  if (gender === 'female') {
+    return buildFemaleKunoichiModel({
+      matTunic,
+      matCrimson,
+      matFletchWhite,
+      matFletchRed,
+      matPants,
+      matLeather,
+      matDarkMetal,
+      matBladeCore,
+      matSilver,
+      matWood,
+      matCyanGlow,
+      matString,
+    });
+  }
+
+  const root = new THREE.Group();
+  root.name = 'Hunter_ShadowRogue';
+
+  // --- PALET MASTER ASSASSIN ---
+  const matHood = new THREE.MeshStandardMaterial({ color: 0x232a36, roughness: 0.92, metalness: 0.02, side: THREE.DoubleSide });
+  const matHoodFold = new THREE.MeshStandardMaterial({ color: 0x181d26, roughness: 0.94, metalness: 0.02, side: THREE.DoubleSide });
+  const matCowl = new THREE.MeshStandardMaterial({ color: 0x262e3c, roughness: 0.90, metalness: 0.02, side: THREE.DoubleSide });
+  const matHoodShadow = new THREE.MeshStandardMaterial({ color: 0x0f1217, roughness: 0.96 });
+  const matCloakCloth = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.86, side: THREE.DoubleSide });
+  const matLeatherVest = new THREE.MeshStandardMaterial({ color: 0x2a221f, roughness: 0.76 });
 
   // ==========================================
   // 1. KAKI, SEPATU BOT & SARUNG BELATI PAHA
@@ -463,18 +917,12 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   // Lapisan dasar tunik abu-abu arang / biru malam gelap (#1c222b)
   const tunicCore = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.58, 0.30), matTunic);
   tunicCore.name = 'TunicCore';
-  if (isFemale) {
-    tunicCore.scale.set(0.84, 1.0, 0.88);
-  }
   torsoGroup.add(tunicCore);
 
   // Rompi kulit cokelat gelap/hitam (#2a221f) menempel rapat di dada dan punggung
   const vestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.42, 0.318), matLeatherVest);
   vestPlate.name = 'TunicVest';
   vestPlate.position.set(0, 0.07, 0.002);
-  if (isFemale) {
-    vestPlate.scale.set(0.85, 0.98, 0.90);
-  }
   torsoGroup.add(vestPlate);
 
   // Plat tulang dada ringkas logam gelap untuk siluet baju tempur Assassin yang tegas
@@ -512,57 +960,15 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   torsoGroup.add(bandolierGroup);
 
   // Pengikat sabuk punggung + Tabung Quiver & Busur Recurve pipih sejajar punggung (Zero Clipping!)
-  const backMountStrap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.036), matLeather);
-  backMountStrap.position.set(0.01, 0.04, -0.184);
-  backMountStrap.rotation.z = 0.65;
-  torsoGroup.add(backMountStrap);
-
-  // 1) Tabung anak panah (Quiver) kulit cokelat tua menempel rapat di punggung atas (depan lapisan busur)
-  const quiverGroup = new THREE.Group();
-  quiverGroup.name = 'Quiver';
-  quiverGroup.position.set(0.085, 0.045, -0.228);
-  quiverGroup.rotation.set(0.02, 0, -0.52);
-
-  const quiverBody = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.036, 0.48, 8), matLeather);
-  const quiverCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.052, 0.055, 8), matDarkMetal);
-  quiverCollar.position.set(0, 0.22, 0);
-  const quiverBand = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.045, 0.045, 8), matCrimson);
-  quiverBand.position.set(0, 0.07, 0);
-  quiverGroup.add(quiverBody, quiverCollar, quiverBand);
-
-  // 4 Ekor Anak Panah (fletching merah & putih) menyembul rapi di atas bahu kanan
-  const fletchSpecs: [number, number, boolean][] = [
-    [-0.020, 0.014, true],
-    [0.0, -0.015, false],
-    [0.020, 0.012, true],
-    [0.008, 0.022, false],
-  ];
-  fletchSpecs.forEach(([fx, fz, isRed], idx) => {
-    const arrowStick = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.14, 5), matWood);
-    arrowStick.position.set(fx, 0.30, fz);
-    const fletchMat = isRed ? matFletchRed : matFletchWhite;
-    const fletchFinA = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.075, 0.006), fletchMat);
-    fletchFinA.position.set(fx, 0.34, fz);
-    fletchFinA.rotation.y = idx * 0.55;
-    const fletchFinB = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.075, 0.034), fletchMat);
-    fletchFinB.position.set(fx, 0.34, fz);
-    fletchFinB.rotation.y = idx * 0.55;
-    quiverGroup.add(arrowStick, fletchFinA, fletchFinB);
+  attachHunterBackEquipment(torsoGroup, {
+    matLeather,
+    matDarkMetal,
+    matCrimson,
+    matWood,
+    matString,
+    matFletchWhite,
+    matFletchRed,
   });
-  torsoGroup.add(quiverGroup);
-
-  // 2) Busur Recurve pipih sejajar bidang XY punggung (rotation.y = Math.PI/2 di dalam holder diagonal z = +0.65 rad)
-  // Diposisikan lebih luar di belakang Quiver (offset Z ekstra) sehingga 100% tipis dari samping & bebas tembus
-  const backBowHolder = new THREE.Group();
-  backBowHolder.name = 'BackBow';
-  backBowHolder.position.set(-0.02, 0.03, -0.312);
-  backBowHolder.rotation.set(0, 0, 0.65);
-
-  const backBowMesh = createSegmentedBow(matWood, matString);
-  backBowMesh.scale.set(0.80, 0.80, 0.80);
-  backBowMesh.rotation.set(0, Math.PI / 2, 0); // Putar bidang kurva busur 90° agar rata pipih sejajar punggung!
-  backBowHolder.add(backBowMesh);
-  torsoGroup.add(backBowHolder);
 
   root.add(torsoGroup);
 
@@ -573,9 +979,6 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   cloakGroup.name = 'HunterCloak';
   cloakGroup.position.set(0, 0.85, -0.155);
   cloakGroup.rotation.x = 0.09; // ~5.1 derajat jatuh alami mengikuti kaki
-  if (isFemale) {
-    cloakGroup.scale.set(1.08, 1.0, 1.05);
-  }
 
   // Dua belahan ekor mantel utama di belakang paha-betis (menggantung hampir lurus ke bawah)
   [-1, 1].forEach((sideSign) => {
@@ -767,24 +1170,6 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   innerHoodMesh.name = 'DrapedHoodInner';
   headGroup.add(outerHoodMesh, innerHoodMesh);
 
-  // High Ponytail Assassin Wanita menjuntai di belakang tudung
-  let hairGroup: THREE.Group | undefined;
-  if (isFemale) {
-    hairGroup = new THREE.Group();
-    hairGroup.name = 'HunterFemalePonytail';
-    hairGroup.position.set(0, 0.25, -0.24);
-    const matPonytail = new THREE.MeshStandardMaterial({ color: 0x3b1824, roughness: 0.72 });
-    const hairBand = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 6), matCrimson);
-    const tailUpper = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.22, 0.08), matPonytail);
-    tailUpper.position.set(0, -0.11, -0.05);
-    tailUpper.rotation.x = 0.28;
-    const tailLower = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.26, 0.06), matPonytail);
-    tailLower.position.set(0, -0.31, -0.11);
-    tailLower.rotation.x = 0.16;
-    hairGroup.add(hairBand, tailUpper, tailLower);
-    headGroup.add(hairGroup);
-  }
-
   // Jahitan lipatan paruh tengah (dorsal crest + beak bridge ridge) agar tepi V & paruh elang tajam di puncak kepala
   const beakCrestGeo = new THREE.ConeGeometry(0.068, 0.19, 4);
   beakCrestGeo.rotateY(Math.PI / 4);
@@ -812,6 +1197,7 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const leftArmGroup = new THREE.Group();
   leftArmGroup.name = 'LeftArm'; // Node ini dibiarkan netral untuk engine
   leftArmGroup.position.set(-0.325, 1.42, 0.02);
+  leftArmGroup.userData.defaultPos = new THREE.Vector3(-0.325, 1.42, 0.02);
 
   const leftArmPose = new THREE.Group();
   leftArmPose.name = 'LeftArmPose';
@@ -868,6 +1254,7 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   const rightArmGroup = new THREE.Group();
   rightArmGroup.name = 'RightArm';
   rightArmGroup.position.set(0.325, 1.42, 0.02);
+  rightArmGroup.userData.defaultPos = new THREE.Vector3(0.325, 1.42, 0.02);
 
   const rightArmPose = new THREE.Group();
   rightArmPose.name = 'RightArmPose';
@@ -925,7 +1312,6 @@ export function createHunterModel(gender: GenderType = 'male'): THREE.Group {
   (root as any).chestplate = vestPlate;
   (root as any).weapon = rightArmGroup;
   (root as any).leftWeapon = leftArmGroup;
-  (root as any).hairGroup = hairGroup;
 
   return root;
 }
@@ -1185,16 +1571,18 @@ export function animateHunterWalk(
         const targetLeftX = isBowCarry ? -0.34 - legSwing * 0.14 : -0.14 - legSwing * 0.75;
         const targetRightX = isBowCarry ? -0.14 + legSwing * 0.68 : -0.14 + legSwing * 0.75;
         if (playerMesh.leftArm) {
+          const leftAnchorX = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3 | undefined)?.x ?? -0.325;
           playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, targetLeftX, 0.35);
           playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, isBowCarry ? 0.16 : 0.10, 0.25);
           playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, isBowCarry ? -0.14 : -0.10, 0.25);
-          playerMesh.leftArm.position.set(-0.325, 1.38, isBowCarry ? 0.14 : 0.13);
+          playerMesh.leftArm.position.set(leftAnchorX, 1.38, isBowCarry ? 0.14 : 0.13);
         }
         if (playerMesh.rightArm) {
+          const rightAnchorX = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3 | undefined)?.x ?? 0.325;
           playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, targetRightX, 0.35);
           playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, -0.10, 0.25);
           playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, 0.10, 0.25);
-          playerMesh.rightArm.position.set(0.325, 1.38, 0.13);
+          playerMesh.rightArm.position.set(rightAnchorX, 1.38, 0.13);
         }
       }
 
@@ -1237,13 +1625,15 @@ export function animateHunterWalk(
 
       if (!isAttacking) {
         if (playerMesh.leftArm) {
-          playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+          const leftAnchor = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(-0.325, 1.42, 0.02);
+          playerMesh.leftArm.position.copy(leftAnchor);
           playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, -0.32 + armSwing * 0.42, 0.3);
           playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0, 0.25);
           playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, 0, 0.25);
         }
         if (playerMesh.rightArm) {
-          playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+          const rightAnchor = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(0.325, 1.42, 0.02);
+          playerMesh.rightArm.position.copy(rightAnchor);
           playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, -0.32 - armSwing * 0.42, 0.3);
           playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, 0, 0.25);
           playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, 0, 0.25);
@@ -1297,13 +1687,15 @@ export function animateHunterWalk(
 
     if (!isAttacking) {
       if (playerMesh.leftArm) {
-        playerMesh.leftArm.position.set(-0.325, 1.42, 0.02);
+        const leftAnchor = (playerMesh.leftArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(-0.325, 1.42, 0.02);
+        playerMesh.leftArm.position.copy(leftAnchor);
         playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.x, 0, 0.25);
         playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0, 0.25);
         playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, 0, 0.25);
       }
       if (playerMesh.rightArm) {
-        playerMesh.rightArm.position.set(0.325, 1.42, 0.02);
+        const rightAnchor = (playerMesh.rightArm.userData.defaultPos as THREE.Vector3 | undefined) || new THREE.Vector3(0.325, 1.42, 0.02);
+        playerMesh.rightArm.position.copy(rightAnchor);
         playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.x, 0, 0.25);
         playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.y, 0, 0.25);
         playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(playerMesh.rightArm.rotation.z, 0, 0.25);

@@ -127,12 +127,17 @@ export const CharacterLineupModal: React.FC<CharacterLineupModalProps> = ({
     scene.add(keyLight);
 
     // Cool fill light from opposing angle
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+    const fillLight = new THREE.DirectionalLight(0xbfdbfe, 1.05);
     fillLight.position.set(-6, 4, 3);
     scene.add(fillLight);
 
+    // Front eye-level portrait fill light for crisp female & character faces
+    const frontFillLight = new THREE.DirectionalLight(0xfffaf3, 0.95);
+    frontFillLight.position.set(0, 2.2, 6);
+    scene.add(frontFillLight);
+
     // Overhead colored accent lights behind characters for rim pop
-    const rimBackLight = new THREE.DirectionalLight(0xd8b4fe, 1.1);
+    const rimBackLight = new THREE.DirectionalLight(0xd8b4fe, 1.3);
     rimBackLight.position.set(0, 5, -6);
     scene.add(rimBackLight);
 

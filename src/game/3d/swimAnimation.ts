@@ -61,8 +61,13 @@ export function applyUnifiedSwimPose(
 ): void {
   if (!playerMesh || !playerMesh.group) return;
 
-  const [laX, laY, laZ] = profile.leftArmAnchor;
-  const [raX, raY, raZ] = profile.rightArmAnchor;
+  const leftDefault = playerMesh.leftArm?.userData?.defaultPos as THREE.Vector3 | undefined;
+  const rightDefault = playerMesh.rightArm?.userData?.defaultPos as THREE.Vector3 | undefined;
+  const headDefault = playerMesh.head?.userData?.defaultPos as THREE.Vector3 | undefined;
+
+  const [laX, laY, laZ] = leftDefault ? [leftDefault.x, leftDefault.y, leftDefault.z] : profile.leftArmAnchor;
+  const [raX, raY, raZ] = rightDefault ? [rightDefault.x, rightDefault.y, rightDefault.z] : profile.rightArmAnchor;
+  const headDefaultY = headDefault ? headDefault.y : profile.headDefaultY;
   const zSign = profile.armZOutwardSign;
 
   if (playerMesh.leftArm) {
@@ -116,7 +121,7 @@ export function applyUnifiedSwimPose(
     if (playerMesh.head) {
       playerMesh.head.position.set(
         0,
-        THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.25),
+        THREE.MathUtils.lerp(playerMesh.head.position.y, headDefaultY, 0.25),
         THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.25)
       );
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -0.92, 0.34);
@@ -172,11 +177,18 @@ export function applyUnifiedSwimPose(
       );
     }
 
-    // 5. Buoyant cape floating along water surface
+    // 5. Buoyant cape & hair floating along water surface
     if (playerMesh.cape) {
       playerMesh.cape.rotation.x = THREE.MathUtils.lerp(
         playerMesh.cape.rotation.x,
         0.12 + Math.sin(phase * 2.0) * 0.08,
+        0.2
+      );
+    }
+    if (playerMesh.hairGroup) {
+      playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+        playerMesh.hairGroup.rotation.x,
+        0.34 + Math.sin(phase * 1.8) * 0.10,
         0.2
       );
     }
@@ -217,7 +229,7 @@ export function applyUnifiedSwimPose(
     if (playerMesh.head) {
       playerMesh.head.position.set(
         0,
-        THREE.MathUtils.lerp(playerMesh.head.position.y, profile.headDefaultY, 0.2),
+        THREE.MathUtils.lerp(playerMesh.head.position.y, headDefaultY, 0.2),
         THREE.MathUtils.lerp(playerMesh.head.position.z, 0, 0.2)
       );
       playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, -targetIdlePitch * 0.72, 0.18);
@@ -270,6 +282,13 @@ export function applyUnifiedSwimPose(
       playerMesh.cape.rotation.x = THREE.MathUtils.lerp(
         playerMesh.cape.rotation.x,
         0.26 + Math.sin(treadPhase) * 0.06,
+        0.16
+      );
+    }
+    if (playerMesh.hairGroup) {
+      playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+        playerMesh.hairGroup.rotation.x,
+        0.14 + Math.sin(treadPhase * 1.1) * 0.05,
         0.16
       );
     }

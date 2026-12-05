@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import type { GenderType } from '../../types/game';
 import {
   createHunterModel,
   createBlockyHunterMesh,
@@ -18,6 +19,7 @@ export {
 
 export interface HunterModelProps {
   tier?: number;
+  gender?: GenderType;
   weaponMode?: 'dagger' | 'bow';
   isMoving?: boolean;
   scale?: number;
@@ -25,6 +27,7 @@ export interface HunterModelProps {
 
 export const HunterModel: React.FC<HunterModelProps> = ({
   tier = 1,
+  gender = 'male' as GenderType,
   weaponMode = 'dagger',
   scale = 1.0,
 }) => {
@@ -51,7 +54,13 @@ export const HunterModel: React.FC<HunterModelProps> = ({
     dirLight.position.set(3, 6, 4);
     scene.add(dirLight);
 
-    const hunter = USE_LEGACY_HUNTER ? createLegacyHunterMesh(tier) : createBlockyHunterMesh(tier);
+    const frontFillLight = new THREE.DirectionalLight(0xfff7ed, 0.9);
+    frontFillLight.position.set(0, 2.2, 5);
+    scene.add(frontFillLight);
+
+    const hunter = USE_LEGACY_HUNTER
+      ? createLegacyHunterMesh(tier, gender)
+      : createBlockyHunterMesh(tier, gender);
     hunter.group.scale.set(scale, scale, scale);
     if (hunter.setHunterWeaponMode) {
       hunter.setHunterWeaponMode(weaponMode as 'dagger' | 'bow');
@@ -77,7 +86,7 @@ export const HunterModel: React.FC<HunterModelProps> = ({
       }
       renderer.dispose();
     };
-  }, [tier, weaponMode, scale]);
+  }, [tier, gender, weaponMode, scale]);
 
   return <div ref={mountRef} className="w-full h-full min-h-[300px]" />;
 };

@@ -4,6 +4,12 @@ import { CharacterClass, GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 import { createWeaponMesh } from './weaponModels';
+import {
+  attachFemaleBustContour,
+  attachFemaleHeadDetails,
+  getFemaleHeadMaterials,
+  getFemaleSkinMaterial,
+} from './femaleAvatarPrimitives';
 
 /**
  * ============================================================================
@@ -513,15 +519,759 @@ function getMageGeometries(): BlockyMageGeometryPalette {
   return cachedGeometries;
 }
 
+interface FemaleWitchMaterialCache {
+  velvetPlumMat: THREE.MeshLambertMaterial;
+  violetSilkMat: THREE.MeshLambertMaterial;
+  witchBlackMat: THREE.MeshStandardMaterial;
+  magentaSilkMat: THREE.MeshStandardMaterial;
+  roseGoldMat: THREE.MeshStandardMaterial;
+  amethystGemMat: THREE.MeshStandardMaterial;
+  crystalCyanMat: THREE.MeshStandardMaterial;
+  lavenderHairMat: THREE.MeshLambertMaterial;
+  lavenderShadeMat: THREE.MeshLambertMaterial;
+  stockingBlackMat: THREE.MeshLambertMaterial;
+  bootPlumMat: THREE.MeshStandardMaterial;
+  soleMat: THREE.MeshStandardMaterial;
+}
+
+interface FemaleWitchGeometryCache {
+  headBoxGeo: THREE.BoxGeometry;
+  chokerBandGeo: THREE.CylinderGeometry;
+  chokerGemGeo: THREE.OctahedronGeometry;
+  hatBrimWideGeo: THREE.CylinderGeometry;
+  hatBrimGoldGeo: THREE.TorusGeometry;
+  hatBandMagentaGeo: THREE.CylinderGeometry;
+  hatCrescentGeo: THREE.TorusGeometry;
+  hatConeLowerGeo: THREE.CylinderGeometry;
+  hatConeUpperGeo: THREE.ConeGeometry;
+  hatTipGemGeo: THREE.OctahedronGeometry;
+  bodiceUpperGeo: THREE.BoxGeometry;
+  sweetheartTrimGeo: THREE.BoxGeometry;
+  waistCorsetGeo: THREE.CylinderGeometry;
+  collarSkinPanelGeo: THREE.BoxGeometry;
+  capeletGeo: THREE.CylinderGeometry;
+  capeletTrimGeo: THREE.CylinderGeometry;
+  beltGeo: THREE.CylinderGeometry;
+  bowWingGeo: THREE.BoxGeometry;
+  bowKnotGeo: THREE.BoxGeometry;
+  bowTailGeo: THREE.BoxGeometry;
+  skirtShortFrontGeo: THREE.CylinderGeometry;
+  skirtLongBackGeo: THREE.CylinderGeometry;
+  skirtTrimArcGeo: THREE.CylinderGeometry;
+  ribbonCapeGeo: THREE.BufferGeometry;
+  armUpperBareGeo: THREE.CylinderGeometry;
+  bellSleeveGeo: THREE.CylinderGeometry;
+  bellCuffGoldGeo: THREE.CylinderGeometry;
+  handGeo: THREE.BoxGeometry;
+  hairBackWideGeo: THREE.BoxGeometry;
+  hairBackWaveGeo: THREE.BoxGeometry;
+  hairSideCurlGeo: THREE.BoxGeometry;
+  hairTipConeGeo: THREE.ConeGeometry;
+  thighBareGeo: THREE.CylinderGeometry;
+  garterGoldGeo: THREE.CylinderGeometry;
+  stockingThighGeo: THREE.CylinderGeometry;
+  shinBootGeo: THREE.CylinderGeometry;
+  bootLaceGeo: THREE.BoxGeometry;
+  bootAnkleGeo: THREE.BoxGeometry;
+  bootToePointGeo: THREE.ConeGeometry;
+  bootSoleGeo: THREE.BoxGeometry;
+}
+
+let cachedFemaleWitchMats: FemaleWitchMaterialCache | null = null;
+let cachedFemaleWitchGeos: FemaleWitchGeometryCache | null = null;
+
+function getFemaleWitchMaterials(tier: number): FemaleWitchMaterialCache {
+  if (!cachedFemaleWitchMats) {
+    cachedFemaleWitchMats = {
+      velvetPlumMat: new THREE.MeshLambertMaterial({
+        color: 0x2b144d,
+        side: THREE.DoubleSide,
+        flatShading: true,
+      }),
+      violetSilkMat: new THREE.MeshLambertMaterial({
+        color: 0x5b21b6,
+        side: THREE.DoubleSide,
+        flatShading: true,
+      }),
+      witchBlackMat: new THREE.MeshStandardMaterial({
+        color: 0x161124,
+        roughness: 0.72,
+        metalness: 0.12,
+        flatShading: true,
+      }),
+      magentaSilkMat: new THREE.MeshStandardMaterial({
+        color: 0xc026d3,
+        emissive: 0x86198f,
+        emissiveIntensity: 0.22,
+        roughness: 0.45,
+        metalness: 0.15,
+        flatShading: true,
+      }),
+      roseGoldMat: new THREE.MeshStandardMaterial({
+        color: 0xeab676,
+        metalness: 0.85,
+        roughness: 0.24,
+        emissive: 0xa16207,
+        emissiveIntensity: 0.25,
+        flatShading: true,
+      }),
+      amethystGemMat: new THREE.MeshStandardMaterial({
+        color: 0xe879f9,
+        emissive: 0xd946ef,
+        emissiveIntensity: 1.6,
+        metalness: 0.3,
+        roughness: 0.15,
+      }),
+      crystalCyanMat: new THREE.MeshStandardMaterial({
+        color: 0x00f0ff,
+        emissive: 0x00e5ff,
+        emissiveIntensity: 1.9,
+        metalness: 0.25,
+        roughness: 0.15,
+      }),
+      lavenderHairMat: new THREE.MeshLambertMaterial({
+        color: 0xddd6fe,
+        flatShading: true,
+      }),
+      lavenderShadeMat: new THREE.MeshLambertMaterial({
+        color: 0xc4b5fd,
+        flatShading: true,
+      }),
+      stockingBlackMat: new THREE.MeshLambertMaterial({
+        color: 0x1e182d,
+        flatShading: true,
+      }),
+      bootPlumMat: new THREE.MeshStandardMaterial({
+        color: 0x251338,
+        metalness: 0.30,
+        roughness: 0.55,
+        flatShading: true,
+      }),
+      soleMat: new THREE.MeshStandardMaterial({
+        color: 0x140d1d,
+        metalness: 0.12,
+        roughness: 0.88,
+      }),
+    };
+  }
+  cachedFemaleWitchMats.roseGoldMat.emissiveIntensity = tier >= 3 ? 0.52 : 0.25;
+  cachedFemaleWitchMats.crystalCyanMat.emissiveIntensity = tier >= 5 ? 2.5 : 1.9;
+  return cachedFemaleWitchMats;
+}
+
+function getFemaleWitchGeometries(): FemaleWitchGeometryCache {
+  if (!cachedFemaleWitchGeos) {
+    const hatBrimGoldGeo = new THREE.TorusGeometry(0.49, 0.015, 6, 20);
+    hatBrimGoldGeo.rotateX(Math.PI / 2);
+
+    const hatCrescentGeo = new THREE.TorusGeometry(0.052, 0.012, 6, 12, Math.PI * 1.35);
+
+    // High-low asymmetrical witch skirt arc segments
+    const skirtShortFrontGeo = new THREE.CylinderGeometry(0.18, 0.34, 0.24, 10, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+    const skirtLongBackGeo = new THREE.CylinderGeometry(0.19, 0.44, 0.52, 10, 1, false, Math.PI * 0.36, Math.PI * 1.28);
+    const skirtTrimArcGeo = new THREE.CylinderGeometry(0.42, 0.445, 0.032, 10, 1, false, Math.PI * 0.36, Math.PI * 1.28);
+
+    // Twin tapered flowing ribbons on cape pivot
+    const ribbonShape = new THREE.Shape();
+    ribbonShape.moveTo(-0.14, 0);
+    ribbonShape.lineTo(0.14, 0);
+    ribbonShape.lineTo(0.24, -1.02);
+    ribbonShape.lineTo(0.09, -0.92);
+    ribbonShape.lineTo(0.04, -0.35);
+    ribbonShape.lineTo(-0.04, -0.35);
+    ribbonShape.lineTo(-0.09, -0.92);
+    ribbonShape.lineTo(-0.24, -1.02);
+    ribbonShape.closePath();
+    const ribbonCapeGeo = new THREE.ExtrudeGeometry(ribbonShape, { depth: 0.015, bevelEnabled: false });
+
+    const bellSleeveGeo = new THREE.CylinderGeometry(0.072, 0.145, 0.27, 8);
+    bellSleeveGeo.translate(0, -0.135, 0);
+    const bellCuffGoldGeo = new THREE.CylinderGeometry(0.148, 0.155, 0.04, 8);
+    bellCuffGoldGeo.translate(0, -0.265, 0);
+
+    const bootToePointGeo = new THREE.ConeGeometry(0.072, 0.16, 5);
+    bootToePointGeo.rotateX(Math.PI / 2);
+
+    cachedFemaleWitchGeos = {
+      headBoxGeo: new THREE.BoxGeometry(0.345, 0.355, 0.335),
+      chokerBandGeo: new THREE.CylinderGeometry(0.078, 0.084, 0.036, 10),
+      chokerGemGeo: new THREE.OctahedronGeometry(0.032, 0),
+      hatBrimWideGeo: new THREE.CylinderGeometry(0.22, 0.50, 0.026, 14),
+      hatBrimGoldGeo,
+      hatBandMagentaGeo: new THREE.CylinderGeometry(0.20, 0.23, 0.072, 12),
+      hatCrescentGeo,
+      hatConeLowerGeo: new THREE.CylinderGeometry(0.13, 0.215, 0.24, 10),
+      hatConeUpperGeo: new THREE.ConeGeometry(0.135, 0.34, 10),
+      hatTipGemGeo: new THREE.OctahedronGeometry(0.034, 0),
+      bodiceUpperGeo: new THREE.BoxGeometry(0.41, 0.26, 0.25),
+      sweetheartTrimGeo: new THREE.BoxGeometry(0.04, 0.14, 0.03),
+      waistCorsetGeo: new THREE.CylinderGeometry(0.165, 0.185, 0.23, 8),
+      collarSkinPanelGeo: new THREE.BoxGeometry(0.25, 0.14, 0.17),
+      capeletGeo: new THREE.CylinderGeometry(0.15, 0.32, 0.14, 10, 1, false, Math.PI * 0.25, Math.PI * 1.5),
+      capeletTrimGeo: new THREE.CylinderGeometry(0.31, 0.325, 0.025, 10, 1, false, Math.PI * 0.25, Math.PI * 1.5),
+      beltGeo: new THREE.CylinderGeometry(0.19, 0.205, 0.07, 8),
+      bowWingGeo: new THREE.BoxGeometry(0.11, 0.07, 0.03),
+      bowKnotGeo: new THREE.BoxGeometry(0.055, 0.055, 0.045),
+      bowTailGeo: new THREE.BoxGeometry(0.045, 0.22, 0.02),
+      skirtShortFrontGeo,
+      skirtLongBackGeo,
+      skirtTrimArcGeo,
+      ribbonCapeGeo,
+      armUpperBareGeo: new THREE.CylinderGeometry(0.062, 0.056, 0.30, 8),
+      bellSleeveGeo,
+      bellCuffGoldGeo,
+      handGeo: new THREE.BoxGeometry(0.095, 0.095, 0.105),
+      hairBackWideGeo: new THREE.BoxGeometry(0.36, 0.32, 0.085),
+      hairBackWaveGeo: new THREE.BoxGeometry(0.24, 0.38, 0.075),
+      hairSideCurlGeo: new THREE.BoxGeometry(0.11, 0.34, 0.07),
+      hairTipConeGeo: new THREE.ConeGeometry(0.085, 0.18, 5),
+      thighBareGeo: new THREE.CylinderGeometry(0.086, 0.076, 0.19, 8),
+      garterGoldGeo: new THREE.CylinderGeometry(0.080, 0.078, 0.025, 8),
+      stockingThighGeo: new THREE.CylinderGeometry(0.077, 0.068, 0.21, 8),
+      shinBootGeo: new THREE.CylinderGeometry(0.078, 0.065, 0.30, 8),
+      bootLaceGeo: new THREE.BoxGeometry(0.05, 0.02, 0.02),
+      bootAnkleGeo: new THREE.BoxGeometry(0.145, 0.15, 0.185),
+      bootToePointGeo,
+      bootSoleGeo: new THREE.BoxGeometry(0.155, 0.04, 0.27),
+    };
+  }
+  return cachedFemaleWitchGeos;
+}
+
+function buildAstralCrystalStaff(
+  mats: BlockyMageMaterialPalette,
+  geos: BlockyMageGeometryPalette
+): { weapon: THREE.Group; orbMesh: THREE.Mesh; orbRing: THREE.Mesh } {
+  const weapon = new THREE.Group();
+  weapon.name = 'MageStaff';
+
+  const staffShaft = new THREE.Mesh(geos.staffShaftGeo, mats.staffWoodMat);
+  staffShaft.castShadow = true;
+  weapon.add(staffShaft);
+
+  const ringTop = new THREE.Mesh(geos.staffRingCoilGeo, mats.goldTrimMat);
+  ringTop.position.y = 0.65;
+  const ringGrip = new THREE.Mesh(geos.staffRingCoilGeo, mats.goldTrimMat);
+  ringGrip.position.y = 0.08;
+  const ringBottom = new THREE.Mesh(geos.staffRingCoilGeo, mats.goldTrimMat);
+  ringBottom.position.y = -0.76;
+  weapon.add(ringTop, ringGrip, ringBottom);
+
+  const staffCrownBase = new THREE.Mesh(geos.staffCrownBaseGeo, mats.goldTrimMat);
+  staffCrownBase.position.y = 0.70;
+  weapon.add(staffCrownBase);
+
+  const prongL = new THREE.Mesh(geos.staffCrescentProngGeo, mats.goldTrimMat);
+  prongL.position.set(0.12, 0.85, 0);
+  prongL.rotation.z = -0.22;
+  const prongR = new THREE.Mesh(geos.staffCrescentProngGeo, mats.goldTrimMat);
+  prongR.position.set(-0.12, 0.85, 0);
+  prongR.rotation.z = 0.22;
+  weapon.add(prongL, prongR);
+
+  const orbMesh = new THREE.Mesh(geos.staffCrystalGeo, mats.crystalCyanMat);
+  orbMesh.name = 'StaffFloatingCrystal';
+  orbMesh.position.set(0, 0.88, 0);
+  weapon.add(orbMesh);
+
+  const orbRing = new THREE.Mesh(geos.staffRuneRingGeo, mats.goldTrimMat);
+  orbRing.name = 'StaffFloatingRuneRing';
+  orbRing.position.set(0, 0.88, 0);
+  orbRing.rotation.set(0.35, 0, 0.25);
+  weapon.add(orbRing);
+
+  return { weapon, orbMesh, orbRing };
+}
+
+function buildFloatingSpellbookGrimoire(
+  mats: BlockyMageMaterialPalette,
+  geos: BlockyMageGeometryPalette
+): THREE.Group {
+  const grimoire = new THREE.Group();
+  grimoire.name = 'FloatingGrimoire';
+
+  const gCover = new THREE.Mesh(geos.grimoireCoverGeo, mats.grimoireCoverMat);
+  gCover.castShadow = true;
+  const gPages = new THREE.Mesh(geos.grimoirePagesGeo, mats.grimoirePagesMat);
+  gPages.position.x = 0.01;
+  const gSpine = new THREE.Mesh(geos.grimoireSpineGeo, mats.goldTrimMat);
+  gSpine.position.set(-0.042, 0, 0);
+
+  const cTopLeft = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
+  cTopLeft.position.set(0.01, 0.17, 0.12);
+  const cTopRight = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
+  cTopRight.position.set(0.01, 0.17, -0.12);
+  const cBotLeft = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
+  cBotLeft.position.set(0.01, -0.17, 0.12);
+  const cBotRight = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
+  cBotRight.position.set(0.01, -0.17, -0.12);
+
+  const gSeal = new THREE.Mesh(geos.grimoireRuneSealGeo, mats.crystalCyanMat);
+  gSeal.position.set(0.045, 0, 0);
+  gSeal.rotation.y = Math.PI / 4;
+
+  const gSparks = new THREE.Points(geos.grimoireSparkGeo, mats.sparkCyanMat);
+  grimoire.add(gCover, gPages, gSpine, cTopLeft, cTopRight, cBotLeft, cBotRight, gSeal, gSparks);
+  grimoire.position.set(0.42, 1.25, 0.05);
+  grimoire.rotation.set(0.18, 0.10, -0.05);
+  return grimoire;
+}
+
+function attachMageTierEvolutionFX(
+  group: THREE.Group,
+  tier: number,
+  orbitingOrbs: THREE.Mesh[]
+): {
+  halo?: THREE.Mesh;
+  halo2?: THREE.Mesh;
+  wings?: THREE.Group;
+  auraRing?: THREE.Mesh;
+  auraRing2?: THREE.Mesh;
+} {
+  let halo: THREE.Mesh | undefined;
+  let halo2: THREE.Mesh | undefined;
+  let wings: THREE.Group | undefined;
+  let auraRing: THREE.Mesh | undefined;
+  let auraRing2: THREE.Mesh | undefined;
+
+  if (tier < 3) {
+    return { halo, halo2, wings, auraRing, auraRing2 };
+  }
+
+  const haloColor = tier >= 6 ? 0xE0E7FF : 0x00F0FF;
+  const haloRadius = tier >= 5 ? 0.44 : 0.36;
+  const haloGeo = new THREE.TorusGeometry(haloRadius, 0.035, 6, 20);
+  haloGeo.rotateX(Math.PI / 2);
+  halo = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.9 }));
+  halo.position.y = 2.82;
+  group.add(halo);
+
+  if (tier >= 6) {
+    const outerHaloGeo = new THREE.TorusGeometry(0.58, 0.025, 6, 24);
+    outerHaloGeo.rotateX(Math.PI / 2);
+    halo2 = new THREE.Mesh(outerHaloGeo, new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.8 }));
+    halo2.position.y = 2.86;
+    group.add(halo2);
+  }
+
+  if (tier >= 4) {
+    wings = new THREE.Group();
+    wings.position.set(0, 1.70, -0.28);
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: tier >= 6 ? 0xE0E7FF : 0x00E5FF,
+      emissive: tier >= 6 ? 0xA5B4FC : 0x00B4D8,
+      emissiveIntensity: tier >= 6 ? 1.4 : tier >= 5 ? 1.1 : 0.8,
+      side: THREE.DoubleSide,
+    });
+    const featherCount = tier >= 6 ? 8 : tier >= 5 ? 6 : 4;
+    const wingSpanScale = tier >= 6 ? 1.55 : tier >= 5 ? 1.3 : 1.0;
+
+    const leftWing = new THREE.Group();
+    for (let f = 0; f < featherCount; f++) {
+      const featherLen = (0.85 - (f % 4) * 0.14) * wingSpanScale;
+      const featherGeo = new THREE.BoxGeometry(0.09 * wingSpanScale, featherLen, 0.02);
+      featherGeo.translate(0, featherLen * 0.5, 0);
+      const feather = new THREE.Mesh(featherGeo, wingMat);
+      feather.position.set((0.2 + (f % 4) * 0.2) * wingSpanScale, (0.15 - Math.floor(f / 4) * 0.35 - (f % 4) * 0.08) * wingSpanScale, 0);
+      feather.rotation.z = -0.45 - (f % 4) * 0.32;
+      leftWing.add(feather);
+    }
+    const rightWing = new THREE.Group();
+    for (let f = 0; f < featherCount; f++) {
+      const featherLen = (0.85 - (f % 4) * 0.14) * wingSpanScale;
+      const featherGeo = new THREE.BoxGeometry(0.09 * wingSpanScale, featherLen, 0.02);
+      featherGeo.translate(0, featherLen * 0.5, 0);
+      const feather = new THREE.Mesh(featherGeo, wingMat);
+      feather.position.set((-0.2 - (f % 4) * 0.2) * wingSpanScale, (0.15 - Math.floor(f / 4) * 0.35 - (f % 4) * 0.08) * wingSpanScale, 0);
+      feather.rotation.z = 0.45 + (f % 4) * 0.32;
+      rightWing.add(feather);
+    }
+    wings.add(leftWing, rightWing);
+    group.add(wings);
+  }
+
+  const orbCount = tier >= 6 ? 6 : tier >= 5 ? 4 : (tier >= 4 ? 3 : 2);
+  const orbColors = [0x00F0FF, 0xA855F7, 0xFBBF24, 0x67E8F9, 0xFFFFFF, 0xC084FC];
+  for (let i = 0; i < orbCount; i++) {
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: orbColors[i % orbColors.length],
+      emissive: orbColors[i % orbColors.length],
+      emissiveIntensity: tier >= 6 ? 1.6 : 1.2,
+    });
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(tier >= 6 ? 0.16 : 0.12, 0), orbMat);
+    const angle = (i / orbCount) * Math.PI * 2;
+    const radius = tier >= 5 ? 1.15 : 0.9;
+    orb.position.set(Math.cos(angle) * radius, 1.8, Math.sin(angle) * radius);
+    group.add(orb);
+    orbitingOrbs.push(orb);
+  }
+
+  const ringGeo = new THREE.RingGeometry(0.65, tier >= 5 ? 0.85 : 0.78, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+  auraRing = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0x00E5FF,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: tier >= 6 ? 0.85 : 0.6,
+    })
+  );
+  auraRing.position.y = 0.05;
+  group.add(auraRing);
+
+  if (tier >= 5) {
+    const outerRingGeo = new THREE.RingGeometry(1.05, 1.22, 32);
+    outerRingGeo.rotateX(-Math.PI / 2);
+    auraRing2 = new THREE.Mesh(
+      outerRingGeo,
+      new THREE.MeshBasicMaterial({
+        color: tier >= 6 ? 0xFFFFFF : 0xA855F7,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: tier >= 6 ? 0.75 : 0.45,
+      })
+    );
+    auraRing2.position.y = 0.06;
+    group.add(auraRing2);
+  }
+
+  return { halo, halo2, wings, auraRing, auraRing2 };
+}
+
+/**
+ * Builds the bespoke "Young Astral Witch" female Mage model:
+ * Zero beard/elder features; stylish tilted wide-brim witch hat with crescent gem,
+ * luminous amethyst eyes, long wavy lavender-silver hair, sweetheart bodice + choker,
+ * bell sleeves, high-low witch skirt + back waist bow, and laced thigh-high boots.
+ */
+function buildFemaleAstralWitch(tier: number): PlayerMeshObjects {
+  const group = new THREE.Group();
+  const charClass: CharacterClass = 'mage';
+  const wMats = getFemaleWitchMaterials(tier);
+  const wGeos = getFemaleWitchGeometries();
+  const mMats = getMageMaterials(tier);
+  const mGeos = getMageGeometries();
+  const skinMat = getFemaleSkinMaterial('mage');
+
+  // 1. Fitted Sweetheart Bodice, Exposed Collarbone, Slim Waist & High-Low Witch Skirt (y = 1.35, scale = 1)
+  const body = new THREE.Mesh(wGeos.bodiceUpperGeo, wMats.velvetPlumMat);
+  body.name = 'MageBody';
+  body.position.set(0, 1.35, 0);
+  body.castShadow = true;
+  group.add(body);
+
+  attachFemaleBustContour(body, wMats.velvetPlumMat, 0.035, 0.105, 0.88);
+
+  // Bare upper neckline & collarbone under velvet sweetheart bodice
+  const collarSkin = new THREE.Mesh(wGeos.collarSkinPanelGeo, skinMat);
+  collarSkin.position.set(0, 0.195, 0.02);
+  body.add(collarSkin);
+
+  const sweetL = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
+  sweetL.position.set(0.06, 0.125, 0.128);
+  sweetL.rotation.z = -0.48;
+  const sweetR = new THREE.Mesh(wGeos.sweetheartTrimGeo, wMats.roseGoldMat);
+  sweetR.position.set(-0.06, 0.125, 0.128);
+  sweetR.rotation.z = 0.48;
+  const chestGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.amethystGemMat);
+  chestGem.position.set(0, 0.095, 0.145);
+  body.add(sweetL, sweetR, chestGem);
+
+  // Open Violet Silk Shoulder Capelet (replaces stiff male high box collar)
+  const capelet = new THREE.Mesh(wGeos.capeletGeo, wMats.violetSilkMat);
+  capelet.position.set(0, 0.24, -0.02);
+  const capeletTrim = new THREE.Mesh(wGeos.capeletTrimGeo, wMats.roseGoldMat);
+  capeletTrim.position.set(0, 0.18, -0.02);
+  body.add(capelet, capeletTrim);
+
+  // Defined hourglass waist & rose-gold corset belt
+  const waist = new THREE.Mesh(wGeos.waistCorsetGeo, wMats.witchBlackMat);
+  waist.position.set(0, -0.175, 0);
+  waist.scale.set(1.0, 1.0, 0.78);
+  body.add(waist);
+
+  const belt = new THREE.Mesh(wGeos.beltGeo, wMats.roseGoldMat);
+  belt.position.set(0, -0.275, 0);
+  belt.scale.set(1.02, 1.0, 0.80);
+  const beltGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.crystalCyanMat);
+  beltGem.position.set(0, -0.275, 0.168);
+  body.add(belt, beltGem);
+
+  // Cute velvet waist bow at back of belt
+  const bowGroup = new THREE.Group();
+  bowGroup.position.set(0, -0.275, -0.175);
+  const bowL = new THREE.Mesh(wGeos.bowWingGeo, wMats.magentaSilkMat);
+  bowL.position.set(0.065, 0.01, 0);
+  bowL.rotation.z = 0.24;
+  const bowR = new THREE.Mesh(wGeos.bowWingGeo, wMats.magentaSilkMat);
+  bowR.position.set(-0.065, 0.01, 0);
+  bowR.rotation.z = -0.24;
+  const bowCenter = new THREE.Mesh(wGeos.bowKnotGeo, wMats.roseGoldMat);
+  const bowTailL = new THREE.Mesh(wGeos.bowTailGeo, wMats.magentaSilkMat);
+  bowTailL.position.set(0.04, -0.11, -0.015);
+  bowTailL.rotation.set(-0.18, 0, 0.18);
+  const bowTailR = new THREE.Mesh(wGeos.bowTailGeo, wMats.magentaSilkMat);
+  bowTailR.position.set(-0.04, -0.11, -0.015);
+  bowTailR.rotation.set(-0.18, 0, -0.18);
+  bowGroup.add(bowL, bowR, bowCenter, bowTailL, bowTailR);
+  body.add(bowGroup);
+
+  // Layered Asymmetrical High-Low Witch Skirt (short in front, sweeping back)
+  const skirtShort = new THREE.Mesh(wGeos.skirtShortFrontGeo, wMats.velvetPlumMat);
+  skirtShort.position.set(0, -0.40, 0);
+  skirtShort.scale.set(1.04, 1.0, 0.88);
+  const skirtLong = new THREE.Mesh(wGeos.skirtLongBackGeo, wMats.violetSilkMat);
+  skirtLong.position.set(0, -0.52, -0.01);
+  skirtLong.scale.set(1.04, 1.0, 0.90);
+  const skirtTrim = new THREE.Mesh(wGeos.skirtTrimArcGeo, wMats.roseGoldMat);
+  skirtTrim.position.set(0, -0.77, -0.01);
+  skirtTrim.scale.set(1.04, 1.0, 0.90);
+  body.add(skirtShort, skirtLong, skirtTrim);
+
+  // 2. Twin Flowing Astral Silk Back Ribbons (cape pivot)
+  const cape = new THREE.Mesh(wGeos.ribbonCapeGeo, wMats.violetSilkMat);
+  cape.name = 'MageCape';
+  cape.position.set(0, 1.56, -0.185);
+  cape.rotation.x = 0.06;
+  cape.castShadow = true;
+  group.add(cape);
+
+  // 3. Young Amethyst Witch Head, Choker Necklace, Long Wavy Lavender Hair & Stylish Tilted Hat
+  const headGroup = new THREE.Group();
+  headGroup.name = 'MageHeadGroup';
+  headGroup.position.set(0, 2.06, 0);
+  headGroup.userData.defaultPos = new THREE.Vector3(0, 2.06, 0);
+
+  const headMaterials = getFemaleHeadMaterials('mage');
+  const headMesh = new THREE.Mesh(wGeos.headBoxGeo, headMaterials);
+  headMesh.name = 'MageHead';
+  headGroup.add(headMesh);
+
+  attachFemaleHeadDetails(headGroup, {
+    headMesh,
+    headCenterY: 0,
+    role: 'mage',
+    hairMat: wMats.lavenderHairMat,
+    hairShadeMat: wMats.lavenderShadeMat,
+    includeNeck: true,
+    neckY: -0.22,
+  });
+
+  // Glowing Mana Crystal Choker around neck
+  const chokerBand = new THREE.Mesh(wGeos.chokerBandGeo, wMats.witchBlackMat);
+  chokerBand.position.set(0, -0.21, 0);
+  const chokerGem = new THREE.Mesh(wGeos.chokerGemGeo, wMats.crystalCyanMat);
+  chokerGem.position.set(0, -0.22, 0.085);
+  headGroup.add(chokerBand, chokerGem);
+
+  // Long Wavy Pastel Lavender Hair (animated via hairGroup)
+  const hairGroup = new THREE.Group();
+  hairGroup.name = 'YoungWitchHair';
+  hairGroup.position.set(0, 0.02, -0.175);
+
+  const hairBackUpper = new THREE.Mesh(wGeos.hairBackWideGeo, wMats.lavenderHairMat);
+  hairBackUpper.position.set(0, -0.12, -0.02);
+  hairBackUpper.castShadow = true;
+
+  const hairBackLong = new THREE.Mesh(wGeos.hairBackWaveGeo, wMats.lavenderHairMat);
+  hairBackLong.position.set(0, -0.44, -0.04);
+  hairBackLong.rotation.x = -0.06;
+  hairBackLong.castShadow = true;
+
+  const hairWaveL = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
+  hairWaveL.position.set(0.145, -0.34, -0.025);
+  hairWaveL.rotation.set(-0.04, 0, -0.12);
+  const hairWaveR = new THREE.Mesh(wGeos.hairSideCurlGeo, wMats.lavenderShadeMat);
+  hairWaveR.position.set(-0.145, -0.34, -0.025);
+  hairWaveR.rotation.set(-0.04, 0, 0.12);
+
+  const tipL = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderHairMat);
+  tipL.position.set(0.165, -0.58, -0.03);
+  tipL.rotation.x = Math.PI;
+  const tipR = new THREE.Mesh(wGeos.hairTipConeGeo, wMats.lavenderHairMat);
+  tipR.position.set(-0.165, -0.58, -0.03);
+  tipR.rotation.x = Math.PI;
+
+  hairGroup.add(hairBackUpper, hairBackLong, hairWaveL, hairWaveR, tipL, tipR);
+  headGroup.add(hairGroup);
+
+  // Stylish Tilted Wide-Brim Witch Hat (perched slightly high & angled so face/eyes are never darkened!)
+  const hatGroup = new THREE.Group();
+  hatGroup.name = 'MageWizardHat';
+  hatGroup.position.set(0.015, 0.168, -0.01);
+  hatGroup.rotation.set(-0.10, 0, 0.09);
+
+  const hatBrim = new THREE.Mesh(wGeos.hatBrimWideGeo, wMats.witchBlackMat);
+  hatBrim.castShadow = true;
+  const hatBrimGold = new THREE.Mesh(wGeos.hatBrimGoldGeo, wMats.roseGoldMat);
+  hatBrimGold.position.y = -0.01;
+  const hatBand = new THREE.Mesh(wGeos.hatBandMagentaGeo, wMats.magentaSilkMat);
+  hatBand.position.y = 0.04;
+
+  // Crescent Moon & Amethyst Gem Brooch on front-right hatband
+  const hatCrescent = new THREE.Mesh(wGeos.hatCrescentGeo, wMats.roseGoldMat);
+  hatCrescent.position.set(-0.09, 0.055, 0.22);
+  hatCrescent.rotation.set(0.15, -0.32, 0.35);
+  const hatGem = new THREE.Mesh(wGeos.hatTipGemGeo, wMats.amethystGemMat);
+  hatGem.position.set(-0.09, 0.052, 0.235);
+
+  const coneLower = new THREE.Mesh(wGeos.hatConeLowerGeo, wMats.witchBlackMat);
+  coneLower.position.set(0, 0.16, -0.02);
+  coneLower.rotation.set(-0.18, 0, 0.06);
+  const coneUpper = new THREE.Mesh(wGeos.hatConeUpperGeo, wMats.witchBlackMat);
+  coneUpper.position.set(-0.03, 0.39, -0.10);
+  coneUpper.rotation.set(-0.46, 0, 0.22);
+  const tipStarGem = new THREE.Mesh(wGeos.hatTipGemGeo, wMats.crystalCyanMat);
+  tipStarGem.position.set(-0.09, 0.52, -0.22);
+
+  hatGroup.add(hatBrim, hatBrimGold, hatBand, hatCrescent, hatGem, coneLower, coneUpper, tipStarGem);
+  headGroup.add(hatGroup);
+  group.add(headGroup);
+
+  // 4. Slender Arms & Flared Witch Bell Sleeves + Celestial Staff & Floating Grimoire
+  const buildWitchArm = (isLeft: boolean) => {
+    const sign = isLeft ? 1 : -1;
+    const armX = 0.335 * sign;
+    const arm = new THREE.Group();
+    arm.name = isLeft ? 'MageLeftArm' : 'MageRightArm';
+    arm.position.set(armX, 1.63, 0);
+    arm.userData.defaultPos = new THREE.Vector3(armX, 1.63, 0);
+
+    const upperBare = new THREE.Mesh(wGeos.armUpperBareGeo, skinMat);
+    upperBare.position.y = -0.14;
+    upperBare.castShadow = true;
+    arm.add(upperBare);
+
+    const forearm = new THREE.Group();
+    forearm.position.set(0, -0.29, 0);
+    const bellSleeve = new THREE.Mesh(wGeos.bellSleeveGeo, wMats.velvetPlumMat);
+    bellSleeve.castShadow = true;
+    const bellCuffGold = new THREE.Mesh(wGeos.bellCuffGoldGeo, wMats.roseGoldMat);
+    forearm.add(bellSleeve, bellCuffGold);
+
+    const hand = new THREE.Group();
+    hand.position.set(0, -0.29, 0);
+    const handMesh = new THREE.Mesh(wGeos.handGeo, skinMat);
+    handMesh.position.set(0, -0.045, 0.015);
+    hand.add(handMesh);
+
+    forearm.add(hand);
+    arm.add(forearm);
+    group.add(arm);
+    return { arm, forearm, hand };
+  };
+
+  const { arm: rightArm, hand: rightHand } = buildWitchArm(false);
+  const { arm: leftArm, forearm: leftForearm, hand: leftHand } = buildWitchArm(true);
+
+  const { weapon, orbMesh, orbRing } = buildAstralCrystalStaff(mMats, mGeos);
+  weapon.position.set(0.01, 0.0, 0.08);
+  weapon.rotation.set(0.32, 0.10, 0.05);
+  rightHand.add(weapon);
+
+  const grimoire = buildFloatingSpellbookGrimoire(mMats, mGeos);
+  group.add(grimoire);
+
+  // 5. Slender Legs, Thigh-High Stockings & Pointed Laced Witch Boots (sole at y = 0.00)
+  const buildWitchLeg = (posX: number): { leg: THREE.Group; knee: THREE.Group } => {
+    const leg = new THREE.Group();
+    leg.position.set(posX, 0.88, 0);
+
+    const upperThigh = new THREE.Mesh(wGeos.thighBareGeo, skinMat);
+    upperThigh.position.y = -0.095;
+    leg.add(upperThigh);
+
+    const garterGold = new THREE.Mesh(wGeos.garterGoldGeo, wMats.roseGoldMat);
+    garterGold.position.y = -0.19;
+    leg.add(garterGold);
+
+    const stockingThigh = new THREE.Mesh(wGeos.stockingThighGeo, wMats.stockingBlackMat);
+    stockingThigh.position.y = -0.29;
+    leg.add(stockingThigh);
+
+    const kneeGroup = new THREE.Group();
+    kneeGroup.position.set(0, -0.38, 0);
+
+    const shinBoot = new THREE.Mesh(wGeos.shinBootGeo, wMats.bootPlumMat);
+    shinBoot.position.y = -0.17;
+    shinBoot.castShadow = true;
+    const bootTopGold = new THREE.Mesh(wGeos.garterGoldGeo, wMats.roseGoldMat);
+    bootTopGold.position.y = -0.03;
+    const lace1 = new THREE.Mesh(wGeos.bootLaceGeo, wMats.roseGoldMat);
+    lace1.position.set(0, -0.10, 0.072);
+    const lace2 = new THREE.Mesh(wGeos.bootLaceGeo, wMats.roseGoldMat);
+    lace2.position.set(0, -0.17, 0.068);
+    const lace3 = new THREE.Mesh(wGeos.bootLaceGeo, wMats.roseGoldMat);
+    lace3.position.set(0, -0.24, 0.065);
+
+    const bootAnkle = new THREE.Mesh(wGeos.bootAnkleGeo, wMats.bootPlumMat);
+    bootAnkle.position.set(0, -0.37, 0.01);
+    const toePoint = new THREE.Mesh(wGeos.bootToePointGeo, wMats.bootPlumMat);
+    toePoint.position.set(0, -0.42, 0.13);
+    const sole = new THREE.Mesh(wGeos.bootSoleGeo, wMats.soleMat);
+    sole.position.set(0, -0.48, 0.03);
+    sole.receiveShadow = true;
+
+    kneeGroup.add(shinBoot, bootTopGold, lace1, lace2, lace3, bootAnkle, toePoint, sole);
+    leg.add(kneeGroup);
+    group.add(leg);
+    return { leg, knee: kneeGroup };
+  };
+
+  const leftLegObj = buildWitchLeg(0.13);
+  const rightLegObj = buildWitchLeg(-0.13);
+  const leftLeg = leftLegObj.leg;
+  const rightLeg = rightLegObj.leg;
+  const leftKnee = leftLegObj.knee;
+  const rightKnee = rightLegObj.knee;
+
+  // 6. Tier 3 - 6 Celestial Archmage FX
+  const orbitingOrbs: THREE.Mesh[] = [];
+  const { halo, halo2, wings, auraRing, auraRing2 } = attachMageTierEvolutionFX(group, tier, orbitingOrbs);
+
+  return {
+    group,
+    leftArm,
+    rightArm,
+    leftForearm,
+    leftHand,
+    rightHand,
+    leftLeg,
+    rightLeg,
+    leftKnee,
+    rightKnee,
+    weapon,
+    cape,
+    body,
+    head: headGroup as unknown as THREE.Mesh,
+    charClass,
+    gender: 'female',
+    tier,
+    hairGroup,
+    orbMesh,
+    orbRing,
+    grimoire,
+    orbitingOrbs,
+    wings,
+    halo,
+    halo2,
+    auraRing,
+    auraRing2,
+  };
+}
+
 /**
  * ============================================================================
  * CONSTRUCT HEROIC MAGE MESH (Astral Archmage Low-Poly Redesign)
  * ============================================================================
  */
 export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'male'): PlayerMeshObjects {
+  if (gender === 'female') {
+    return buildFemaleAstralWitch(tier);
+  }
   const group = new THREE.Group();
   const charClass: CharacterClass = 'mage';
-  const isFemale = gender === 'female';
 
   const mats = getMageMaterials(tier);
   const geos = getMageGeometries();
@@ -531,9 +1281,6 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
   const body = new THREE.Mesh(geos.torsoChestGeo, mats.midnightIndigoMat);
   body.name = 'MageBody';
   body.position.y = 1.35;
-  if (isFemale) {
-    body.scale.set(0.86, 1.0, 0.88);
-  }
   body.castShadow = true;
   group.add(body);
 
@@ -654,11 +1401,8 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
     gem.position.set(isLeft ? 0.08 : -0.08, 0.12, 0);
     pGroup.add(gem);
 
-    pGroup.position.set(isLeft ? (isFemale ? 0.41 : 0.48) : (isFemale ? -0.41 : -0.48), 1.76, 0);
+    pGroup.position.set(isLeft ? 0.48 : -0.48, 1.76, 0);
     pGroup.rotation.z = isLeft ? -0.20 : 0.20;
-    if (isFemale) {
-      pGroup.scale.set(0.84, 0.84, 0.84);
-    }
     return pGroup;
   };
   const leftPauldron = buildArcanePauldron(true);
@@ -757,9 +1501,7 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
   beardTip.castShadow = true;
 
   beardGroup.add(beardTop, beardMid, beardLower, beardTip);
-  if (!isFemale) {
-    headGroup.add(beardGroup);
-  }
+  headGroup.add(beardGroup);
 
   // Rambut Panjang Menjuntai + Mahkota Pita Emas untuk Wanita
   const hairGroup = new THREE.Group();
@@ -833,24 +1575,6 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
   hairLockRLower.castShadow = true;
 
   hairGroup.add(hairSideL, hairSideR, hairLockLUpper, hairLockLLower, hairLockRUpper, hairLockRLower);
-  if (isFemale) {
-    // Untaian rambut panjang bergelombang + mahkota/pita emas di dahi
-    const femaleWaveMid = new THREE.Mesh(geos.hairLowerBackGeo, mats.beardHairMat);
-    femaleWaveMid.position.set(0, -0.48, -0.245);
-    femaleWaveMid.scale.set(1.22, 1.55, 1.10);
-    const femaleWaveL = new THREE.Mesh(geos.hairLowerBackSideGeo, mats.beardHairMat);
-    femaleWaveL.position.set(0.16, -0.46, -0.22);
-    femaleWaveL.scale.set(1.18, 1.48, 1.10);
-    const femaleWaveR = new THREE.Mesh(geos.hairLowerBackSideGeo, mats.beardHairMat);
-    femaleWaveR.position.set(-0.16, -0.46, -0.22);
-    femaleWaveR.scale.set(1.18, 1.48, 1.10);
-    const tiara = new THREE.Mesh(geos.hatBroochGeo, mats.goldTrimMat);
-    tiara.position.set(0, 0.14, 0.215);
-    tiara.scale.set(1.85, 0.55, 0.65);
-    const tiaraGem = new THREE.Mesh(geos.hatGemGeo, mats.crystalCyanMat);
-    tiaraGem.position.set(0, 0.145, 0.228);
-    hairGroup.add(femaleWaveMid, femaleWaveL, femaleWaveR, tiara, tiaraGem);
-  }
   headGroup.add(hairGroup);
 
   // Topi Penyihir Agung Berlekuk (Arcane Pointed Hat with Crooked Wizard Tip)
@@ -930,47 +1654,7 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
   rightHand.add(rightHandMesh);
 
   // Staff (Tongkat Astral Kayu Gelap Berulir dengan Mahkota Cabang Emas & Kristal Melayang)
-  const weapon = new THREE.Group();
-  weapon.name = 'MageStaff';
-
-  const staffShaft = new THREE.Mesh(geos.staffShaftGeo, mats.staffWoodMat);
-  staffShaft.castShadow = true;
-  weapon.add(staffShaft);
-
-  // Lilitan cincin emas di atas, tengah, dan ujung bawah tongkat
-  const ringTop = new THREE.Mesh(geos.staffRingCoilGeo, mats.goldTrimMat);
-  ringTop.position.y = 0.65;
-  const ringGrip = new THREE.Mesh(geos.staffRingCoilGeo, mats.goldTrimMat);
-  ringGrip.position.y = 0.08;
-  const ringBottom = new THREE.Mesh(geos.staffRingCoilGeo, mats.goldTrimMat);
-  ringBottom.position.y = -0.76;
-  weapon.add(ringTop, ringGrip, ringBottom);
-
-  // Mahkota cabang emas melengkung (crescent branch prongs)
-  const staffCrownBase = new THREE.Mesh(geos.staffCrownBaseGeo, mats.goldTrimMat);
-  staffCrownBase.position.y = 0.70;
-  weapon.add(staffCrownBase);
-
-  const prongL = new THREE.Mesh(geos.staffCrescentProngGeo, mats.goldTrimMat);
-  prongL.position.set(0.12, 0.85, 0);
-  prongL.rotation.z = -0.22;
-  const prongR = new THREE.Mesh(geos.staffCrescentProngGeo, mats.goldTrimMat);
-  prongR.position.set(-0.12, 0.85, 0);
-  prongR.rotation.z = 0.22;
-  weapon.add(prongL, prongR);
-
-  // Kristal Oktahedron Cyan Bercahaya Melayang Bebas di Udara (orbMesh)
-  const orbMesh = new THREE.Mesh(geos.staffCrystalGeo, mats.crystalCyanMat);
-  orbMesh.name = 'StaffFloatingCrystal';
-  orbMesh.position.set(0, 0.88, 0);
-  weapon.add(orbMesh);
-
-  // Cincin Rune Emas Tipis yang Melayang Miring Berputar (orbRing)
-  const orbRing = new THREE.Mesh(geos.staffRuneRingGeo, mats.goldTrimMat);
-  orbRing.name = 'StaffFloatingRuneRing';
-  orbRing.position.set(0, 0.88, 0);
-  orbRing.rotation.set(0.35, 0, 0.25);
-  weapon.add(orbRing);
+  const { weapon, orbMesh, orbRing } = buildAstralCrystalStaff(mats, geos);
 
   // Pasang tongkat pas di cengkeraman tangan kanan
   weapon.position.set(0.01, 0.0, 0.10);
@@ -1013,42 +1697,8 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
   leftArm.add(leftForearm);
   group.add(leftArm);
 
-  // Grimoire Sihir Melayang (Floating Spellbook):
-  // Melayang sedikit di samping pinggang kiri karakter dengan gerakan naik-turun lembut (idle hover)
-  // serta partikel cahaya cyan tipis
-  const grimoire = new THREE.Group();
-  grimoire.name = 'FloatingGrimoire';
-
-  const gCover = new THREE.Mesh(geos.grimoireCoverGeo, mats.grimoireCoverMat);
-  gCover.castShadow = true;
-  const gPages = new THREE.Mesh(geos.grimoirePagesGeo, mats.grimoirePagesMat);
-  gPages.position.x = 0.01;
-  const gSpine = new THREE.Mesh(geos.grimoireSpineGeo, mats.goldTrimMat);
-  gSpine.position.set(-0.042, 0, 0);
-
-  // 4 Sudut Logam Emas (Gold Corner Brackets)
-  const cTopLeft = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
-  cTopLeft.position.set(0.01, 0.17, 0.12);
-  const cTopRight = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
-  cTopRight.position.set(0.01, 0.17, -0.12);
-  const cBotLeft = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
-  cBotLeft.position.set(0.01, -0.17, 0.12);
-  const cBotRight = new THREE.Mesh(geos.grimoireCornerGeo, mats.goldTrimMat);
-  cBotRight.position.set(0.01, -0.17, -0.12);
-
-  // Segel Kristal Cyan di Sampul Buku
-  const gSeal = new THREE.Mesh(geos.grimoireRuneSealGeo, mats.crystalCyanMat);
-  gSeal.position.set(0.045, 0, 0);
-  gSeal.rotation.y = Math.PI / 4;
-
-  // Partikel Cahaya Cyan Tipis
-  const gSparks = new THREE.Points(geos.grimoireSparkGeo, mats.sparkCyanMat);
-
-  grimoire.add(gCover, gPages, gSpine, cTopLeft, cTopRight, cBotLeft, cBotRight, gSeal, gSparks);
-
-  // Posisi default melayang anggun di samping pinggul kiri
-  grimoire.position.set(0.42, 1.25, 0.05);
-  grimoire.rotation.set(0.18, 0.10, -0.05);
+  // Grimoire Sihir Melayang (Floating Spellbook)
+  const grimoire = buildFloatingSpellbookGrimoire(mats, geos);
   group.add(grimoire);
 
   // 7. Kaki & Sepatu Bot Runcing Berlis Emas (Pointed Archmage Boots)
@@ -1114,119 +1764,8 @@ export function createHeroicMageMesh(tier: number = 1, gender: GenderType = 'mal
   const rightKnee = rightLegObj.knee;
 
   // 8. Tier 3 - 6 Celestial Archmage Features (Orbiting Crystals, Halos, Wings, Mandalas)
-  let halo: THREE.Mesh | undefined;
-  let halo2: THREE.Mesh | undefined;
-  let wings: THREE.Group | undefined;
-  let orbitingOrbs: THREE.Mesh[] | undefined;
-  let auraRing: THREE.Mesh | undefined;
-  let auraRing2: THREE.Mesh | undefined;
-
-  if (tier >= 3) {
-    orbitingOrbs = [];
-
-    // Halos
-    const haloColor = tier >= 6 ? 0xE0E7FF : 0x00F0FF;
-    const haloRadius = tier >= 5 ? 0.44 : 0.36;
-    const haloGeo = new THREE.TorusGeometry(haloRadius, 0.035, 6, 20);
-    haloGeo.rotateX(Math.PI / 2);
-    halo = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.9 }));
-    halo.position.y = 2.82;
-    group.add(halo);
-
-    if (tier >= 6) {
-      const outerHaloGeo = new THREE.TorusGeometry(0.58, 0.025, 6, 24);
-      outerHaloGeo.rotateX(Math.PI / 2);
-      halo2 = new THREE.Mesh(outerHaloGeo, new THREE.MeshBasicMaterial({ color: 0xFFFFFF, transparent: true, opacity: 0.8 }));
-      halo2.position.y = 2.86;
-      group.add(halo2);
-    }
-
-    // Wings
-    if (tier >= 4) {
-      wings = new THREE.Group();
-      wings.position.set(0, 1.70, -0.28);
-      const wingMat = new THREE.MeshStandardMaterial({
-        color: tier >= 6 ? 0xE0E7FF : 0x00E5FF,
-        emissive: tier >= 6 ? 0xA5B4FC : 0x00B4D8,
-        emissiveIntensity: tier >= 6 ? 1.4 : tier >= 5 ? 1.1 : 0.8,
-        side: THREE.DoubleSide,
-      });
-      const featherCount = tier >= 6 ? 8 : tier >= 5 ? 6 : 4;
-      const wingSpanScale = tier >= 6 ? 1.55 : tier >= 5 ? 1.3 : 1.0;
-
-      const leftWing = new THREE.Group();
-      for (let f = 0; f < featherCount; f++) {
-        const featherLen = (0.85 - (f % 4) * 0.14) * wingSpanScale;
-        const featherGeo = new THREE.BoxGeometry(0.09 * wingSpanScale, featherLen, 0.02);
-        featherGeo.translate(0, featherLen * 0.5, 0);
-        const feather = new THREE.Mesh(featherGeo, wingMat);
-        feather.position.set((0.2 + (f % 4) * 0.2) * wingSpanScale, (0.15 - Math.floor(f / 4) * 0.35 - (f % 4) * 0.08) * wingSpanScale, 0);
-        feather.rotation.z = -0.45 - (f % 4) * 0.32;
-        leftWing.add(feather);
-      }
-      const rightWing = new THREE.Group();
-      for (let f = 0; f < featherCount; f++) {
-        const featherLen = (0.85 - (f % 4) * 0.14) * wingSpanScale;
-        const featherGeo = new THREE.BoxGeometry(0.09 * wingSpanScale, featherLen, 0.02);
-        featherGeo.translate(0, featherLen * 0.5, 0);
-        const feather = new THREE.Mesh(featherGeo, wingMat);
-        feather.position.set((-0.2 - (f % 4) * 0.2) * wingSpanScale, (0.15 - Math.floor(f / 4) * 0.35 - (f % 4) * 0.08) * wingSpanScale, 0);
-        feather.rotation.z = 0.45 + (f % 4) * 0.32;
-        rightWing.add(feather);
-      }
-      wings.add(leftWing, rightWing);
-      group.add(wings);
-    }
-
-    // Orbiting Mana Crystals
-    const orbCount = tier >= 6 ? 6 : tier >= 5 ? 4 : (tier >= 4 ? 3 : 2);
-    const orbColors = [0x00F0FF, 0xA855F7, 0xFBBF24, 0x67E8F9, 0xFFFFFF, 0xC084FC];
-    for (let i = 0; i < orbCount; i++) {
-      const orbMat = new THREE.MeshStandardMaterial({
-        color: orbColors[i % orbColors.length],
-        emissive: orbColors[i % orbColors.length],
-        emissiveIntensity: tier >= 6 ? 1.6 : 1.2,
-      });
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(tier >= 6 ? 0.16 : 0.12, 0), orbMat);
-      const angle = (i / orbCount) * Math.PI * 2;
-      const radius = tier >= 5 ? 1.15 : 0.9;
-      orb.position.set(Math.cos(angle) * radius, 1.8, Math.sin(angle) * radius);
-      group.add(orb);
-      orbitingOrbs.push(orb);
-    }
-
-    // Ground Aura Rings & Astral Mandalas
-    const auraColor = 0x00E5FF;
-    const ringGeo = new THREE.RingGeometry(0.65, tier >= 5 ? 0.85 : 0.78, 24);
-    ringGeo.rotateX(-Math.PI / 2);
-    auraRing = new THREE.Mesh(
-      ringGeo,
-      new THREE.MeshBasicMaterial({
-        color: auraColor,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: tier >= 6 ? 0.85 : 0.6,
-      })
-    );
-    auraRing.position.y = 0.05;
-    group.add(auraRing);
-
-    if (tier >= 5) {
-      const outerRingGeo = new THREE.RingGeometry(1.05, 1.22, 32);
-      outerRingGeo.rotateX(-Math.PI / 2);
-      auraRing2 = new THREE.Mesh(
-        outerRingGeo,
-        new THREE.MeshBasicMaterial({
-          color: tier >= 6 ? 0xFFFFFF : 0xA855F7,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: tier >= 6 ? 0.75 : 0.45,
-        })
-      );
-      auraRing2.position.y = 0.06;
-      group.add(auraRing2);
-    }
-  }
+  const orbitingOrbs: THREE.Mesh[] = [];
+  const { halo, halo2, wings, auraRing, auraRing2 } = attachMageTierEvolutionFX(group, tier, orbitingOrbs);
 
   return {
     group,
@@ -1348,10 +1887,17 @@ export function animateMageWalk(
         playerMesh.rightKnee.rotation.x = THREE.MathUtils.lerp(playerMesh.rightKnee.rotation.x, 0.55, lerpSpeed);
       }
 
-      // Jubah berkibar ke belakang bebas clipping
+      // Jubah & rambut berkibar ke belakang bebas clipping
       const capeWave = Math.sin(walkTime * 12.0) * 0.08;
       const targetCapeX = -targetBodyPitch * 0.6 + capeWave;
       playerMesh.cape.rotation.x = THREE.MathUtils.lerp(playerMesh.cape.rotation.x, targetCapeX, lerpSpeed);
+      if (playerMesh.hairGroup) {
+        playerMesh.hairGroup.rotation.x = THREE.MathUtils.lerp(
+          playerMesh.hairGroup.rotation.x,
+          0.32 + Math.sin(walkTime * 10.0) * 0.08,
+          lerpSpeed
+        );
+      }
 
       // Lengan tersapu angin ke belakang
       const targetArmX = -targetBodyPitch * 0.8;
@@ -1684,6 +2230,7 @@ export interface MageModelProps {
   state?: 'idle' | 'walk' | 'attack' | 'casting' | 'blink' | 'dead';
   castEvent?: string | null;
   tier?: number;
+  gender?: GenderType;
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: [number, number, number] | number;
@@ -1694,6 +2241,7 @@ export const MageModel: React.FC<MageModelProps> = ({
   state = 'idle',
   castEvent = null,
   tier = 1,
+  gender = 'male' as GenderType,
   position = [0, 0, 0],
   rotation = [0, 0, 0],
   scale = 1,
@@ -1703,7 +2251,7 @@ export const MageModel: React.FC<MageModelProps> = ({
 
   useEffect(() => {
     if (!mountRef.current) return;
-    const meshObj = createHeroicMageMesh(tier);
+    const meshObj = createHeroicMageMesh(tier, gender);
     meshObjRef.current = meshObj;
     mountRef.current.add(meshObj.group);
 
@@ -1712,7 +2260,7 @@ export const MageModel: React.FC<MageModelProps> = ({
         mountRef.current.remove(meshObj.group);
       }
     };
-  }, [tier]);
+  }, [tier, gender]);
 
   useEffect(() => {
     let animId: number;
