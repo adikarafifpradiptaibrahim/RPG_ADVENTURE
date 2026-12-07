@@ -1231,23 +1231,39 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     ))}
                                 </div>
 
-                                {/* Pemilih Skin 360° langsung di layar Pilih Role (Mage Wanita -> Standar / Alia) */}
+                                {/* Pemilih Skin 360° di pojok kanan atas (bebas menghalangi sepatu bot karakter) */}
                                 {(() => {
-                                    const compatibleSkins = CHARACTER_SKINS.filter((s) =>
+                                    const directSkins = CHARACTER_SKINS.filter((s) =>
                                         isSkinCompatibleWith(s.id, selectedRole, selectedGender)
+                                    );
+                                    const fallbackRole: CharacterClass | null =
+                                        directSkins.length > 0
+                                            ? selectedRole
+                                            : (['mage', 'warrior', 'rogue'] as CharacterClass[]).find((cls) =>
+                                                CHARACTER_SKINS.some((s) => isSkinCompatibleWith(s.id, cls, selectedGender))
+                                            ) ?? null;
+
+                                    if (!fallbackRole) return null;
+
+                                    const compatibleSkins = CHARACTER_SKINS.filter((s) =>
+                                        isSkinCompatibleWith(s.id, fallbackRole, selectedGender)
                                     );
                                     if (compatibleSkins.length === 0) return null;
 
-                                    const activeSkinPreview = previewSkinByClass[selectedRole] ?? null;
+                                    const activeSkinPreview = previewSkinByClass[fallbackRole] ?? null;
                                     const unlockedList =
-                                        roleSaves[selectedRole]?.unlockedSkins ??
-                                        roleSaves[selectedRole]?.stats?.unlockedSkins ??
+                                        roleSaves[fallbackRole]?.unlockedSkins ??
+                                        roleSaves[fallbackRole]?.stats?.unlockedSkins ??
                                         [];
+                                    const roleShortLabel =
+                                        fallbackRole === 'mage' ? 'Mage' : fallbackRole === 'warrior' ? 'Knight' : 'Assassin';
 
                                     const handlePickPreviewSkin = (nextSkinId: string | null) => {
                                         soundManager.playChestOpen();
+                                        setSelectedRole(fallbackRole);
+                                        onSelectPreviewRole?.(fallbackRole);
                                         setPreviewSkinByClass((prev) => {
-                                            const next = { ...prev, [selectedRole]: nextSkinId };
+                                            const next = { ...prev, [fallbackRole]: nextSkinId };
                                             onSyncPreviewSkins?.(next);
                                             return next;
                                         });
@@ -1257,16 +1273,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                         <div className="flex flex-col items-end gap-1">
                                             <div className="flex items-center gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl p-1 shadow-xl">
                                                 <span className={`px-1.5 font-extrabold text-pink-300 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'}`}>
-                                                    ✨ Skin:
+                                                    ✨ Skin {roleShortLabel}:
                                                 </span>
                                                 <button
                                                     type="button"
                                                     onClick={() => handlePickPreviewSkin(null)}
-                                                    className={`px-2 py-0.5 rounded-lg font-bold transition cursor-pointer ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${
-                                                        !activeSkinPreview
+                                                    className={`px-2 py-0.5 rounded-lg font-bold transition cursor-pointer ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${!activeSkinPreview
                                                             ? 'bg-stone-200 text-stone-950 shadow'
                                                             : 'text-stone-300 hover:text-white hover:bg-stone-800'
-                                                    }`}
+                                                        }`}
                                                 >
                                                     Standar
                                                 </button>
@@ -1279,11 +1294,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                                             key={sk.id}
                                                             type="button"
                                                             onClick={() => handlePickPreviewSkin(sk.id)}
-                                                            className={`px-2 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${
-                                                                isSelected
+                                                            className={`px-2 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${isSelected
                                                                     ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
                                                                     : 'text-emerald-200 hover:text-white hover:bg-stone-800'
-                                                            }`}
+                                                                }`}
                                                         >
                                                             <span>{shortName}</span>
                                                             {!isOwned && (
@@ -1463,8 +1477,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             </div>
                         ) : (
                             /* Desktop Full Role Select Bottom Dock */
-                            <div className="w-full flex flex-col items-center gap-2.5 pointer-events-none pb-2 z-20">
-                                <div className="w-full max-w-4xl mx-auto grid grid-cols-3 gap-3 sm:gap-6 px-4 pointer-events-none">
+                            <div className="w-full flex flex-col items-center gap-1.5 pointer-events-none pb-1 z-20">
+                                <div className="w-full max-w-4xl mx-auto grid grid-cols-3 items-end gap-3 sm:gap-6 px-4 pointer-events-none">
                                     {/* 1. Knight Column */}
                                     <div className="flex justify-center pointer-events-auto">
                                         {roleSaves.warrior ? (
@@ -1549,81 +1563,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     </div>
 
                                     {/* 2. Mage Column */}
-                                    <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
-                                        {selectedGender === 'female' && (() => {
-                                            const mageSkins = CHARACTER_SKINS.filter((s) =>
-                                                isSkinCompatibleWith(s.id, 'mage', 'female')
-                                            );
-                                            if (mageSkins.length === 0) return null;
-                                            const activeMageSkin = previewSkinByClass.mage ?? null;
-                                            const unlockedMageSkins =
-                                                roleSaves.mage?.unlockedSkins ??
-                                                roleSaves.mage?.stats?.unlockedSkins ??
-                                                [];
-                                            const pickMageSkin = (skinId: string | null) => {
-                                                soundManager.playChestOpen();
-                                                setSelectedRole('mage');
-                                                onSelectPreviewRole?.('mage');
-                                                setPreviewSkinByClass((prev) => {
-                                                    const next = { ...prev, mage: skinId };
-                                                    onSyncPreviewSkins?.(next);
-                                                    return next;
-                                                });
-                                            };
-                                            return (
-                                                <div className="w-full max-w-[215px] flex items-center justify-between gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl px-1.5 py-1 shadow-xl">
-                                                    <span className="text-[10px] font-extrabold text-pink-300 pl-1">✨ Skin</span>
-                                                    <div className="flex items-center gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => pickMageSkin(null)}
-                                                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
-                                                                !activeMageSkin
-                                                                    ? 'bg-stone-200 text-stone-950 shadow'
-                                                                    : 'text-stone-300 hover:text-white hover:bg-stone-800'
-                                                            }`}
-                                                        >
-                                                            Standar
-                                                        </button>
-                                                        {mageSkins.map((sk) => {
-                                                            const isSelected = activeMageSkin === sk.id;
-                                                            const isOwned = unlockedMageSkins.includes(sk.id);
-                                                            const shortName = sk.name.split(' — ')[0];
-                                                            return (
-                                                                <button
-                                                                    key={sk.id}
-                                                                    type="button"
-                                                                    onClick={() => pickMageSkin(sk.id)}
-                                                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition cursor-pointer flex items-center gap-0.5 ${
-                                                                        isSelected
-                                                                            ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
-                                                                            : 'text-emerald-200 hover:text-white hover:bg-stone-800'
-                                                                    }`}
-                                                                >
-                                                                    <span>{shortName}</span>
-                                                                    {!isOwned && (
-                                                                        <span className={`text-[9px] ${isSelected ? 'text-stone-900' : 'text-amber-300'}`}>
-                                                                            🔒
-                                                                        </span>
-                                                                    )}
-                                                                </button>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })()}
+                                    <div className="flex justify-center pointer-events-auto">
                                         {roleSaves.mage ? (
                                             <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
                                                 <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-purple-500/50 text-center shadow">
-                                                    <div className="text-[11px] font-black text-purple-300">
-                                                        Mage • Lv. {roleSaves.mage.stats.level} • 💰 {roleSaves.mage.stats.gold}
+                                                    <div className="text-[11px] font-black text-purple-300 flex items-center justify-center gap-1 flex-wrap">
+                                                        <span>Mage • Lv. {roleSaves.mage.stats.level} • 💰 {roleSaves.mage.stats.gold}</span>
+                                                        {selectedGender === 'female' && previewSkinByClass.mage === 'alia_mage_female' && (
+                                                            <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
+                                                                ✨ Alia
+                                                            </span>
+                                                        )}
                                                     </div>
-                                                    {(roleSaves.mage.equippedSkin ?? roleSaves.mage.stats?.equippedSkin) === 'alia_mage_female' && (
-                                                        <div className="text-[9.5px] font-bold text-pink-300">
-                                                            ✨ Skin: Alia
-                                                        </div>
-                                                    )}
                                                     <div className="text-[10px] text-stone-300 truncate">
                                                         📍 {roleSaves.mage.lastRegion || 'Desa Sanctuary'}
                                                     </div>
