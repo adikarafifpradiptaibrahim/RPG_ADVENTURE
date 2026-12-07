@@ -42,6 +42,7 @@ export class SoundManager {
   private bgmVolume = 0.8;
   private sfxVolume = 0.85;
   private userGestureAttached = false;
+  private lastAnimalAmbientMs = 0;
 
   // --- Overworld & Menu BGM Audio Elements ---
   private menuAudio: HTMLAudioElement | null = null;
@@ -3277,6 +3278,152 @@ export class SoundManager {
     gain.connect(this.sfxGain);
     osc.start(now + 0.03);
     osc.stop(now + 0.31);
+  }
+
+  /** Soft gentle animal reaction when petting peaceful farm livestock */
+  public playAnimalPet(species: 'cow' | 'sheep' | 'chicken' | 'camel' = 'cow') {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    if (species === 'cow') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.linearRampToValueAtTime(125, now + 0.25);
+      osc.frequency.linearRampToValueAtTime(150, now + 0.45);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.50);
+    } else if (species === 'sheep') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.setValueAtTime(315, now + 0.07);
+      osc.frequency.setValueAtTime(355, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.28);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    } else if (species === 'chicken') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(680, now);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.06);
+      osc.frequency.setValueAtTime(720, now + 0.11);
+      osc.frequency.exponentialRampToValueAtTime(840, now + 0.18);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(195, now);
+      osc.frequency.exponentialRampToValueAtTime(155, now + 0.32);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.35);
+    }
+  }
+
+  /** Soft coastal seagull call throttled at low volume */
+  public playSeagullCall() {
+    const nowMs = performance.now();
+    if (nowMs - this.lastAnimalAmbientMs < 3600) return;
+    this.lastAnimalAmbientMs = nowMs;
+
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    [0, 0.22].forEach((offset, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + offset;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 1180 : 1290, t);
+      osc.frequency.exponentialRampToValueAtTime(880, t + 0.15);
+      gain.gain.setValueAtTime(0.032, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  }
+
+  /** Crisp sea splash + playful dolphin chirp when leaping near boats */
+  public playDolphinSplash() {
+    const nowMs = performance.now();
+    if (nowMs - this.lastAnimalAmbientMs < 2200) return;
+    this.lastAnimalAmbientMs = nowMs;
+
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    this.playNoiseBurst({
+      duration: 0.26,
+      gain: 0.12,
+      filterType: 'bandpass',
+      freqStart: 950,
+      freqEnd: 320,
+    });
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(1680, now + 0.10);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.18);
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.21);
+  }
+
+  /** Crisp hunting hit or clean harvest chime when bagging wild game */
+  public playAnimalHuntHit(killed = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    if (killed) {
+      [523.25, 659.25].forEach((freq, idx) => {
+        if (!this.ctx || !this.sfxGain) return;
+        const t = now + idx * 0.05;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.08, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(t);
+        osc.stop(t + 0.17);
+      });
+    } else {
+      this.playNoiseBurst({
+        duration: 0.06,
+        gain: 0.09,
+        filterType: 'lowpass',
+        freqStart: 640,
+        freqEnd: 240,
+      });
+    }
   }
 }
 

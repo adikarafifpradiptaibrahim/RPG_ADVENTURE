@@ -102,6 +102,30 @@ export const COOKING_INGREDIENTS: Record<string, Item> = {
     icon: '🌴',
     value: 16,
   },
+  mat_fresh_milk: {
+    id: 'mat_fresh_milk',
+    templateId: 'mat_fresh_milk',
+    name: 'Fresh Village Cow Milk',
+    nameId: 'Susu Segar Sapi',
+    type: 'material',
+    rarity: 'common',
+    description: 'Warm, creamy fresh milk gifted by friendly village cows.',
+    descriptionId: 'Susu segar hangat pemberian sapi ternak desa yang sehat, cocok untuk masakan & minuman bergizi.',
+    icon: '🥛',
+    value: 16,
+  },
+  mat_fresh_egg: {
+    id: 'mat_fresh_egg',
+    templateId: 'mat_fresh_egg',
+    name: 'Fresh Farm Egg',
+    nameId: 'Telur Ayam Segar',
+    type: 'material',
+    rarity: 'common',
+    description: 'Wholesome farm egg gathered after tending peaceful village hens.',
+    descriptionId: 'Telur ayam desa segar hasil merawat ternak, bahan lezat untuk masakan petualang.',
+    icon: '🥚',
+    value: 14,
+  },
 };
 
 export const CONSUMABLE_CATALOG: Record<string, Item> = {
@@ -401,6 +425,53 @@ export const CONSUMABLE_CATALOG: Record<string, Item> = {
       },
     },
   },
+  food_hunters_omelette: {
+    id: 'food_hunters_omelette',
+    templateId: 'food_hunters_omelette',
+    name: 'Hearty Hunter Omelette',
+    nameId: 'Omelet Hangat Petualang',
+    type: 'consumable',
+    consumableCategory: 'food',
+    rarity: 'rare',
+    description: 'Savory farm egg omelette with wild cut granting +12% Max HP & +5 HP/s OOC regen for 10 minutes.',
+    descriptionId: 'Omelet telur desa & daging buruan: +12% Max HP & +5 HP/dtk luar tempur (10 Menit).',
+    icon: '🍳',
+    value: 72,
+    consumableEffect: {
+      category: 'food',
+      hpRestore: 85,
+      buffDurationSeconds: 10 * 60,
+      buffSummaryId: '+12% Max HP • +5 HP/dtk luar tempur',
+      buffStats: {
+        maxHpPercent: 0.12,
+        outOfCombatHpRegen: 5,
+      },
+    },
+  },
+  drink_warm_spiced_milk: {
+    id: 'drink_warm_spiced_milk',
+    templateId: 'drink_warm_spiced_milk',
+    name: 'Warm Honeyed Milk',
+    nameId: 'Susu Madu Hangat',
+    type: 'consumable',
+    consumableCategory: 'drink',
+    rarity: 'common',
+    description: 'Soothing fresh cow milk with oasis honey granting +25% MP Regen & +18% Stamina Regen for 8 minutes.',
+    descriptionId: 'Susu sapi hangat & madu oasis: +25% Regen MP & +18% Regen Stamina (8 Menit).',
+    icon: '🥛',
+    value: 48,
+    consumableEffect: {
+      category: 'drink',
+      mpRestore: 30,
+      staminaRestore: 30,
+      buffDurationSeconds: 8 * 60,
+      buffSummaryId: '+25% Regen MP • +18% Regen Stamina',
+      buffStats: {
+        mpRegenPercent: 0.25,
+        staminaCostReduction: 0.12,
+      },
+    },
+  },
 };
 
 export const LEGACY_CONSUMABLE_METADATA: Record<string, Partial<Item>> = {
@@ -561,6 +632,30 @@ export const COOKING_RECIPES: CookingRecipe[] = [
     ingredients: [
       { itemId: 'mat_wheat_flour', count: 1 },
       { itemId: 'mat_oasis_date', count: 2 },
+    ],
+  },
+  {
+    recipeId: 'cook_hunters_omelette',
+    resultItemId: 'food_hunters_omelette',
+    category: 'food',
+    goldCost: 18,
+    outputCount: 1,
+    kitchenType: 'tavern',
+    ingredients: [
+      { itemId: 'mat_fresh_egg', count: 2 },
+      { itemId: 'mat_raw_meat', count: 1 },
+    ],
+  },
+  {
+    recipeId: 'brew_warm_spiced_milk',
+    resultItemId: 'drink_warm_spiced_milk',
+    category: 'drink',
+    goldCost: 15,
+    outputCount: 1,
+    kitchenType: 'tavern',
+    ingredients: [
+      { itemId: 'mat_fresh_milk', count: 1 },
+      { itemId: 'mat_oasis_date', count: 1 },
     ],
   },
   {

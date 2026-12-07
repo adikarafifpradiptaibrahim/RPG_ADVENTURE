@@ -27,6 +27,16 @@ export {
   getStarterItemsForClass,
 };
 
+export const HUNTING_DROPS = {
+  rawMeat: COOKING_INGREDIENTS.mat_raw_meat,
+  freshMilk: COOKING_INGREDIENTS.mat_fresh_milk,
+  freshEgg: COOKING_INGREDIENTS.mat_fresh_egg,
+  animalHide: MATERIAL_CATALOG.mat_animal_hide,
+  boarTusk: MATERIAL_CATALOG.mat_boar_tusk,
+  foxFur: MATERIAL_CATALOG.mat_fox_fur,
+  feather: MATERIAL_CATALOG.mat_feather_plume,
+} as const;
+
 export const INITIAL_ITEMS: Item[] = [
   { ...CONSUMABLE_CATALOG.potion_hp_small, quantity: 3 },
   { ...CONSUMABLE_CATALOG.potion_mp_small, quantity: 2 },

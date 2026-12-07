@@ -76,6 +76,7 @@ import {
 import { getSolidGroundHeight } from './walkableSurfaceSystem';
 import { getBiomeAt, WATER_LEVEL, isFarOcean, isMainContinentLand } from './worldData';
 import { BoatSystem, BoatCoastDock, BOAT_CARAVEL_COST } from './boatSystem';
+import { AnimalSystem } from './animalSystem';
 import { DynamicSkySystem } from './skyDomeSystem';
 import { PostProcessingManager } from '../postProcessing';
 import { BossManager } from '../BossManager';
@@ -359,6 +360,7 @@ export class GameEngine {
   private cameraAerialZoom = 0;
   private cameraBoatZoom = 0;
   private boatSystem: BoatSystem | null = null;
+  private animalSystem: AnimalSystem | null = null;
   private lastBoatHudEmitMs = 0;
   private lastBoatSailingEmit = false;
   private pendingSavedBoatTier: BoatTier | null = null;
@@ -2266,6 +2268,7 @@ export class GameEngine {
       );
     }
     this.initBoatSystem();
+    this.initAnimalSystem();
 
     this.isWorldLoaded = true;
   }
@@ -2525,6 +2528,7 @@ export class GameEngine {
       );
     }
     this.initBoatSystem();
+    this.initAnimalSystem();
 
     // Daftarkan provider snapshot aktif agar toggle "Simpan Cache Dunia" di Pengaturan langsung menyimpan instan!
     registerActiveWorldSnapshotProvider(() => this.captureCurrentWorldSnapshot(terrainGridSpec));
@@ -2728,6 +2732,80 @@ export class GameEngine {
           : this.graphicsSettings.preset) as WaterQualityTier,
       initialTier: this.pendingSavedBoatTier ?? 'sloop',
       initialPosition: this.pendingSavedBoatPos ?? undefined,
+    });
+  }
+
+  private initAnimalSystem(): void {
+    if (this.animalSystem || !this.scene || !this.world?.exteriorWorldGroup) return;
+    this.animalSystem = new AnimalSystem({
+      scene: this.scene,
+      parentGroup: this.world.exteriorWorldGroup,
+      getTerrainHeight: (x, z) => getProceduralTerrainHeight(x, z),
+      callbacks: {
+        onHuntingReward: (reward) => {
+          reward.items.forEach((drop) => {
+            this.callbacks.onAddItem(drop);
+            this.callbacks.onAddFloatingText(
+              `+${drop.quantity || 1} ${drop.icon} ${drop.nameId}`,
+              '#fbbf24',
+              'info'
+            );
+          });
+          this.callbacks.onUpdateStats((stats) => {
+            const { nextStats, levelsGained, newLevel } = grantPlayerExp(stats, reward.exp, reward.gold);
+            if (levelsGained > 0) {
+              soundManager.playLevelUp();
+              this.callbacks.onAddFloatingText(`LEVEL UP! Level ${newLevel}`, '#ffd700', 'crit');
+            }
+            return nextStats;
+          });
+          this.callbacks.onAddFloatingText(
+            `🎯 ${reward.animalNameId} Diburu: +${reward.exp} EXP, +${reward.gold} Gold`,
+            '#34d399',
+            'info'
+          );
+        },
+        onPetLivestock: (pet) => {
+          if (pet.giftItem) {
+            this.callbacks.onAddItem(pet.giftItem);
+          }
+          this.callbacks.onAddFloatingText(pet.message, '#f472b6', 'info');
+        },
+        onAnimalHitVfx: (pos, damage, isCrit, _killed) => {
+          this.spawnHitStarburst(pos, isCrit ? 0xffea00 : 0xfb923c, isCrit ? 1.0 : 0.65);
+          this.spawnSparks(pos, isCrit ? 0xfacc15 : 0xf97316, isCrit ? 12 : 7, 4.0);
+          this.callbacks.onAddFloatingText(
+            isCrit ? `⚡ CRIT -${damage}!` : `-${damage}`,
+            isCrit ? '#fde047' : '#fb923c',
+            isCrit ? 'crit' : 'damage'
+          );
+        },
+        onWildBoarAttackPlayer: (rawDamage, attackerName) => {
+          if (this.isInvulnerable || this.devSettings.godMode || this.boatSystem?.isSailing) return;
+          soundManager.playHit();
+          this.callbacks.onUpdateStats((stats) => {
+            let finalDmg = Math.max(2, rawDamage - Math.round(stats.baseDefense * 0.5));
+            const { remainingDamage } = this.absorbDamageWithShield(finalDmg);
+            finalDmg = remainingDamage;
+            const nextHp = Math.max(0, stats.hp - finalDmg);
+            if (finalDmg > 0) {
+              this.callbacks.onAddFloatingText(`🐗 ${attackerName}: -${finalDmg} HP`, '#ff1744', 'damage');
+              this.handlePlayerTookDamage(finalDmg);
+            }
+            if (nextHp <= 0) {
+              this.respawnPlayerAtLastVisitedTown();
+              return {
+                ...stats,
+                hp: stats.maxHp,
+                mp: stats.maxMp,
+                stamina: stats.maxStamina,
+                gold: Math.max(0, stats.gold - 10),
+              };
+            }
+            return { ...stats, hp: nextHp };
+          });
+        },
+      },
     });
   }
 
@@ -5486,6 +5564,9 @@ export class GameEngine {
         return;
       }
       if (!this.world?.interiorManager?.activeRoom && this.tryBoatOrDockInteract()) {
+        return;
+      }
+      if (!this.world?.interiorManager?.activeRoom && this.animalSystem?.petNearestAnimal(this.playerPos)) {
         return;
       }
       if (this.world?.interiorManager?.toggleClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z)) {
@@ -9331,6 +9412,9 @@ export class GameEngine {
           this.spawnSparks(proj.root.position, sub === 'astral_ranger' ? 0x22d3ee : 0x38bdf8, 12, 4.8);
         }
       }
+      if (!proj.hitEnemyIds.has('__animal_hit') && this.animalSystem?.handleProjectileHit(proj.root.position, eaglePierceRadius, proj.damage, this.playerPos, proj.isCrit)) {
+        proj.hitEnemyIds.add('__animal_hit');
+      }
 
       if (proj.traveled >= proj.maxRange - 4.0) {
         const fadeT = Math.max(0, (proj.maxRange - proj.traveled) / 4.0);
@@ -9706,6 +9790,8 @@ export class GameEngine {
                 );
               }
             }
+            const stormDmg = Math.max(8, Math.round((stats.baseAttack + stats.agility * 2.2) * tierMult * 0.42 * storm.ambushMult * this.getSkillPowerMult('f')));
+            this.animalSystem?.handlePlayerAttack(storm.targetPos, new THREE.Vector3(0, 0, 1), storm.radius, stormDmg, { is360: true });
           }
         }
       }
@@ -9787,6 +9873,8 @@ export class GameEngine {
                   );
                 }
               }
+              const finDmg = Math.max(18, Math.round((stats.baseAttack + stats.agility * 2.8) * tierMult * 1.95 * storm.ambushMult));
+              this.animalSystem?.handlePlayerAttack(centerTarget, new THREE.Vector3(0, 0, 1), storm.radius + 0.5, finDmg, { is360: true, isCrit: true });
             }
           }
 
@@ -11847,6 +11935,8 @@ export class GameEngine {
         const rawDmg = isContinuousTick ? fullSpellDmg * 0.28 : fullSpellDmg * 0.52;
         const finalDmg = Math.max(4, Math.round(isCrit ? rawDmg * 1.85 : rawDmg));
         let totalHitDmg = 0;
+
+        this.animalSystem?.handlePlayerAttack(origin, fwd, beamLength + 1.2, finalDmg, { coneDot: 0.92, isCrit });
 
         this.enemies.forEach((enemy) => {
           if (enemy.data.isDead) return;
@@ -14194,6 +14284,12 @@ export class GameEngine {
         }
       }
     });
+
+    this.animalSystem?.handlePlayerAttack(this.playerPos, playerForward, effectiveRange, finalDmg, {
+      is360: params.is360,
+      coneDot: params.coneAngle ?? -0.35,
+      isCrit,
+    });
   }
 
   // --- Warrior & Hunter Combat Actions & Skills ---
@@ -14490,6 +14586,8 @@ export class GameEngine {
             this.spawnSparks(enemy.mesh.position, 0xfbbf24, 8, 3.5);
           }
         });
+        const dashDmg = Math.round(stats.baseAttack * 0.75 + stats.baseDefense * 0.8);
+        this.animalSystem?.handleProjectileHit(this.playerPos, 3.2, dashDmg, this.playerPos, false);
       }, 100);
 
       this.callbacks.onAddFloatingText('Shield Dash! 🛡️', '#fbbf24', 'info');
@@ -14563,6 +14661,10 @@ export class GameEngine {
           this.damageEnemy(enemy, finalDmg, true, 2.2);
           this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xffaa00, 16, 4.8);
         }
+      });
+      this.animalSystem?.handlePlayerAttack(impactPos, new THREE.Vector3(0, 0, 1), aoeRadius, finalDmg, {
+        is360: true,
+        isCrit: true,
       });
       return stats;
     });
@@ -15164,6 +15266,9 @@ export class GameEngine {
           }
           this.spawnSparks(k.root.position, 0x38bdf8, 8, 3.8);
         }
+      }
+      if (!k.hitEnemyIds.has('__animal_hit') && this.animalSystem?.handleProjectileHit(k.root.position, 1.5, k.damage, this.playerPos, k.isCrit)) {
+        k.hitEnemyIds.add('__animal_hit');
       }
 
       if (k.traveled >= k.maxRange) {
@@ -19435,6 +19540,16 @@ export class GameEngine {
       }
     }
 
+    if (this.animalSystem) {
+      const petHit = this.animalSystem.getNearestPetPrompt(this.playerPos, Boolean(this.boatSystem?.isSailing));
+      if (petHit) {
+        this.setNearbyPrompt(petHit.prompt, () => {
+          this.animalSystem?.petNearestAnimal(this.playerPos);
+        });
+        return;
+      }
+    }
+
     this.setNearbyPrompt(null);
   }
 
@@ -21293,6 +21408,23 @@ export class GameEngine {
         }
       }
 
+      if (!hit && this.animalSystem) {
+        const animalHitRadius = proj.isPiercing ? 2.0 : 1.6;
+        if (!proj.hitEnemyIds?.has('__animal_hit') && this.animalSystem.handleProjectileHit(proj.object.position, animalHitRadius, proj.damage, this.playerPos, proj.isCrit)) {
+          if (proj.hitEnemyIds) {
+            proj.hitEnemyIds.add('__animal_hit');
+          }
+          if (proj.vfxType === 'hunter_arrow' || proj.vfxType === 'hunter_arrow_rain') {
+            soundManager.playArrowHit(proj.isCrit);
+          } else {
+            soundManager.playHit();
+          }
+          if (!proj.isPiercing) {
+            hit = true;
+          }
+        }
+      }
+
       const reachedMaxPiercingDist = Boolean(proj.isPiercing && proj.distanceTraveled !== undefined && proj.distanceTraveled >= 42.0);
 
       if (hit || reachedMaxPiercingDist || proj.lifetime <= 0) {
@@ -21342,6 +21474,9 @@ export class GameEngine {
 
       // Pooled Biome-Locked Weather (snow only in northern snow biome, clean Desa Utama day, fireflies at dusk/night, desert dust)
       this.updateBiomeWeather(delta, elapsed);
+
+      // Update Wildlife Ecosystem (distance culled >125u, throttled 65-125u, full 60FPS <65u)
+      this.animalSystem?.update(delta, elapsed, this.playerPos, this.camera.quaternion, Boolean(this.boatSystem?.isSailing));
     }
 
     // Optimization 1: Dynamic PointLights (Keep only 4 closest lights active, village lanterns active only at night 18:00 - 05:30)
@@ -21832,6 +21967,12 @@ export class GameEngine {
     if (this.boatSystem) {
       this.boatSystem.dispose();
       this.boatSystem = null;
+    }
+
+    // Clean up Wildlife Ecosystem
+    if (this.animalSystem) {
+      this.animalSystem.dispose();
+      this.animalSystem = null;
     }
 
     // Clean up World Editor
