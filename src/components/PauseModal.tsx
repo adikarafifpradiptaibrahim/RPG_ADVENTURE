@@ -72,6 +72,7 @@ interface PauseModalProps {
   onSetTimeOfDay?: (normalizedTime: number) => void;
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
+  onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -95,6 +96,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onSetTimeOfDay,
   onSetCharacterLevel,
   onGrantCraftingPack,
+  onUnlockMountsPets,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -905,6 +907,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 onSetTimeOfDay={onSetTimeOfDay}
                 onSetCharacterLevel={onSetCharacterLevel}
                 onGrantCraftingPack={onGrantCraftingPack}
+                onUnlockMountsPets={onUnlockMountsPets}
               />
             </div>
           )}

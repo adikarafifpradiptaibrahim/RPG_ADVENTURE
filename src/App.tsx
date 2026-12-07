@@ -31,6 +31,9 @@ import {
   GenderType,
   Item,
   MapMarker,
+  MountHudState,
+  MountId,
+  PetId,
   PlayerStats,
   Quest,
   QuickSlotsTuple,
@@ -38,6 +41,7 @@ import {
   SkillSlotKey,
   SubclassId,
 } from './types/game';
+import { MOUNT_CATALOG, PET_CATALOG } from './game/3d/mountPetSystem';
 import {
   MAX_LEVEL,
   SUBCLASS_DEFINITIONS,
@@ -173,7 +177,7 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch { }
     return ['wp_village'];
   });
 
@@ -188,7 +192,7 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (parsed && typeof parsed.id === 'string') return parsed.id;
       }
-    } catch {}
+    } catch { }
     return 'town_sanctuary';
   })());
   const [interiorFading, setInteriorFading] = useState(false);
@@ -257,7 +261,7 @@ export default function App() {
           window.matchMedia('(pointer: coarse)').matches
         );
       }
-    } catch {}
+    } catch { }
     return false;
   });
 
@@ -266,7 +270,7 @@ export default function App() {
       const next = !prev;
       try {
         localStorage.setItem('eldoria_touch_controls', String(next));
-      } catch {}
+      } catch { }
       updateDeviceSettings({
         controls: {
           touchControlMode: getSavedControlMode(),
@@ -384,14 +388,15 @@ export default function App() {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().then(() => {
         lockLandscapeOrientation();
-      }).catch(() => {});
+      }).catch(() => { });
     } else {
-      document.exitFullscreen().catch(() => {});
+      document.exitFullscreen().catch(() => { });
     }
   };
 
   const [boatState, setBoatState] = useState<BoatHudState | null>(null);
   const [dockShopState, setDockShopState] = useState<DockShopState | null>(null);
+  const [mountHudState, setMountHudState] = useState<MountHudState | null>(null);
 
   const isAnyModalOpen =
     !hasStarted ||
@@ -590,6 +595,10 @@ export default function App() {
         activeBuffs: sharedConsumableBuffManager.serialize(),
         ownedBoatTier: boatSave?.ownedBoatTier ?? 'sloop',
         boatPosition: boatSave?.boatPosition,
+        ownedMounts: currentStats.ownedMounts || [],
+        activeMountId: currentStats.activeMountId ?? null,
+        ownedPets: currentStats.ownedPets || [],
+        activePetId: currentStats.activePetId ?? null,
       };
 
       const success = saveRoleProgress(role, roleData);
@@ -655,7 +664,16 @@ export default function App() {
     if (continueRole && savedRole && savedRole.stats) {
       sharedConsumableBuffManager.hydrate(savedRole.activeBuffs);
       const migratedInv = migrateLegacyInventory(savedRole.inventory || [], selectedClass);
-      const sanitizedStats = sanitizePlayerStats(savedRole.stats, selectedClass);
+      const sanitizedStats = sanitizePlayerStats(
+        {
+          ...savedRole.stats,
+          ownedMounts: savedRole.ownedMounts ?? savedRole.stats.ownedMounts,
+          activeMountId: savedRole.activeMountId !== undefined ? savedRole.activeMountId : savedRole.stats.activeMountId,
+          ownedPets: savedRole.ownedPets ?? savedRole.stats.ownedPets,
+          activePetId: savedRole.activePetId !== undefined ? savedRole.activePetId : savedRole.stats.activePetId,
+        },
+        selectedClass
+      );
       const cleanStats = computeGearRecalculatedStats(
         { ...sanitizedStats, gender: resolvedGender },
         migratedInv
@@ -763,6 +781,7 @@ export default function App() {
       } else {
         setBoatState(null);
         setDockShopState(null);
+        setMountHudState(null);
         engineRef.current.resetBoatToStarter();
       }
 
@@ -825,6 +844,7 @@ export default function App() {
       engineRef.current.setMenuMode('gameplay');
       setBoatState(null);
       setDockShopState(null);
+      setMountHudState(null);
       engineRef.current.resetBoatToStarter();
 
       const latestDev = getDeviceSettings();
@@ -856,6 +876,7 @@ export default function App() {
     soundManager.playMenuBGM(1.5);
     if (engineRef.current) {
       engineRef.current.dismountBoat(true);
+      engineRef.current.dismountMountSafely(undefined, true);
       engineRef.current.setPaused(false);
       engineRef.current.clearCombatState();
       engineRef.current.setGameMode('singleplayer');
@@ -864,6 +885,7 @@ export default function App() {
     }
     setBoatState(null);
     setDockShopState(null);
+    setMountHudState(null);
     setMultiplayerPlayers({});
     setIsChatOpen(false);
     setFloatingTexts([]);
@@ -877,6 +899,7 @@ export default function App() {
     soundManager.playMenuBGM(1.5);
     if (engineRef.current) {
       engineRef.current.dismountBoat(true);
+      engineRef.current.dismountMountSafely(undefined, true);
       engineRef.current.setPaused(false);
       engineRef.current.clearCombatState();
       engineRef.current.setGameMode('singleplayer');
@@ -885,6 +908,7 @@ export default function App() {
     }
     setBoatState(null);
     setDockShopState(null);
+    setMountHudState(null);
     setMultiplayerPlayers({});
     setIsChatOpen(false);
     setFloatingTexts([]);
@@ -1017,6 +1041,121 @@ export default function App() {
     };
   }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
 
+  const handleBuyMount = useCallback(
+    (mountId: MountId): { ok: boolean; message: string } => {
+      const spec = MOUNT_CATALOG[mountId];
+      if (!spec) return { ok: false, message: 'Tunggangan tidak ditemukan.' };
+      const curOwned = statsRef.current.ownedMounts || [];
+      if (curOwned.includes(mountId)) {
+        return { ok: true, message: `${spec.nameId} sudah dimiliki!` };
+      }
+      if (statsRef.current.gold < spec.price) {
+        return { ok: false, message: `Gold tidak cukup! Butuh ${spec.price.toLocaleString('id-ID')} Gold.` };
+      }
+      const nextOwned = [...curOwned, mountId];
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        gold: statsRef.current.gold - spec.price,
+        ownedMounts: nextOwned,
+        activeMountId: mountId,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.syncPlayerStats(nextStats);
+      soundManager.playMountSummon(spec.isWolf);
+      addFloatingText(`${spec.icon} ${spec.nameId} Dibeli! Tekan [V] untuk menunggang.`, '#fbbf24', 'crit');
+      setTimeout(() => handleSaveRoleProgress(false, 'buy_mount'), 50);
+      return { ok: true, message: `Berhasil membeli ${spec.nameId}! Tekan [V] kapan saja di ruang terbuka.` };
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleBuyPet = useCallback(
+    (petId: PetId): { ok: boolean; message: string } => {
+      const spec = PET_CATALOG[petId];
+      if (!spec) return { ok: false, message: 'Pet tidak ditemukan.' };
+      const curOwned = statsRef.current.ownedPets || [];
+      if (curOwned.includes(petId)) {
+        return { ok: true, message: `${spec.nameId} sudah diadopsi!` };
+      }
+      if (statsRef.current.gold < spec.price) {
+        return { ok: false, message: `Gold tidak cukup! Butuh ${spec.price.toLocaleString('id-ID')} Gold.` };
+      }
+      const nextOwned = [...curOwned, petId];
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        gold: statsRef.current.gold - spec.price,
+        ownedPets: nextOwned,
+        activePetId: petId,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.syncPlayerStats(nextStats);
+      soundManager.playLevelUp();
+      addFloatingText(`${spec.icon} ${spec.nameId} kini menemanimu! (${spec.passiveBadgeId})`, '#38bdf8', 'crit');
+      setTimeout(() => handleSaveRoleProgress(false, 'buy_pet'), 50);
+      return { ok: true, message: `Berhasil mengadopsi ${spec.nameId}!` };
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleSelectMount = useCallback(
+    (mountId: MountId) => {
+      if (!(statsRef.current.ownedMounts || []).includes(mountId)) return;
+      const spec = MOUNT_CATALOG[mountId];
+      const nextStats: PlayerStats = { ...statsRef.current, activeMountId: mountId };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.syncPlayerStats(nextStats);
+      addFloatingText(`${spec.icon} Tunggangan aktif: ${spec.nameId}`, '#fbbf24', 'info');
+      setTimeout(() => handleSaveRoleProgress(false), 50);
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleSelectPet = useCallback(
+    (petId: PetId | null) => {
+      if (petId && !(statsRef.current.ownedPets || []).includes(petId)) return;
+      const nextStats: PlayerStats = { ...statsRef.current, activePetId: petId };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.syncPlayerStats(nextStats);
+      if (petId) {
+        const spec = PET_CATALOG[petId];
+        addFloatingText(`${spec.icon} Pet aktif: ${spec.nameId}`, '#38bdf8', 'info');
+      } else {
+        addFloatingText('🐾 Pet diistirahatkan sementara.', '#94a3b8', 'info');
+      }
+      setTimeout(() => handleSaveRoleProgress(false), 50);
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleDevUnlockMountsPets = useCallback(() => {
+    if (!hasStarted) {
+      return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+    }
+    const allMounts: MountId[] = ['meadow_steed', 'royal_warhorse', 'frost_direwolf'];
+    const allPets: PetId[] = ['ember_fox', 'arcane_owl', 'ember_drake'];
+    const nextStats: PlayerStats = {
+      ...statsRef.current,
+      ownedMounts: allMounts,
+      activeMountId: statsRef.current.activeMountId ?? 'royal_warhorse',
+      ownedPets: allPets,
+      activePetId: statsRef.current.activePetId ?? 'ember_fox',
+    };
+    setStats(nextStats);
+    statsRef.current = nextStats;
+    engineRef.current?.syncPlayerStats(nextStats);
+    soundManager.playMountSummon(false);
+    addFloatingText('🐎 Seluruh 3 Mount & 3 Pet Terbuka! Tekan [V] untuk menunggang.', '#34d399', 'crit');
+    setTimeout(() => handleSaveRoleProgress(false, 'dev_unlock_mounts_pets'), 50);
+    return {
+      ok: true,
+      message: 'Berhasil membuka 3 Tunggangan & 3 Peliharaan! Tekan [V] untuk langsung menunggang atau atur di tab [C] Mount & Pet.',
+    };
+  }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
+
   const getDevDebugTelemetry = useCallback(() => {
     return engineRef.current?.getDevDebugTelemetry() ?? null;
   }, []);
@@ -1026,7 +1165,7 @@ export default function App() {
   }, []);
 
   const subscribeSkillCooldowns = useCallback((listener: () => void) => {
-    return engineRef.current?.subscribeCooldownUpdates(listener) ?? (() => {});
+    return engineRef.current?.subscribeCooldownUpdates(listener) ?? (() => { });
   }, []);
 
   const getStealthState = useCallback(() => {
@@ -1109,7 +1248,7 @@ export default function App() {
         promptActionRef.current = action;
         setNearbyPrompt((prev) => (prev === prompt ? prev : prompt));
       },
-      onEnemyStatsUpdate: () => {},
+      onEnemyStatsUpdate: () => { },
       onBossEncounter: (active, name, hp, maxHp, title, combatActive, bossLevel) => {
         setBossState((prev) => {
           if (
@@ -1189,6 +1328,15 @@ export default function App() {
           document.exitPointerLock?.();
         }
       },
+      onMountHudChange: (st) => {
+        setMountHudState(st);
+      },
+      onOpenStableShop: () => {
+        setShopState({ isOpen: true, shopId: 'stable' });
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+      },
       onInteriorFadeChange: (fadingOut) => {
         setInteriorFading(fadingOut);
       },
@@ -1219,7 +1367,7 @@ export default function App() {
           const next = [...prev, id];
           try {
             localStorage.setItem('eldoria_unlocked_checkpoints', JSON.stringify(next));
-          } catch {}
+          } catch { }
           return next;
         });
       },
@@ -2181,14 +2329,13 @@ export default function App() {
       style={
         !hasStarted
           ? {
-              background:
-                'radial-gradient(ellipse 75% 52% at 50% 48%, rgba(147, 197, 253, 0.18) 0%, rgba(19, 27, 51, 0) 68%), linear-gradient(180deg, #131b33 0%, #1f2b4d 54%, #131b33 100%)',
-            }
+            background:
+              'radial-gradient(ellipse 75% 52% at 50% 48%, rgba(147, 197, 253, 0.18) 0%, rgba(19, 27, 51, 0) 68%), linear-gradient(180deg, #131b33 0%, #1f2b4d 54%, #131b33 100%)',
+          }
           : undefined
       }
-      className={`relative w-full h-[100dvh] overflow-hidden bg-stone-950 select-none ${
-        isMobileUi ? 'is-mobile-ui' : ''
-      } ${isMobileLandscape ? 'is-mobile-landscape' : ''}`}
+      className={`relative w-full h-[100dvh] overflow-hidden bg-stone-950 select-none ${isMobileUi ? 'is-mobile-ui' : ''
+        } ${isMobileLandscape ? 'is-mobile-landscape' : ''}`}
     >
       {/* 3D WebGL Canvas Viewport - Strictly isolated at base layer (z-index: 0) */}
       <div
@@ -2361,11 +2508,11 @@ export default function App() {
             multiplayerInfo={
               gameMode === 'multiplayer' && multiplayerConfig
                 ? {
-                    isConnected: multiplayerClient.isConnectedStatus(),
-                    roomName: multiplayerConfig.roomName,
-                    onlineCount: Object.keys(multiplayerPlayers).length + 1,
-                    playerName: multiplayerConfig.playerName,
-                  }
+                  isConnected: multiplayerClient.isConnectedStatus(),
+                  roomName: multiplayerConfig.roomName,
+                  onlineCount: Object.keys(multiplayerPlayers).length + 1,
+                  playerName: multiplayerConfig.playerName,
+                }
                 : undefined
             }
             onToggleChat={() => {
@@ -2390,6 +2537,8 @@ export default function App() {
             boatState={boatState}
             onToggleBoatFullSail={() => engineRef.current?.toggleBoatFullSail()}
             onDismountBoat={() => engineRef.current?.dismountBoat()}
+            mountHudState={mountHudState}
+            onToggleMount={() => engineRef.current?.togglePlayerMount()}
           />
 
           {/* Spectator Freecam HUD & Speed Controls Overlay */}
@@ -2448,6 +2597,8 @@ export default function App() {
                 quickSlots={quickSlots}
                 inventory={inventory}
                 onTriggerQuickSlot={handleTriggerQuickSlot}
+                mountHudState={boatState?.isSailing ? null : mountHudState}
+                onToggleMount={() => engineRef.current?.togglePlayerMount()}
               />
             </div>
           )}
@@ -2475,6 +2626,8 @@ export default function App() {
         onUpgradeSkill={handleUpgradeSkill}
         onChangeGender={handleChangeGender}
         onSelectSubclass={handleSelectSubclass}
+        onSelectMount={handleSelectMount}
+        onSelectPet={handleSelectPet}
       />
 
       <QuestModal
@@ -2522,6 +2675,14 @@ export default function App() {
         onCraftWeapon={handleCraftWeapon}
         onCookRecipe={handleCookRecipe}
         onEnhanceItem={handleEnhanceItem}
+        ownedMounts={stats.ownedMounts || []}
+        activeMountId={stats.activeMountId ?? null}
+        ownedPets={stats.ownedPets || []}
+        activePetId={stats.activePetId ?? null}
+        onBuyMount={handleBuyMount}
+        onBuyPet={handleBuyPet}
+        onSelectMount={handleSelectMount}
+        onSelectPet={handleSelectPet}
       />
 
       {dockShopState?.isOpen && (
@@ -2659,6 +2820,7 @@ export default function App() {
         onSetTimeOfDay={handleDevSetTimeOfDay}
         onSetCharacterLevel={handleDevSetCharacterLevel}
         onGrantCraftingPack={handleDevGrantCraftingPack}
+        onUnlockMountsPets={handleDevUnlockMountsPets}
       />
 
       {/* Graphics & Performance Settings Modal (Optimization for Low-End PCs) */}
@@ -2685,6 +2847,7 @@ export default function App() {
         onSetTimeOfDay={handleDevSetTimeOfDay}
         onSetCharacterLevel={handleDevSetCharacterLevel}
         onGrantCraftingPack={handleDevGrantCraftingPack}
+        onUnlockMountsPets={handleDevUnlockMountsPets}
       />
 
       <DevDebugOverlay
@@ -2753,7 +2916,7 @@ export default function App() {
                     await document.documentElement.requestFullscreen();
                   }
                   await lockLandscapeOrientation();
-                } catch {}
+                } catch { }
               }}
               className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-stone-950 font-black text-sm shadow-xl active:scale-95 transition cursor-pointer"
             >
@@ -2775,9 +2938,8 @@ export default function App() {
       {/* Smooth 0.35s GTA Interior Transition Blackout Overlay */}
       <div
         aria-hidden="true"
-        className={`fixed inset-0 z-[120] bg-black pointer-events-none transition-opacity duration-[350ms] ease-in-out ${
-          interiorFading ? 'opacity-100' : 'opacity-0'
-        }`}
+        className={`fixed inset-0 z-[120] bg-black pointer-events-none transition-opacity duration-[350ms] ease-in-out ${interiorFading ? 'opacity-100' : 'opacity-0'
+          }`}
       />
     </div>
   );

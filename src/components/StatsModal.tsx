@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { GenderType, PlayerStats, SkillSlotKey, SubclassId } from '../types/game';
+import { GenderType, MountId, PetId, PlayerStats, SkillSlotKey, SubclassId } from '../types/game';
+import { MOUNT_LIST, PET_LIST } from '../game/3d/mountPetSystem';
 import { X, Plus, Sparkles, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { soundManager } from '../game/audio';
 import {
@@ -26,6 +27,8 @@ interface StatsModalProps {
   onUpgradeSkill?: (slot: SkillSlotKey) => void;
   onChangeGender?: (gender: GenderType) => void;
   onSelectSubclass?: (subclass: SubclassId) => void;
+  onSelectMount?: (mountId: MountId) => void;
+  onSelectPet?: (petId: PetId | null) => void;
 }
 
 export const StatsModal: React.FC<StatsModalProps> = ({
@@ -36,8 +39,10 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   onUpgradeSkill,
   onChangeGender,
   onSelectSubclass,
+  onSelectMount,
+  onSelectPet,
 }) => {
-  const [activeTab, setActiveTab] = useState<'stats' | 'skills' | 'subclass'>('stats');
+  const [activeTab, setActiveTab] = useState<'stats' | 'skills' | 'subclass' | 'collection'>('stats');
 
   if (!isOpen) return null;
 
@@ -136,6 +141,18 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                   Baru
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('collection')}
+              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer border ${
+                activeTab === 'collection'
+                  ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200 shadow'
+                  : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <span>🐎 Mount & Pet</span>
             </button>
           </div>
         </div>
@@ -477,7 +494,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 })}
               </div>
             </>
-          ) : (
+          ) : activeTab === 'subclass' ? (
             <div className="space-y-4">
               {/* Subclass Unlock Banner */}
               <div
@@ -574,6 +591,107 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                           {isActive ? '✓ Aktif' : isSubclassUnlocked ? 'Pilih Jalur' : 'Terkunci'}
                         </button>
                       </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/40 via-stone-900 to-stone-900 border border-amber-500/35">
+                <h3 className="text-sm font-black text-amber-200">🐎 Tunggangan & 🐾 Peliharaan</h3>
+                <p className="text-[11px] text-stone-400 mt-0.5">
+                  Pilih tunggangan aktif (tekan [V] untuk naik/turun) atau atur pet pendamping berpasif unik. Kunjungi Bapak Raka di padang timur Desa Utama untuk membeli lainnya.
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300">Koleksi Tunggangan</div>
+                {MOUNT_LIST.map((m) => {
+                  const owned = (stats.ownedMounts || []).includes(m.id);
+                  const active = stats.activeMountId === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                        active
+                          ? 'bg-amber-950/35 border-amber-400/70'
+                          : 'bg-stone-900/70 border-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-2xl shrink-0">{m.icon}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-stone-100 truncate">{m.nameId}</div>
+                          <div className="text-[11px] text-emerald-300 truncate">{m.bonusBadgeId}</div>
+                        </div>
+                      </div>
+                      {owned ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundManager.playMenuClick();
+                            onSelectMount?.(m.id);
+                          }}
+                          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                            active
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
+                              : 'bg-amber-500 hover:bg-amber-400 text-stone-950'
+                          }`}
+                        >
+                          {active ? '✓ Aktif' : 'Pilih'}
+                        </button>
+                      ) : (
+                        <span className="shrink-0 text-[11px] font-semibold text-stone-500">
+                          🔒 {m.price.toLocaleString('id-ID')} G
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-cyan-300">Peliharaan Pendamping</div>
+                {PET_LIST.map((p) => {
+                  const owned = (stats.ownedPets || []).includes(p.id);
+                  const active = stats.activePetId === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                        active
+                          ? 'bg-cyan-950/35 border-cyan-400/70'
+                          : 'bg-stone-900/70 border-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-2xl shrink-0">{p.icon}</span>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-stone-100 truncate">{p.nameId}</div>
+                          <div className="text-[11px] text-cyan-300 truncate">{p.passiveBadgeId}</div>
+                        </div>
+                      </div>
+                      {owned ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundManager.playMenuClick();
+                            onSelectPet?.(active ? null : p.id);
+                          }}
+                          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                            active
+                              ? 'bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-400/40'
+                              : 'bg-cyan-500 hover:bg-cyan-400 text-stone-950'
+                          }`}
+                        >
+                          {active ? 'Istirahatkan' : 'Panggil'}
+                        </button>
+                      ) : (
+                        <span className="shrink-0 text-[11px] font-semibold text-stone-500">
+                          🔒 {p.price.toLocaleString('id-ID')} G
+                        </span>
+                      )}
                     </div>
                   );
                 })}

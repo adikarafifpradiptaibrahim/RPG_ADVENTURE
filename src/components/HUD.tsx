@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   BoatHudState,
+  MountHudState,
   PlayerStats,
   Quest,
   FloatingText,
@@ -140,6 +141,8 @@ interface HUDProps {
   boatState?: BoatHudState | null;
   onToggleBoatFullSail?: () => void;
   onDismountBoat?: () => void;
+  mountHudState?: MountHudState | null;
+  onToggleMount?: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -217,6 +220,8 @@ export const HUD: React.FC<HUDProps> = ({
   boatState = null,
   onToggleBoatFullSail,
   onDismountBoat,
+  mountHudState = null,
+  onToggleMount,
 }) => {
   const { isMobileUi } = useMobileViewport();
   const [dayNight, setDayNight] = useState(() => getSharedDayNightSystem().getState());
@@ -1216,6 +1221,33 @@ export const HUD: React.FC<HUDProps> = ({
                   );
                 })}
               </div>
+            )}
+            {mountHudState?.hasMount && onToggleMount && (
+              <button
+                type="button"
+                disabled={!mountHudState.canMountNow && !mountHudState.isMounted}
+                onClick={() => onToggleMount()}
+                title={`${mountHudState.activeMountName} (+${mountHudState.speedBonusPct}% Kec.) [V]`}
+                className={`pointer-events-auto h-12 px-3 rounded-2xl border flex items-center gap-1.5 font-bold text-xs shadow-2xl transition active:scale-95 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  mountHudState.isMounted
+                    ? 'border-amber-300 bg-gradient-to-b from-amber-500 to-amber-600 text-stone-950 shadow-amber-500/35'
+                    : 'border-amber-500/50 bg-stone-950/90 hover:bg-stone-900 text-amber-200'
+                }`}
+              >
+                <span className="text-base leading-none">
+                  {mountHudState.activeMountId === 'frost_direwolf'
+                    ? '🐺'
+                    : mountHudState.activeMountId === 'royal_warhorse'
+                      ? '🦄'
+                      : '🐎'}
+                </span>
+                <div className="flex flex-col items-start leading-tight">
+                  <span className="text-[11px] font-extrabold">
+                    {mountHudState.isMounted ? 'Turun' : 'Mount'}
+                  </span>
+                  <span className="text-[9px] font-mono opacity-80">[V]</span>
+                </div>
+              </button>
             )}
             <SkillBar
               stats={stats}

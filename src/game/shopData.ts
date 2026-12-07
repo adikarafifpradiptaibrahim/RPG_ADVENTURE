@@ -12,7 +12,7 @@ import {
   resolveConsumableItem,
 } from './consumableSystem';
 
-export type ShopId = 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic';
+export type ShopId = 'blacksmith' | 'potions' | 'equipment' | 'general' | 'mystic' | 'stable';
 
 export interface ShopItem {
   item: Item;
@@ -648,6 +648,17 @@ export const SHOPS: Record<ShopId, ShopConfig> = {
         tag: 'Senjata Rahasia',
       },
     ],
+  },
+  stable: {
+    id: 'stable',
+    title: 'Kandang Kuda & Peliharaan Eldoria',
+    subtitle: 'Tunggangan Tangkas & Pet Pendamping Berpasif Unik',
+    npcName: 'Raka (Kandang)',
+    npcRole: 'Pengurus Kandang & Pelatih Satwa',
+    avatarIcon: '🐎',
+    greeting: 'Selamat datang di Kandang Eldoria! Pilih tunggangan cepat untuk perjalanan jauh atau peliharaan setia untuk menemanimu bertarung!',
+    location: 'Padang Rumput Timur Desa Utama Eldoria',
+    items: [],
   },
 };
 

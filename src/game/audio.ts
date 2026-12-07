@@ -3425,6 +3425,57 @@ export class SoundManager {
       });
     }
   }
+
+  /** Crisp saddle/horn call when summoning a mount or frost wolf */
+  public playMountSummon(isWolf = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const notes = isWolf ? [392.0, 523.25] : [329.63, 440.0, 587.33];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + idx * 0.055;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = isWolf ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    });
+  }
+
+  /** Light throttled hoofbeat / wolf paw step during gallop or trot */
+  public playMountHoofStep(isSprint = false, isWolf = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    this.playNoiseBurst({
+      duration: isWolf ? 0.045 : 0.055,
+      gain: isSprint ? 0.08 : 0.05,
+      filterType: 'lowpass',
+      freqStart: isWolf ? 420 : 320,
+      freqEnd: isWolf ? 160 : 120,
+    });
+    if (!isWolf) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isSprint ? 135 : 108, now);
+      osc.frequency.exponentialRampToValueAtTime(58, now + 0.05);
+      gain.gain.setValueAtTime(isSprint ? 0.07 : 0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+  }
 }
 
 export const soundManager = new SoundManager();

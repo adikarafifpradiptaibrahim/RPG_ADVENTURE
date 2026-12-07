@@ -41,6 +41,7 @@ export interface DeveloperSettingsSectionProps {
   onSetTimeOfDay?: (normalizedTime: number) => void;
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
+  onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
 }
 
 interface ToggleRowProps {
@@ -107,6 +108,7 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
   onSetTimeOfDay,
   onSetCharacterLevel,
   onGrantCraftingPack,
+  onUnlockMountsPets,
 }) => {
   const [settings, setSettings] = useState<DevTestingSettings>(() => getDevTestingSettings());
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -458,6 +460,19 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
             className="w-full rounded-lg border border-amber-500/50 bg-amber-950/60 hover:bg-amber-900/70 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-2 text-xs font-bold text-amber-200 transition cursor-pointer flex items-center justify-center gap-2"
           >
             <span>🎁 Beri Paket Bahan Tempa & Resep (+5.000 Gold & Batu Tempa)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={actionsDisabled || !onUnlockMountsPets}
+            onClick={() => {
+              const res = onUnlockMountsPets?.();
+              if (res) showTempFeedback(res.ok, res.message);
+              else showTempFeedback(true, 'Semua Tunggangan & Peliharaan dibuka! Tekan [V] untuk menunggang.');
+            }}
+            className="w-full rounded-lg border border-emerald-500/50 bg-emerald-950/55 hover:bg-emerald-900/70 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-2 text-xs font-bold text-emerald-200 transition cursor-pointer flex items-center justify-center gap-2"
+          >
+            <span>🐎 Buka Semua Mount & Pet (Testing)</span>
           </button>
         </div>
       </div>

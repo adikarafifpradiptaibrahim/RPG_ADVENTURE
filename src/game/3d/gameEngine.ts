@@ -3,6 +3,7 @@ import {
   BoatHudState,
   BoatTier,
   CharacterClass,
+  MountHudState,
   EnemyData,
   FloatingText,
   GenderType,
@@ -77,6 +78,7 @@ import { getSolidGroundHeight } from './walkableSurfaceSystem';
 import { getBiomeAt, WATER_LEVEL, isFarOcean, isMainContinentLand } from './worldData';
 import { BoatSystem, BoatCoastDock, BOAT_CARAVEL_COST } from './boatSystem';
 import { AnimalSystem } from './animalSystem';
+import { MountPetSystem } from './mountPetSystem';
 import { DynamicSkySystem } from './skyDomeSystem';
 import { PostProcessingManager } from '../postProcessing';
 import { BossManager } from '../BossManager';
@@ -261,6 +263,8 @@ export interface GameEngineCallbacks {
   onSettlementCheckpointChange?: (settlementId: string, settlementName: string) => void;
   onPreviewRoleSelected?: (role: 'warrior' | 'mage' | 'rogue') => void;
   onBoatStateChange?: (boatState: BoatHudState | null) => void;
+  onMountHudChange?: (mountState: MountHudState) => void;
+  onOpenStableShop?: () => void;
   onOpenDockShop?: (dock: {
     harborId: string;
     harborNameId: string;
@@ -361,6 +365,8 @@ export class GameEngine {
   private cameraBoatZoom = 0;
   private boatSystem: BoatSystem | null = null;
   private animalSystem: AnimalSystem | null = null;
+  private mountPetSystem: MountPetSystem | null = null;
+  private lastMountBobY = 0;
   private lastBoatHudEmitMs = 0;
   private lastBoatSailingEmit = false;
   private pendingSavedBoatTier: BoatTier | null = null;
@@ -708,6 +714,19 @@ export class GameEngine {
     Object.assign(this.currentStats, stats);
     if (typeof stats.level === 'number') {
       this.playerLevel = stats.level;
+    }
+    if (
+      stats.ownedMounts !== undefined ||
+      stats.activeMountId !== undefined ||
+      stats.ownedPets !== undefined ||
+      stats.activePetId !== undefined
+    ) {
+      this.mountPetSystem?.syncOwnershipState({
+        ownedMounts: this.currentStats.ownedMounts,
+        activeMountId: this.currentStats.activeMountId,
+        ownedPets: this.currentStats.ownedPets,
+        activePetId: this.currentStats.activePetId,
+      });
     }
     if (stats.gender && stats.gender !== prevGender) {
       this.playerGender = stats.gender;
@@ -2269,6 +2288,7 @@ export class GameEngine {
     }
     this.initBoatSystem();
     this.initAnimalSystem();
+    this.initMountPetSystem();
 
     this.isWorldLoaded = true;
   }
@@ -2529,6 +2549,7 @@ export class GameEngine {
     }
     this.initBoatSystem();
     this.initAnimalSystem();
+    this.initMountPetSystem();
 
     // Daftarkan provider snapshot aktif agar toggle "Simpan Cache Dunia" di Pengaturan langsung menyimpan instan!
     registerActiveWorldSnapshotProvider(() => this.captureCurrentWorldSnapshot(terrainGridSpec));
@@ -2752,7 +2773,9 @@ export class GameEngine {
             );
           });
           this.callbacks.onUpdateStats((stats) => {
-            const { nextStats, levelsGained, newLevel } = grantPlayerExp(stats, reward.exp, reward.gold);
+            const petExpMult = this.mountPetSystem?.getActivePetBonuses().expMult ?? 1;
+            const gainedExp = Math.round(reward.exp * petExpMult);
+            const { nextStats, levelsGained, newLevel } = grantPlayerExp(stats, gainedExp, reward.gold);
             if (levelsGained > 0) {
               soundManager.playLevelUp();
               this.callbacks.onAddFloatingText(`LEVEL UP! Level ${newLevel}`, '#ffd700', 'crit');
@@ -2852,6 +2875,7 @@ export class GameEngine {
 
   public boardBoat(): boolean {
     if (!this.boatSystem || this.boatSystem.isSailing || this.world?.interiorManager?.activeRoom) return false;
+    this.dismountMountSafely(undefined, true);
     if (!this.boatSystem.boardBoat()) return false;
     this.isSwimming = false;
     this.isWadingWater = false;
@@ -2945,9 +2969,66 @@ export class GameEngine {
     if (this.boatSystem?.isSailing) {
       this.dismountBoat(true);
     }
+    this.dismountMountSafely(undefined, true);
     this.boatSystem?.resetToStarter();
     this.lastBoatSailingEmit = false;
     this.callbacks.onBoatStateChange?.(null);
+  }
+
+  private initMountPetSystem(): void {
+    if (this.mountPetSystem || !this.scene || !this.world?.exteriorWorldGroup) return;
+    this.mountPetSystem = new MountPetSystem({
+      scene: this.scene,
+      parentGroup: this.world.exteriorWorldGroup,
+      getTerrainHeight: (x, z) => getProceduralTerrainHeight(x, z),
+      onOpenStableShop: () => this.callbacks.onOpenStableShop?.(),
+      onMountHudChange: (st) => this.callbacks.onMountHudChange?.(st),
+      onToast: (msg, color) => this.callbacks.onAddFloatingText(msg, color || '#fbbf24', 'info'),
+    });
+    this.mountPetSystem.syncOwnershipState({
+      ownedMounts: this.currentStats.ownedMounts,
+      activeMountId: this.currentStats.activeMountId,
+      ownedPets: this.currentStats.ownedPets,
+      activePetId: this.currentStats.activePetId,
+    });
+  }
+
+  public resetRiderLimbPose(): void {
+    this.lastMountBobY = 0;
+    if (!this.playerMesh) return;
+    if (this.playerMesh.group) {
+      this.playerMesh.group.position.copy(this.playerPos);
+    }
+    if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(0, 0, 0);
+    if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(0, 0, 0);
+    if (this.playerMesh.leftKnee) this.playerMesh.leftKnee.rotation.x = 0;
+    if (this.playerMesh.rightKnee) this.playerMesh.rightKnee.rotation.x = 0;
+    if (this.playerMesh.body) this.playerMesh.body.rotation.x = 0;
+    if (this.playerMesh.leftArm) this.playerMesh.leftArm.rotation.set(0, 0, 0);
+    if (this.playerMesh.rightArm) this.playerMesh.rightArm.rotation.set(0, 0, 0);
+  }
+
+  public dismountMountSafely(reasonText?: string, silent = false): boolean {
+    if (!this.mountPetSystem?.isMounted) return false;
+    const did = this.mountPetSystem.dismountMount(reasonText, silent);
+    if (did) {
+      this.resetRiderLimbPose();
+    }
+    return did;
+  }
+
+  public togglePlayerMount(): boolean {
+    if (!this.mountPetSystem || this.isControlsLocked) return false;
+    const wasMounted = this.mountPetSystem.isMounted;
+    const ok = this.mountPetSystem.toggleMount(this.playerPos, this.playerRotationY, {
+      isInInterior: Boolean(this.world?.interiorManager?.activeRoom),
+      isSailing: Boolean(this.boatSystem?.isSailing),
+      isSwimming: this.isSwimming,
+    });
+    if (wasMounted && !this.mountPetSystem.isMounted) {
+      this.resetRiderLimbPose();
+    }
+    return ok;
   }
 
   private tryBoatOrDockInteract(): boolean {
@@ -5022,6 +5103,7 @@ export class GameEngine {
     if (this.boatSystem?.isSailing) {
       this.dismountBoat(true);
     }
+    this.dismountMountSafely(undefined, true);
     if (this.world?.interiorManager?.activeRoom) {
       this.world.interiorManager.setActiveRoom(null);
       if (this.world.exteriorWorldGroup) {
@@ -5566,6 +5648,13 @@ export class GameEngine {
       if (!this.world?.interiorManager?.activeRoom && this.tryBoatOrDockInteract()) {
         return;
       }
+      if (this.mountPetSystem && !this.world?.interiorManager?.activeRoom) {
+        const stableHit = this.mountPetSystem.getNearestInteractable(this.playerPos, false, Boolean(this.boatSystem?.isSailing));
+        if (stableHit) {
+          stableHit.action();
+          return;
+        }
+      }
       if (!this.world?.interiorManager?.activeRoom && this.animalSystem?.petNearestAnimal(this.playerPos)) {
         return;
       }
@@ -5598,6 +5687,10 @@ export class GameEngine {
       }
     } else if (key === 't' || code === 'keyt') {
       this.switchHunterWeapon();
+    } else if (key === 'v' || code === 'keyv') {
+      if (!e.repeat) {
+        this.togglePlayerMount();
+      }
     }
   };
 
@@ -6359,6 +6452,7 @@ export class GameEngine {
     const interiorMgr = this.world?.interiorManager;
     if (!interiorMgr || this.isTransitioningInterior) return;
 
+    this.dismountMountSafely(undefined, true);
     this.isTransitioningInterior = true;
     this.interiorAutoDwellTimer = 0;
     this.activeInteriorPortal = null;
@@ -12088,6 +12182,7 @@ export class GameEngine {
   public startStarfallCasting(overrideTargetPos?: THREE.Vector3) {
     if (this.isControlsLocked || this.isCasting || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'mage') return;
+    this.dismountMountSafely('⚔️ Turun otomatis untuk merapal mantra!');
 
     const cdCheck = this.skillCooldownsManager.canUse('mage_f', this.isZeroCd());
     if (!cdCheck.ok) {
@@ -12464,6 +12559,7 @@ export class GameEngine {
   public startAimGlacialBarrage() {
     if (this.isControlsLocked || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'mage') return;
+    this.dismountMountSafely();
     if (this.isAimGlacialActive && this.activeGlacialVfx) return;
 
     const cdCheck = this.skillCooldownsManager.canUse('mage_q', this.isZeroCd());
@@ -13165,6 +13261,7 @@ export class GameEngine {
   public startAimAstralEagle() {
     if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'bow') return;
+    this.dismountMountSafely();
 
     const cdCheck = this.skillCooldownsManager.canUse('rogue_bow_q', this.isZeroCd());
     if (!cdCheck.ok) {
@@ -13385,6 +13482,7 @@ export class GameEngine {
   public startAimArrowVolley() {
     if (this.isControlsLocked || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'bow') return;
+    this.dismountMountSafely();
     if (this.isAimingArrowVolley) return;
     const cdCheck = this.skillCooldownsManager.canUse('rogue_bow_f', this.isZeroCd());
     if (!cdCheck.ok) {
@@ -14295,6 +14393,7 @@ export class GameEngine {
   // --- Warrior & Hunter Combat Actions & Skills ---
   public startBasicAttack() {
     if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
+    this.dismountMountSafely();
 
     // Pemburu (Hunter) Bow Tap-or-Hold Charge Handler (izinkan tembakan cepat tanpa deadlock oleh pose follow-through)
     if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
@@ -14893,6 +14992,7 @@ export class GameEngine {
 
   public castSkill(skillSlot: 1 | 2 | 3 | 4) {
     if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
+    this.dismountMountSafely();
     // Hanya Basic Attack, Skill Q (1), & Ultimate F (4) menghunus senjata; Dash (2) & Bom Asap (3) universal Dual Mode + Handless
     if (this.charClass === 'rogue' && (skillSlot === 1 || skillSlot === 4)) {
       this.unsheatheHunterWeapon();
@@ -16390,6 +16490,7 @@ export class GameEngine {
   public castCahayaSuci() {
     if (this.isControlsLocked || this.isCasting || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'mage') return;
+    this.dismountMountSafely();
 
     const cdCheck = this.skillCooldownsManager.canUse('mage_r', this.isZeroCd());
     if (!cdCheck.ok) {
@@ -16488,15 +16589,16 @@ export class GameEngine {
         this.attackType = null;
         this.attackTimer = 0;
       }
+      const mountJumpMult = this.mountPetSystem?.getActiveMountJumpMult() ?? 1.0;
       if (this.charClass === 'warrior') {
-        this.playerVel.y = 8.2;
+        this.playerVel.y = 8.2 * mountJumpMult;
         this.spawnFootstepVfx('dust');
         soundManager.playSkillLompat();
       } else if (this.charClass === 'mage') {
-        this.playerVel.y = 9.2; // Floaty celestial leap
+        this.playerVel.y = 9.2 * mountJumpMult; // Floaty celestial leap
         this.spawnShockwaveRing(this.playerPos, 0x38bdf8, 2.0, 0.35);
       } else if (this.charClass === 'rogue') {
-        this.playerVel.y = 9.8; // Acrobatic ninja jump
+        this.playerVel.y = 9.8 * mountJumpMult; // Acrobatic ninja jump
         this.spawnFootstepVfx('shadow');
         soundManager.playDash();
       }
@@ -16551,18 +16653,19 @@ export class GameEngine {
     } else if (
       allowWeaponPassive &&
       !effectiveCrit &&
-      buffs.critChanceBonus > 0 &&
-      Math.random() < buffs.critChanceBonus
+      (buffs.critChanceBonus + (this.mountPetSystem?.getActivePetBonuses().critBonus ?? 0)) > 0 &&
+      Math.random() < (buffs.critChanceBonus + (this.mountPetSystem?.getActivePetBonuses().critBonus ?? 0))
     ) {
       effectiveCrit = true;
     }
 
+    const petAtkMult = this.mountPetSystem?.getActivePetBonuses().atkMult ?? 1.0;
     const totalCritBonus = effectiveCrit
       ? 1 + (setBonus?.critDamageBonus || 0) + (buffs.critDamageBonus || 0)
       : 1.0;
     const scaledRawDamage = this.devSettings.superDamage
       ? rawDamage * 10
-      : rawDamage * templarBonus * critSurgeMult * totalCritBonus * buffs.atkMult;
+      : rawDamage * templarBonus * critSurgeMult * totalCritBonus * buffs.atkMult * petAtkMult;
 
     const pierceRatio = setBonus?.armorPierceBonus ? Math.max(0, 1 - setBonus.armorPierceBonus) : 1.0;
     const defense = enemy.data.defense * pierceRatio;
@@ -16670,11 +16773,13 @@ export class GameEngine {
       soundManager.playEnemyDeath();
     }
 
-    // Reward EXP and Gold using Lv. 1-100 progression curve
+    // Reward EXP and Gold using Lv. 1-100 progression curve + Arcane Owl EXP passive
     this.callbacks.onUpdateStats((stats) => {
+      const petExpMult = this.mountPetSystem?.getActivePetBonuses().expMult ?? 1.0;
+      const scaledExp = Math.round(enemy.data.expReward * petExpMult);
       const { nextStats, levelsGained, newLevel } = grantPlayerExp(
         stats,
-        enemy.data.expReward,
+        scaledExp,
         enemy.data.goldReward
       );
       if (levelsGained > 0) {
@@ -16873,8 +16978,18 @@ export class GameEngine {
       const bob = Math.sin((now - pickup.creationTime) * 0.004) * 0.08;
       pickup.mesh.position.y = pickup.pos.y + bob;
 
-      // Distance check to player
-      const dist = this.playerPos.distanceTo(pickup.mesh.position);
+      // Distance check & Ember Fox 10-unit Auto-Loot Magnet
+      let dist = this.playerPos.distanceTo(pickup.mesh.position);
+      const petAutoLootRadius = this.mountPetSystem?.getActivePetBonuses().autoLootRadius ?? 0;
+      if (petAutoLootRadius > 0 && dist <= petAutoLootRadius && dist >= 2.2) {
+        const pull = Math.min(1, delta * 9.5);
+        pickup.pos.x = THREE.MathUtils.lerp(pickup.pos.x, this.playerPos.x, pull);
+        pickup.pos.y = THREE.MathUtils.lerp(pickup.pos.y, this.playerPos.y + 0.35, pull);
+        pickup.pos.z = THREE.MathUtils.lerp(pickup.pos.z, this.playerPos.z, pull);
+        pickup.mesh.position.x = pickup.pos.x;
+        pickup.mesh.position.z = pickup.pos.z;
+        dist = this.playerPos.distanceTo(pickup.mesh.position);
+      }
       if (dist < 2.6) {
         pickup.collected = true;
         this.callbacks.onAddItem(pickup.item);
@@ -17776,6 +17891,9 @@ export class GameEngine {
       this.activeWaterFlowZ = wInfo.flowDirZ;
 
       const jumpingOut = this.playerVel.y > 0.25 && this.playerPos.y > wInfo.surfaceY - 0.55;
+      if (this.mountPetSystem?.isMounted && (wInfo.depth > 0.68 || this.playerPos.y < WATER_LEVEL - 0.55)) {
+        this.dismountMountSafely('⚠️ Tunggangan berhenti di tepi perairan dalam!', false);
+      }
       if (!this.isSwimming) {
         if (wInfo.depth > 0.85 && this.playerPos.y <= wInfo.surfaceY + 0.15 && !jumpingOut) {
           const entryVelY = this.playerVel.y;
@@ -17841,7 +17959,9 @@ export class GameEngine {
         baseSpeed *= 1 + setMoveBonus;
       }
     }
-    baseSpeed *= activeBuffs.moveSpeedMult;
+    const mountSpeedMult = this.mountPetSystem?.getActiveMountSpeedMult() ?? 1.0;
+    const petSpeedMult = this.mountPetSystem?.getActivePetBonuses().moveSpeedMult ?? 1.0;
+    baseSpeed *= activeBuffs.moveSpeedMult * mountSpeedMult * petSpeedMult;
 
     if (this.speedBuffTimer > 0) {
       this.speedBuffTimer -= delta;
@@ -17883,7 +18003,8 @@ export class GameEngine {
       !this.isChargingAttack
     ) {
       this.isSprinting = true;
-      this.sprintDrainAccum += delta * 12 * activeBuffs.staminaCostMult;
+      const mountStamMult = this.mountPetSystem?.getActiveMountSprintStaminaMult() ?? 1.0;
+      this.sprintDrainAccum += delta * 12 * activeBuffs.staminaCostMult * mountStamMult;
       if (this.sprintDrainAccum >= 1.0) {
         const drain = Math.floor(this.sprintDrainAccum);
         this.sprintDrainAccum -= drain;
@@ -18972,6 +19093,28 @@ export class GameEngine {
     }
     } // end land vs swim pose branch
 
+    // Mounted Rider Seating Pose (keeps ground playerPos.y steady & prevents stuck sit pose on dismount)
+    if (this.mountPetSystem?.isMounted && !this.isSwimming && this.playerMesh) {
+      const saddleY = this.mountPetSystem.getSaddleOffsetY();
+      this.playerMesh.group.position.set(
+        this.playerPos.x,
+        this.playerPos.y + saddleY + this.lastMountBobY,
+        this.playerPos.z
+      );
+      this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+      if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(-0.82, 0, -0.34);
+      if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(-0.82, 0, 0.34);
+      if (this.playerMesh.leftKnee) this.playerMesh.leftKnee.rotation.x = 0.62;
+      if (this.playerMesh.rightKnee) this.playerMesh.rightKnee.rotation.x = 0.62;
+      if (!this.isAttacking && this.playerMesh.leftArm && this.playerMesh.rightArm) {
+        this.playerMesh.leftArm.rotation.set(-0.62, 0.16, 0.14);
+        this.playerMesh.rightArm.rotation.set(-0.62, -0.16, -0.14);
+      }
+      if (this.playerMesh.body) {
+        this.playerMesh.body.rotation.x = this.isSprinting && isMoving ? 0.14 : 0;
+      }
+    }
+
     // Warrior Dynamic Charge Attack Stance & Resource Loop (disabled while swimming)
     if (!this.isSwimming && this.charClass === 'warrior' && this.isChargingAttack) {
       this.chargeTimer += delta;
@@ -19285,7 +19428,8 @@ export class GameEngine {
 
       let auraGain = 0;
       if (this.charClass === 'warrior') {
-        this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult;
+        const owlMpMult = this.mountPetSystem?.getActivePetBonuses().mpRegenMult ?? 1.0;
+        this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult * owlMpMult;
         if (this.auraRegenAccum >= 1.0) {
           auraGain = Math.floor(this.auraRegenAccum);
           this.auraRegenAccum -= auraGain;
@@ -19307,8 +19451,9 @@ export class GameEngine {
     } else if (this.charClass === 'warrior') {
       // HP has NO natural passive regeneration for Warrior (only items/potions/food OOC/fountain)
 
-      // Aura passive regen (+5 pts/s scaled by drink buff)
-      this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult;
+      // Aura passive regen (+5 pts/s scaled by drink buff + Arcane Owl)
+      const owlMpMultLand = this.mountPetSystem?.getActivePetBonuses().mpRegenMult ?? 1.0;
+      this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult * owlMpMultLand;
       let auraGain = 0;
       if (this.auraRegenAccum >= 1.0) {
         auraGain = Math.floor(this.auraRegenAccum);
@@ -19537,6 +19682,14 @@ export class GameEngine {
           });
           return;
         }
+      }
+    }
+
+    if (this.mountPetSystem) {
+      const stableHit = this.mountPetSystem.getNearestInteractable(this.playerPos, false, Boolean(this.boatSystem?.isSailing));
+      if (stableHit) {
+        this.setNearbyPrompt(stableHit.prompt, stableHit.action);
+        return;
       }
     }
 
@@ -21199,7 +21352,8 @@ export class GameEngine {
           } else {
             mpRegen = 2 + Math.floor(stats.intelligence * 0.1);
           }
-          mpRegen = Math.max(1, Math.round(mpRegen * tickBuffs.mpRegenMult));
+          const owlMpMultTick = this.mountPetSystem?.getActivePetBonuses().mpRegenMult ?? 1.0;
+          mpRegen = Math.max(1, Math.round(mpRegen * tickBuffs.mpRegenMult * owlMpMultTick));
           nextMp = Math.min(stats.maxMp, stats.mp + mpRegen);
           if (nextMp !== stats.mp) changed = true;
         }
@@ -21478,6 +21632,13 @@ export class GameEngine {
       // Update Wildlife Ecosystem (distance culled >125u, throttled 65-125u, full 60FPS <65u)
       this.animalSystem?.update(delta, elapsed, this.playerPos, this.camera.quaternion, Boolean(this.boatSystem?.isSailing));
     }
+    this.lastMountBobY = this.mountPetSystem
+      ? this.mountPetSystem.update(delta, elapsed, this.playerPos, this.playerRotationY, this.isMoving, this.isSprinting, this.isGrounded, {
+          isInInterior,
+          isSailing: Boolean(this.boatSystem?.isSailing),
+          isSwimming: this.isSwimming,
+        })
+      : 0;
 
     // Optimization 1: Dynamic PointLights (Keep only 4 closest lights active, village lanterns active only at night 18:00 - 05:30)
     if (this.posUpdateThrottle % 8 === 0 && this.scenePointLights.length > 0) {
@@ -21646,6 +21807,17 @@ export class GameEngine {
       });
       if (this.boatSystem) {
         markers.push(this.boatSystem.getMapMarker());
+      }
+      if (this.mountPetSystem) {
+        markers.push({
+          id: 'npc_stable_raka',
+          title: 'Raka (Pengurus Kandang Mount & Pet)',
+          type: 'npc',
+          x: this.mountPetSystem.stableNpcPos.x,
+          z: this.mountPetSystem.stableNpcPos.z,
+          icon: '🐎',
+          description: 'Toko Tunggangan & Peliharaan Pendamping Desa Utama',
+        });
       }
       this.cachedHudMarkers = markers;
       }
@@ -21973,6 +22145,12 @@ export class GameEngine {
     if (this.animalSystem) {
       this.animalSystem.dispose();
       this.animalSystem = null;
+    }
+
+    // Clean up Mount & Pet Companion System
+    if (this.mountPetSystem) {
+      this.mountPetSystem.dispose();
+      this.mountPetSystem = null;
     }
 
     // Clean up World Editor

@@ -79,6 +79,7 @@ interface GraphicsSettingsModalProps {
   onSetTimeOfDay?: (normalizedTime: number) => void;
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
+  onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
 }
 
 export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
@@ -97,6 +98,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
   onSetTimeOfDay,
   onSetCharacterLevel,
   onGrantCraftingPack,
+  onUnlockMountsPets,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -1265,6 +1267,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                 onSetTimeOfDay={onSetTimeOfDay}
                 onSetCharacterLevel={onSetCharacterLevel}
                 onGrantCraftingPack={onGrantCraftingPack}
+                onUnlockMountsPets={onUnlockMountsPets}
               />
             </div>
           )}

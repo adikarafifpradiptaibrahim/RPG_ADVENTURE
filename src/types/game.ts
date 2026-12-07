@@ -1,6 +1,8 @@
 export type CharacterClass = 'warrior' | 'mage' | 'rogue';
 export type GenderType = 'male' | 'female';
 export type BoatTier = 'sloop' | 'caravel';
+export type MountId = 'meadow_steed' | 'royal_warhorse' | 'frost_direwolf';
+export type PetId = 'ember_fox' | 'arcane_owl' | 'ember_drake';
 export type SubclassId =
   | 'pyromancer'
   | 'cryomancer'
@@ -39,6 +41,10 @@ export interface PlayerStats {
   gender: GenderType;
   subclass: SubclassId | null;
   unlockedBlueprints?: string[];
+  ownedMounts?: MountId[];
+  activeMountId?: MountId | null;
+  ownedPets?: PetId[];
+  activePetId?: PetId | null;
 }
 
 export type WeaponClass = 'knight' | 'mage' | 'rogue';
@@ -300,5 +306,16 @@ export interface DockShopState {
   ownedBoatTier: BoatTier;
   boatDistanceMeters: number;
   upgradeCost: number;
+}
+
+export interface MountHudState {
+  hasMount: boolean;
+  isMounted: boolean;
+  activeMountId: MountId | null;
+  activeMountName: string;
+  speedBonusPct: number;
+  activePetId: PetId | null;
+  activePetName: string;
+  canMountNow: boolean;
 }
 

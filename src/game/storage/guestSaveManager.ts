@@ -2,7 +2,9 @@ import {
   BoatTier,
   CharacterClass,
   Item,
+  MountId,
   PersistedActiveBuffs,
+  PetId,
   PlayerStats,
   Quest,
   QuickSlotsTuple,
@@ -67,6 +69,10 @@ export interface RoleSaveData {
   activeBuffs?: PersistedActiveBuffs;
   ownedBoatTier?: BoatTier;
   boatPosition?: { x: number; z: number; rotationY?: number };
+  ownedMounts?: MountId[];
+  activeMountId?: MountId | null;
+  ownedPets?: PetId[];
+  activePetId?: PetId | null;
 }
 
 export interface EldoriaGuestSaveData {
@@ -255,6 +261,24 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
                     rotationY: typeof rData.boatPosition.rotationY === 'number' ? rData.boatPosition.rotationY : 0,
                   }
                 : undefined,
+            ownedMounts: Array.isArray(rData.ownedMounts)
+              ? rData.ownedMounts
+              : Array.isArray(rData.stats?.ownedMounts)
+                ? rData.stats.ownedMounts
+                : [],
+            activeMountId:
+              rData.activeMountId !== undefined
+                ? rData.activeMountId
+                : rData.stats?.activeMountId ?? null,
+            ownedPets: Array.isArray(rData.ownedPets)
+              ? rData.ownedPets
+              : Array.isArray(rData.stats?.ownedPets)
+                ? rData.stats.ownedPets
+                : [],
+            activePetId:
+              rData.activePetId !== undefined
+                ? rData.activePetId
+                : rData.stats?.activePetId ?? null,
           };
         }
       }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CharacterClass, GenderType, Item, PlayerStats, SkillLevels, SkillSlotKey, SubclassId } from '../types/game';
+import { CharacterClass, GenderType, Item, MountId, PetId, PlayerStats, SkillLevels, SkillSlotKey, SubclassId } from '../types/game';
 import {
   STARTER_BLUEPRINTS,
   doesWeaponMatchClass,
@@ -260,6 +260,10 @@ export function createInitialPlayerStats(cls: CharacterClass = 'warrior', gender
     gender: sanitizeGender(gender),
     subclass: null,
     unlockedBlueprints: [...STARTER_BLUEPRINTS],
+    ownedMounts: [],
+    activeMountId: null,
+    ownedPets: [],
+    activePetId: null,
   };
 }
 
@@ -325,6 +329,24 @@ export function sanitizePlayerStats(
     : [];
   const unlockedBlueprints = Array.from(new Set([...STARTER_BLUEPRINTS, ...rawBlueprints]));
 
+  const validMounts: MountId[] = ['meadow_steed', 'royal_warhorse', 'frost_direwolf'];
+  const ownedMounts = Array.isArray(raw?.ownedMounts)
+    ? Array.from(new Set(raw.ownedMounts.filter((id): id is MountId => validMounts.includes(id as MountId))))
+    : [];
+  const activeMountId =
+    raw?.activeMountId && ownedMounts.includes(raw.activeMountId as MountId)
+      ? (raw.activeMountId as MountId)
+      : ownedMounts[0] ?? null;
+
+  const validPets: PetId[] = ['ember_fox', 'arcane_owl', 'ember_drake'];
+  const ownedPets = Array.isArray(raw?.ownedPets)
+    ? Array.from(new Set(raw.ownedPets.filter((id): id is PetId => validPets.includes(id as PetId))))
+    : [];
+  const activePetId =
+    raw?.activePetId && ownedPets.includes(raw.activePetId as PetId)
+      ? (raw.activePetId as PetId)
+      : null;
+
   return {
     level,
     exp: level >= MAX_LEVEL ? Math.min(exp, maxExp) : exp,
@@ -357,6 +379,10 @@ export function sanitizePlayerStats(
     gender,
     subclass,
     unlockedBlueprints,
+    ownedMounts,
+    activeMountId,
+    ownedPets,
+    activePetId,
   };
 }
 

@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useMobileViewport } from '../game/utils/mobileViewport';
-import { Item, QuickSlotsTuple } from '../types/game';
+import { Item, MountHudState, QuickSlotsTuple } from '../types/game';
 import {
   getQuickSlotDisplayState,
   sharedConsumableBuffManager,
@@ -36,6 +36,8 @@ interface VirtualJoystickProps {
   quickSlots?: QuickSlotsTuple;
   inventory?: Item[];
   onTriggerQuickSlot?: (slotIdx: 0 | 1 | 2) => void;
+  mountHudState?: MountHudState | null;
+  onToggleMount?: () => void;
 }
 
 export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
@@ -44,6 +46,8 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
   quickSlots = [null, null, null],
   inventory = [],
   onTriggerQuickSlot,
+  mountHudState = null,
+  onToggleMount,
 }) => {
   const { isMobileUi } = useMobileViewport();
   const [, setBuffTick] = useState(0);
@@ -434,6 +438,32 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
               </button>
             );
           })}
+          {mountHudState?.hasMount && onToggleMount && (mountHudState.canMountNow || mountHudState.isMounted) && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleMount();
+              }}
+              style={{ touchAction: 'none', userSelect: 'none' }}
+              className={`relative w-10 h-10 rounded-full border-2 flex flex-col items-center justify-center shadow-lg active:scale-90 transition cursor-pointer ${
+                mountHudState.isMounted
+                  ? 'border-amber-200 bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950'
+                  : 'border-amber-500/75 bg-stone-900/90 text-amber-200'
+              }`}
+              title={`${mountHudState.activeMountName} [V]`}
+            >
+              <span className="text-sm leading-none">
+                {mountHudState.activeMountId === 'frost_direwolf'
+                  ? '🐺'
+                  : mountHudState.activeMountId === 'royal_warhorse'
+                    ? '🦄'
+                    : '🐎'}
+              </span>
+              <span className="text-[7px] font-black leading-none mt-0.5">V</span>
+            </button>
+          )}
         </div>
       )}
     </div>

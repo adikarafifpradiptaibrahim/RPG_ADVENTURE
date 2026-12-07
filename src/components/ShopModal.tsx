@@ -13,7 +13,8 @@ import {
   Sword,
   X,
 } from 'lucide-react';
-import { CharacterClass, Item } from '../types/game';
+import { CharacterClass, Item, MountId, PetId } from '../types/game';
+import { MOUNT_LIST, PET_LIST } from '../game/3d/mountPetSystem';
 import { SHOPS, ShopConfig, ShopId, ShopItem } from '../game/shopData';
 import { soundManager } from '../game/audio';
 import {
@@ -50,6 +51,14 @@ interface ShopModalProps {
   onCraftWeapon?: (recipe: WeaponRecipe) => { ok: boolean; message: string };
   onCookRecipe?: (recipe: CookingRecipe) => { ok: boolean; message: string };
   onEnhanceItem: (item: Item) => { ok: boolean; success: boolean; message: string; newLevel: number };
+  ownedMounts?: MountId[];
+  activeMountId?: MountId | null;
+  ownedPets?: PetId[];
+  activePetId?: PetId | null;
+  onBuyMount?: (id: MountId) => { ok: boolean; message: string };
+  onBuyPet?: (id: PetId) => { ok: boolean; message: string };
+  onSelectMount?: (id: MountId) => void;
+  onSelectPet?: (id: PetId | null) => void;
 }
 
 const RARITY_STYLES: Record<string, { border: string; badge: string; label: string }> = {
@@ -77,6 +86,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onCraftWeapon,
   onCookRecipe,
   onEnhanceItem,
+  ownedMounts = [],
+  activeMountId = null,
+  ownedPets = [],
+  activePetId = null,
+  onBuyMount,
+  onBuyPet,
+  onSelectMount,
+  onSelectPet,
 }) => {
   const [activeShopId, setActiveShopId] = useState<ShopId>(initialShopId);
   const [activeTab, setActiveTab] = useState<'buy' | 'sell' | 'craft' | 'enhance' | 'cook'>('buy');
@@ -91,6 +108,14 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   React.useEffect(() => {
     if (initialShopId) {
       setActiveShopId(initialShopId);
+      const targetShop = SHOPS[initialShopId];
+      if (targetShop) {
+        if ((activeTab === 'enhance' || activeTab === 'craft') && !targetShop.canEnhance) {
+          setActiveTab('buy');
+        } else if (activeTab === 'cook' && !targetShop.canCook) {
+          setActiveTab('buy');
+        }
+      }
     }
   }, [initialShopId, isOpen]);
 
@@ -343,7 +368,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             )}
           </div>
 
-          {activeTab === 'buy' && (
+          {activeTab === 'buy' && activeShopId !== 'stable' && (
             <div className="flex items-center gap-1 text-[11px] overflow-x-auto">
               {(
                 [
@@ -408,8 +433,171 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* BUY TAB */}
-          {activeTab === 'buy' && (
+          {/* BUY TAB (or STABLE MASTER MOUNT & PET SHOP) */}
+          {activeTab === 'buy' && activeShopId === 'stable' ? (
+            <div className="space-y-5">
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2.5 flex items-center gap-1.5">
+                  <span>🐎</span> Tunggangan (Tekan [V] untuk Naik/Turun)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {MOUNT_LIST.map((m) => {
+                    const owned = ownedMounts.includes(m.id);
+                    const isActive = activeMountId === m.id;
+                    const canAfford = playerGold >= m.price;
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex flex-col justify-between p-4 rounded-2xl bg-stone-900/90 border ${
+                          isActive
+                            ? 'border-amber-400/80 shadow-[0_0_16px_rgba(251,191,36,0.2)]'
+                            : 'border-stone-700/80'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start gap-3">
+                            <div className="w-11 h-11 rounded-xl bg-amber-950/50 border border-amber-500/40 flex items-center justify-center text-2xl shrink-0">
+                              {m.icon}
+                            </div>
+                            <div>
+                              <h4 className="font-bold text-sm text-stone-100">{m.nameId}</h4>
+                              <div className="text-[11px] font-semibold text-emerald-300 mt-0.5">{m.bonusBadgeId}</div>
+                            </div>
+                          </div>
+                          <p className="text-xs text-stone-400 mt-2">{m.descId}</p>
+                        </div>
+                        <div className="mt-3 pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
+                          {owned ? (
+                            <span className="text-xs font-bold text-emerald-400">✓ Sudah Dimiliki</span>
+                          ) : (
+                            <span className="text-amber-300 font-bold text-xs flex items-center gap-1">
+                              <Coins className="w-3.5 h-3.5" />
+                              {m.price.toLocaleString('id-ID')} Gold
+                            </span>
+                          )}
+                          {owned ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundManager.playMenuClick();
+                                onSelectMount?.(m.id);
+                                setFeedbackBanner({ ok: true, text: `${m.icon} ${m.nameId} dipasang sebagai tunggangan aktif!` });
+                              }}
+                              className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                                isActive
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
+                                  : 'bg-amber-500 hover:bg-amber-400 text-stone-950'
+                              }`}
+                            >
+                              {isActive ? '✓ Sedang Dipakai' : 'Gunakan'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canAfford}
+                              onClick={() => {
+                                const res = onBuyMount?.(m.id);
+                                if (res) setFeedbackBanner(res);
+                              }}
+                              className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                                canAfford
+                                  ? 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-stone-950'
+                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              Beli Tunggangan
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-cyan-300 mb-2.5 flex items-center gap-1.5">
+                  <span>🐾</span> Peliharaan Pendamping (Bonus Pasif Aktif)
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {PET_LIST.map((p) => {
+                    const owned = ownedPets.includes(p.id);
+                    const isActive = activePetId === p.id;
+                    const canAfford = playerGold >= p.price;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex flex-col justify-between p-4 rounded-2xl bg-stone-900/90 border ${
+                          isActive
+                            ? 'border-cyan-400/80 shadow-[0_0_16px_rgba(34,211,238,0.2)]'
+                            : 'border-stone-700/80'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-start gap-3">
+                            <div className="w-11 h-11 rounded-xl bg-cyan-950/50 border border-cyan-500/40 flex items-center justify-center text-2xl shrink-0">
+                              {p.icon}
+                            </div>
+                            <div>
+                              <h4 className="font-bold text-sm text-stone-100">{p.nameId}</h4>
+                              <div className="text-[11px] font-semibold text-cyan-300 mt-0.5">{p.passiveBadgeId}</div>
+                            </div>
+                          </div>
+                          <p className="text-xs text-stone-400 mt-2">{p.descId}</p>
+                        </div>
+                        <div className="mt-3 pt-2.5 border-t border-stone-800 flex items-center justify-between gap-2">
+                          {owned ? (
+                            <span className="text-xs font-bold text-emerald-400">✓ Sudah Dimiliki</span>
+                          ) : (
+                            <span className="text-amber-300 font-bold text-xs flex items-center gap-1">
+                              <Coins className="w-3.5 h-3.5" />
+                              {p.price.toLocaleString('id-ID')} Gold
+                            </span>
+                          )}
+                          {owned ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundManager.playMenuClick();
+                                onSelectPet?.(isActive ? null : p.id);
+                                setFeedbackBanner({
+                                  ok: true,
+                                  text: isActive ? `${p.nameId} diistirahatkan.` : `${p.icon} ${p.nameId} kini menemanimu!`,
+                                });
+                              }}
+                              className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                                isActive
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 hover:bg-stone-800'
+                                  : 'bg-cyan-500 hover:bg-cyan-400 text-stone-950'
+                              }`}
+                            >
+                              {isActive ? '✓ Aktif (Lepas)' : 'Panggil Pet'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canAfford}
+                              onClick={() => {
+                                const res = onBuyPet?.(p.id);
+                                if (res) setFeedbackBanner(res);
+                              }}
+                              className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition cursor-pointer ${
+                                canAfford
+                                  ? 'bg-gradient-to-r from-cyan-500 to-sky-500 hover:from-cyan-400 hover:to-sky-400 text-stone-950'
+                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              Adopsi Pet
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : activeTab === 'buy' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredShopItems.length === 0 ? (
                 <div className="col-span-full py-12 text-center text-stone-500 text-sm">
