@@ -1197,6 +1197,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                         </button>
                                     </div>
                                 )}
+                                {!isMobileLandscape && (
+                                    <div className="mt-1.5 pointer-events-none text-[11px] font-semibold text-amber-200/95 bg-stone-950/90 border border-amber-500/40 px-3 py-0.5 rounded-full shadow-lg select-none">
+                                        💡 Geser mouse / drag untuk memutar karakter 360° • Klik role untuk memilih
+                                    </div>
+                                )}
                             </div>
 
                             <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -1459,10 +1464,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                         ) : (
                             /* Desktop Full Role Select Bottom Dock */
                             <div className="w-full flex flex-col items-center gap-2.5 pointer-events-none pb-2 z-20">
-                                <div className="pointer-events-none text-[11px] font-semibold text-amber-200/90 bg-stone-950/90 border border-amber-500/40 px-3 py-1 rounded-full shadow-lg select-none">
-                                    💡 Geser mouse / drag untuk memutar karakter 360° • Klik role untuk memilih
-                                </div>
-
                                 <div className="w-full max-w-4xl mx-auto grid grid-cols-3 gap-3 sm:gap-6 px-4 pointer-events-none">
                                     {/* 1. Knight Column */}
                                     <div className="flex justify-center pointer-events-auto">
@@ -1548,7 +1549,70 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     </div>
 
                                     {/* 2. Mage Column */}
-                                    <div className="flex justify-center pointer-events-auto">
+                                    <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
+                                        {selectedGender === 'female' && (() => {
+                                            const mageSkins = CHARACTER_SKINS.filter((s) =>
+                                                isSkinCompatibleWith(s.id, 'mage', 'female')
+                                            );
+                                            if (mageSkins.length === 0) return null;
+                                            const activeMageSkin = previewSkinByClass.mage ?? null;
+                                            const unlockedMageSkins =
+                                                roleSaves.mage?.unlockedSkins ??
+                                                roleSaves.mage?.stats?.unlockedSkins ??
+                                                [];
+                                            const pickMageSkin = (skinId: string | null) => {
+                                                soundManager.playChestOpen();
+                                                setSelectedRole('mage');
+                                                onSelectPreviewRole?.('mage');
+                                                setPreviewSkinByClass((prev) => {
+                                                    const next = { ...prev, mage: skinId };
+                                                    onSyncPreviewSkins?.(next);
+                                                    return next;
+                                                });
+                                            };
+                                            return (
+                                                <div className="w-full max-w-[215px] flex items-center justify-between gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl px-1.5 py-1 shadow-xl">
+                                                    <span className="text-[10px] font-extrabold text-pink-300 pl-1">✨ Skin</span>
+                                                    <div className="flex items-center gap-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => pickMageSkin(null)}
+                                                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                                                                !activeMageSkin
+                                                                    ? 'bg-stone-200 text-stone-950 shadow'
+                                                                    : 'text-stone-300 hover:text-white hover:bg-stone-800'
+                                                            }`}
+                                                        >
+                                                            Standar
+                                                        </button>
+                                                        {mageSkins.map((sk) => {
+                                                            const isSelected = activeMageSkin === sk.id;
+                                                            const isOwned = unlockedMageSkins.includes(sk.id);
+                                                            const shortName = sk.name.split(' — ')[0];
+                                                            return (
+                                                                <button
+                                                                    key={sk.id}
+                                                                    type="button"
+                                                                    onClick={() => pickMageSkin(sk.id)}
+                                                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition cursor-pointer flex items-center gap-0.5 ${
+                                                                        isSelected
+                                                                            ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
+                                                                            : 'text-emerald-200 hover:text-white hover:bg-stone-800'
+                                                                    }`}
+                                                                >
+                                                                    <span>{shortName}</span>
+                                                                    {!isOwned && (
+                                                                        <span className={`text-[9px] ${isSelected ? 'text-stone-900' : 'text-amber-300'}`}>
+                                                                            🔒
+                                                                        </span>
+                                                                    )}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
                                         {roleSaves.mage ? (
                                             <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
                                                 <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-purple-500/50 text-center shadow">

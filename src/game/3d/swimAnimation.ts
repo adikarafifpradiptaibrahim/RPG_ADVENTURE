@@ -33,7 +33,9 @@ export function setPlayerSwimWeaponsHidden(
     if (playerMesh.weapon) playerMesh.weapon.visible = !hidden;
     if (playerMesh.shieldGroup) playerMesh.shieldGroup.visible = !hidden;
   } else if (charClass === 'mage') {
-    if (playerMesh.weapon) playerMesh.weapon.visible = !hidden;
+    if (playerMesh.weapon) {
+      playerMesh.weapon.visible = !hidden && playerMesh.skinId !== 'alia_mage_female';
+    }
     if (playerMesh.grimoire) playerMesh.grimoire.visible = !hidden;
     if (playerMesh.skinParticles) playerMesh.skinParticles.visible = !hidden;
   } else if (charClass === 'rogue') {

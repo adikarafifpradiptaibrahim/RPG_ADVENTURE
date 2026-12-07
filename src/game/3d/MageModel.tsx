@@ -2515,6 +2515,7 @@ export function swapMageStaff(
   playerMesh.weapon.clear();
   const nextStaff = createWeaponMesh(visualStyle || 'mage_scholar_wood', enhancementLevel);
   playerMesh.weapon.add(nextStaff);
+  playerMesh.weapon.visible = playerMesh.skinId !== 'alia_mage_female';
   playerMesh.orbMesh = (nextStaff.getObjectByName('StaffFloatingCrystal') as THREE.Mesh) || undefined;
   playerMesh.orbRing = (nextStaff.getObjectByName('StaffFloatingRuneRing') as THREE.Mesh) || undefined;
 }

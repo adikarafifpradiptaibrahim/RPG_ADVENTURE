@@ -11,20 +11,21 @@ import {
   disableMeshShadows,
 } from './femaleAvatarPrimitives';
 
-export const ALIA_SPARK_COUNT = 20;
+export const ALIA_SPARK_COUNT = 24;
 
 interface AliaMaterialPalette {
   skinMat: THREE.MeshLambertMaterial;
   headSlotMaterials: THREE.Material[];
   strawCrownMat: THREE.MeshLambertMaterial;
-  strawBrimMat: THREE.MeshLambertMaterial;
+  strawBrimTopMat: THREE.MeshLambertMaterial;
+  strawBrimUnderMat: THREE.MeshLambertMaterial;
   blackRibbonMat: THREE.MeshLambertMaterial;
   hairBaseMat: THREE.MeshLambertMaterial;
-  hairHighlightMat: THREE.MeshLambertMaterial;
+  hairInnerMat: THREE.MeshLambertMaterial;
   blouseCreamMat: THREE.MeshLambertMaterial;
   blousePleatMat: THREE.MeshLambertMaterial;
   ponchoRedMat: THREE.MeshLambertMaterial;
-  ponchoInnerMat: THREE.MeshLambertMaterial;
+  ponchoFringeMat: THREE.MeshLambertMaterial;
   corsetDarkMat: THREE.MeshLambertMaterial;
   brassGoldMat: THREE.MeshStandardMaterial;
   skirtUpperMat: THREE.MeshLambertMaterial;
@@ -34,6 +35,7 @@ interface AliaMaterialPalette {
   bootLaceFrontMat: THREE.MeshLambertMaterial;
   bootSoleMat: THREE.MeshLambertMaterial;
   grimoireEmeraldMat: THREE.MeshLambertMaterial;
+  grimoireSpineMat: THREE.MeshLambertMaterial;
   grimoirePagesMat: THREE.MeshLambertMaterial;
   sparklePointsMat: THREE.PointsMaterial;
 }
@@ -44,16 +46,16 @@ interface AliaGeometryPalette {
   collarRingGeo: THREE.CylinderGeometry;
   collarBowMeshGeo: THREE.BufferGeometry;
   hairCrownHoodGeo: THREE.BufferGeometry;
-  hairBackHoodGeo: THREE.BufferGeometry;
-  bangMainLGeo: THREE.BufferGeometry;
-  bangMainRGeo: THREE.BufferGeometry;
-  bangCenterWispGeo: THREE.BufferGeometry;
-  sideLockFlareGeo: THREE.BufferGeometry;
-  backHairBaseMergedGeo: THREE.BufferGeometry;
-  backHairHighlightMergedGeo: THREE.BufferGeometry;
+  hairSideBackWrapGeo: THREE.BufferGeometry;
+  bangMainGeo: THREE.BufferGeometry;
+  bangSideGeo: THREE.BufferGeometry;
+  sideLockShoulderGeo: THREE.BufferGeometry;
+  backMantleOuterGeo: THREE.BufferGeometry;
+  backMantleInnerGeo: THREE.BufferGeometry;
   hatCrownGeo: THREE.CylinderGeometry;
-  hatBrimGeo: THREE.CylinderGeometry;
   hatBandGeo: THREE.CylinderGeometry;
+  hatBrimTopGeo: THREE.CylinderGeometry;
+  hatBrimUnderGeo: THREE.CylinderGeometry;
   hatRibbonTailGeo: THREE.BoxGeometry;
   corsetTorsoGeo: THREE.BufferGeometry;
   bustMeshGeo: THREE.CylinderGeometry;
@@ -66,7 +68,7 @@ interface AliaGeometryPalette {
   skirtTierTopGeo: THREE.CylinderGeometry;
   skirtTierBottomGeo: THREE.CylinderGeometry;
   petticoatRingGeo: THREE.CylinderGeometry;
-  petticoatZigzagGeo: THREE.BufferGeometry;
+  petticoatRufflesGeo: THREE.BufferGeometry;
   shoulderSphereGeo: THREE.SphereGeometry;
   armUpperInnerGeo: THREE.BufferGeometry;
   armForearmPuffGeo: THREE.BufferGeometry;
@@ -79,7 +81,8 @@ interface AliaGeometryPalette {
   bootFootGeo: THREE.BoxGeometry;
   bootToeGeo: THREE.BoxGeometry;
   bootSoleGeo: THREE.BoxGeometry;
-  grimoireCoverGeo: THREE.BoxGeometry;
+  grimoireCoverFrontGeo: THREE.BoxGeometry;
+  grimoireCoverBackGeo: THREE.BoxGeometry;
   grimoirePagesGeo: THREE.BoxGeometry;
   grimoireSpineGeo: THREE.BoxGeometry;
   grimoireCornersGeo: THREE.BufferGeometry;
@@ -98,151 +101,6 @@ function mergeNonIndexedParts(parts: THREE.BufferGeometry[]): THREE.BufferGeomet
   return merged || new THREE.BoxGeometry(0.01, 0.01, 0.01);
 }
 
-/**
- * Tekstur wajah 256x256 Alia: kulit cerah hangat (#f4cdb0), mata almond cokelat keemasan/amber,
- * alis cokelat lembut, rona pipi peach tipis, dan senyum kecil ramah.
- */
-function createAliaFaceTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#f4cdb0';
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Subtle warm temple & chin tint
-  const chinGlow = ctx.createRadialGradient(128, 150, 18, 128, 150, 96);
-  chinGlow.addColorStop(0, 'rgba(255, 226, 204, 0.30)');
-  chinGlow.addColorStop(1, 'rgba(244, 205, 176, 0)');
-  ctx.fillStyle = chinGlow;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Soft peach cheek blush
-  for (const cx of [70, 186]) {
-    const blush = ctx.createRadialGradient(cx, 156, 2, cx, 156, 24);
-    blush.addColorStop(0, 'rgba(242, 136, 118, 0.28)');
-    blush.addColorStop(1, 'rgba(242, 136, 118, 0)');
-    ctx.fillStyle = blush;
-    ctx.beginPath();
-    ctx.arc(cx, 156, 24, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Soft chestnut eyebrows
-  ctx.strokeStyle = '#6d4428';
-  ctx.lineWidth = 4.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(64, 96);
-  ctx.quadraticCurveTo(84, 88, 104, 94);
-  ctx.moveTo(192, 96);
-  ctx.quadraticCurveTo(172, 88, 152, 94);
-  ctx.stroke();
-
-  // Warm Golden-Amber Almond Eyes
-  const drawEye = (cx: number, isRightEye: boolean) => {
-    const cy = 124;
-
-    // Soft eyelid crease
-    ctx.strokeStyle = 'rgba(138, 86, 56, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx - 18, cy - 15);
-    ctx.quadraticCurveTo(cx, cy - 22, cx + 18, cy - 15);
-    ctx.stroke();
-
-    // Sclera
-    ctx.fillStyle = '#fff9f5';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 17.5, 13.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Warm Amber-Brown Iris
-    ctx.save();
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, 17, 13, 0, 0, Math.PI * 2);
-    ctx.clip();
-
-    const irisGrad = ctx.createLinearGradient(cx, cy - 12, cx, cy + 12);
-    irisGrad.addColorStop(0, '#5c3114');
-    irisGrad.addColorStop(0.55, '#9b551c');
-    irisGrad.addColorStop(1, '#e8a848');
-    ctx.fillStyle = irisGrad;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 1, 10.5, 11.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Warm golden lower crescent highlight
-    ctx.fillStyle = 'rgba(255, 224, 140, 0.55)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 6.5, 6.2, 3.2, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Pupil
-    ctx.fillStyle = '#241208';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 0.5, 4.8, 5.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Dual crisp eye sparkles
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(cx - 3.8, cy - 4.2, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx + 4.0, cy + 3.2, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
-
-    // Neat upper dark brown lash line + gentle wing
-    const wingDir = isRightEye ? 1 : -1;
-    ctx.strokeStyle = '#331c10';
-    ctx.lineWidth = 4.0;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 17, cy + 1);
-    ctx.quadraticCurveTo(cx, cy - 15, cx + 17, cy + 1);
-    ctx.stroke();
-
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(cx + 15 * wingDir, cy - 2);
-    ctx.lineTo(cx + 21 * wingDir, cy - 5);
-    ctx.stroke();
-  };
-
-  drawEye(86, false);
-  drawEye(170, true);
-
-  // Subtle cute nose dot
-  ctx.fillStyle = 'rgba(182, 114, 86, 0.45)';
-  ctx.beginPath();
-  ctx.ellipse(128, 152, 2.6, 1.6, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Gentle friendly smile
-  ctx.strokeStyle = '#a85247';
-  ctx.lineWidth = 2.8;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(114, 184);
-  ctx.quadraticCurveTo(128, 194, 142, 184);
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(232, 128, 118, 0.38)';
-  ctx.beginPath();
-  ctx.ellipse(128, 191, 9, 3.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 function createStrawTexture(baseHex: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -252,11 +110,11 @@ function createStrawTexture(baseHex: string): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 64, 64);
 
   for (let y = 0; y < 64; y += 4) {
-    ctx.fillStyle = y % 8 === 0 ? 'rgba(154, 118, 56, 0.25)' : 'rgba(255, 240, 196, 0.22)';
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(148, 114, 54, 0.22)' : 'rgba(255, 244, 204, 0.20)';
     ctx.fillRect(0, y, 64, 2);
   }
   for (let x = 0; x < 64; x += 6) {
-    ctx.fillStyle = 'rgba(140, 108, 52, 0.14)';
+    ctx.fillStyle = 'rgba(136, 102, 48, 0.12)';
     ctx.fillRect(x, 0, 2, 64);
   }
 
@@ -274,13 +132,13 @@ function createBlousePleatTexture(): THREE.CanvasTexture {
   canvas.width = 64;
   canvas.height = 64;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#efe2cc';
+  ctx.fillStyle = '#ece0c6';
   ctx.fillRect(0, 0, 64, 64);
 
   for (let x = 6; x < 64; x += 10) {
-    ctx.fillStyle = 'rgba(176, 152, 120, 0.34)';
+    ctx.fillStyle = 'rgba(170, 148, 114, 0.34)';
     ctx.fillRect(x, 0, 2, 64);
-    ctx.fillStyle = 'rgba(255, 249, 238, 0.45)';
+    ctx.fillStyle = 'rgba(255, 250, 238, 0.48)';
     ctx.fillRect(x + 2, 0, 2, 64);
   }
 
@@ -295,37 +153,37 @@ function createBootLaceTexture(): THREE.CanvasTexture {
   canvas.width = 64;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#3f281c';
+  ctx.fillStyle = '#472f22';
   ctx.fillRect(0, 0, 64, 128);
 
-  ctx.fillStyle = '#2a180f';
-  ctx.fillRect(20, 8, 24, 112);
+  ctx.fillStyle = '#2d1d14';
+  ctx.fillRect(19, 8, 26, 112);
 
-  ctx.strokeStyle = '#755038';
+  ctx.strokeStyle = '#7d563c';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(19, 8);
-  ctx.lineTo(19, 120);
-  ctx.moveTo(45, 8);
-  ctx.lineTo(45, 120);
+  ctx.moveTo(18, 8);
+  ctx.lineTo(18, 120);
+  ctx.moveTo(46, 8);
+  ctx.lineTo(46, 120);
   ctx.stroke();
 
-  ctx.strokeStyle = '#dbb16b';
-  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = '#dfb86e';
+  ctx.lineWidth = 3.4;
   ctx.lineCap = 'round';
   for (let i = 0; i < 5; i++) {
     const yTop = 18 + i * 20;
     const yBot = yTop + 16;
     ctx.beginPath();
-    ctx.moveTo(21, yTop);
-    ctx.lineTo(43, yBot);
-    ctx.moveTo(43, yTop);
-    ctx.lineTo(21, yBot);
+    ctx.moveTo(20, yTop);
+    ctx.lineTo(44, yBot);
+    ctx.moveTo(44, yTop);
+    ctx.lineTo(20, yBot);
     ctx.stroke();
 
-    ctx.fillStyle = '#e0b84c';
-    ctx.fillRect(18, yTop - 2, 4, 4);
-    ctx.fillRect(42, yTop - 2, 4, 4);
+    ctx.fillStyle = '#deb54c';
+    ctx.fillRect(17, yTop - 2, 4, 4);
+    ctx.fillRect(43, yTop - 2, 4, 4);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -341,29 +199,29 @@ function createGrimoireCoverTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 128, 128);
-  grad.addColorStop(0, '#27754a');
-  grad.addColorStop(1, '#17482d');
+  grad.addColorStop(0, '#267248');
+  grad.addColorStop(1, '#18492d');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
 
-  ctx.strokeStyle = '#e0b84c';
+  ctx.strokeStyle = '#deb54c';
   ctx.lineWidth = 6;
   ctx.strokeRect(10, 10, 108, 108);
 
-  ctx.strokeStyle = '#f5dc82';
+  ctx.strokeStyle = '#f3d97d';
   ctx.lineWidth = 2;
   ctx.strokeRect(18, 18, 92, 92);
 
   ctx.strokeStyle = '#ebd06b';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(64, 64, 26, 0, Math.PI * 2);
+  ctx.arc(64, 64, 25, 0, Math.PI * 2);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(64, 64, 17, 0, Math.PI * 2);
+  ctx.arc(64, 64, 16, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = '#ffea99';
+  ctx.fillStyle = '#ffe999';
   ctx.beginPath();
   ctx.moveTo(64, 34);
   ctx.lineTo(71, 57);
@@ -403,65 +261,64 @@ function createSoftSparkTexture(): THREE.CanvasTexture {
 
 function getAliaMaterials(): AliaMaterialPalette {
   if (!cachedAliaMaterials) {
+    // Clean minimalist blank warm-tan Hytale face (0% eye/brow/mouth texture; shadow-immune)
     const skinMat = new THREE.MeshLambertMaterial({
-      color: 0xf4cdb0,
-      emissive: 0xf4cdb0,
-      emissiveIntensity: 0.25,
-    });
-    const faceTex = createAliaFaceTexture();
-    const frontFaceMat = new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      map: faceTex,
-      emissiveMap: faceTex,
-      emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 0.35,
+      color: 0xe2bc98,
+      emissive: 0xe2bc98,
+      emissiveIntensity: 0.24,
     });
 
     cachedAliaMaterials = {
       skinMat,
-      headSlotMaterials: [skinMat, skinMat, skinMat, skinMat, frontFaceMat, skinMat],
+      headSlotMaterials: [skinMat, skinMat, skinMat, skinMat, skinMat, skinMat],
       strawCrownMat: new THREE.MeshLambertMaterial({
-        color: 0xd9bd7e,
-        map: createStrawTexture('#d9bd7e'),
+        color: 0xd8be80,
+        map: createStrawTexture('#d8be80'),
         emissive: 0x6b5832,
         emissiveIntensity: 0.16,
         flatShading: true,
       }),
-      strawBrimMat: new THREE.MeshLambertMaterial({
-        color: 0xe2c98d,
-        map: createStrawTexture('#e2c98d'),
+      strawBrimTopMat: new THREE.MeshLambertMaterial({
+        color: 0xe3ca8e,
+        map: createStrawTexture('#e3ca8e'),
         emissive: 0x705e36,
         emissiveIntensity: 0.16,
         flatShading: true,
       }),
+      strawBrimUnderMat: new THREE.MeshLambertMaterial({
+        color: 0xbfa365,
+        emissive: 0x524224,
+        emissiveIntensity: 0.14,
+        flatShading: true,
+      }),
       blackRibbonMat: new THREE.MeshLambertMaterial({
-        color: 0x222024,
+        color: 0x231f20,
         flatShading: true,
       }),
       hairBaseMat: new THREE.MeshLambertMaterial({
-        color: 0x7a5030,
-        emissive: 0x382312,
+        color: 0x7a5335,
+        emissive: 0x382414,
         emissiveIntensity: 0.20,
         flatShading: true,
         side: THREE.DoubleSide,
       }),
-      hairHighlightMat: new THREE.MeshLambertMaterial({
-        color: 0x91623d,
-        emissive: 0x452b18,
-        emissiveIntensity: 0.20,
+      hairInnerMat: new THREE.MeshLambertMaterial({
+        color: 0x644127,
+        emissive: 0x2c1b0e,
+        emissiveIntensity: 0.18,
         flatShading: true,
         side: THREE.DoubleSide,
       }),
       blouseCreamMat: new THREE.MeshLambertMaterial({
-        color: 0xefe2cc,
-        emissive: 0x63594a,
+        color: 0xece0c6,
+        emissive: 0x615748,
         emissiveIntensity: 0.18,
         flatShading: true,
       }),
       blousePleatMat: new THREE.MeshLambertMaterial({
         color: 0xffffff,
         map: createBlousePleatTexture(),
-        emissive: 0x63594a,
+        emissive: 0x615748,
         emissiveIntensity: 0.18,
       }),
       ponchoRedMat: new THREE.MeshLambertMaterial({
@@ -471,21 +328,21 @@ function getAliaMaterials(): AliaMaterialPalette {
         flatShading: true,
         side: THREE.DoubleSide,
       }),
-      ponchoInnerMat: new THREE.MeshLambertMaterial({
-        color: 0x873026,
-        emissive: 0x3b120d,
+      ponchoFringeMat: new THREE.MeshLambertMaterial({
+        color: 0x8f3227,
+        emissive: 0x3d130e,
         emissiveIntensity: 0.16,
         flatShading: true,
         side: THREE.DoubleSide,
       }),
       corsetDarkMat: new THREE.MeshLambertMaterial({
-        color: 0x4f3422,
-        emissive: 0x24160d,
+        color: 0x523624,
+        emissive: 0x26170e,
         emissiveIntensity: 0.16,
         flatShading: true,
       }),
       brassGoldMat: new THREE.MeshStandardMaterial({
-        color: 0xe0b84c,
+        color: 0xdeb54c,
         metalness: 0.72,
         roughness: 0.26,
         emissive: 0x785c18,
@@ -493,40 +350,40 @@ function getAliaMaterials(): AliaMaterialPalette {
         flatShading: true,
       }),
       skirtUpperMat: new THREE.MeshLambertMaterial({
-        color: 0x6e4a2e,
-        emissive: 0x301e11,
+        color: 0x734f33,
+        emissive: 0x332012,
         emissiveIntensity: 0.16,
         flatShading: true,
         side: THREE.DoubleSide,
       }),
       skirtLowerMat: new THREE.MeshLambertMaterial({
-        color: 0x5c3c24,
+        color: 0x5d3d25,
         emissive: 0x26170d,
         emissiveIntensity: 0.16,
         flatShading: true,
         side: THREE.DoubleSide,
       }),
       petticoatIvoryMat: new THREE.MeshLambertMaterial({
-        color: 0xf2e8cf,
-        emissive: 0x6b6352,
+        color: 0xf2e6ca,
+        emissive: 0x6d6552,
         emissiveIntensity: 0.20,
         flatShading: true,
         side: THREE.DoubleSide,
       }),
       bootLeatherMat: new THREE.MeshLambertMaterial({
-        color: 0x3f281c,
-        emissive: 0x1a0f0a,
+        color: 0x472f22,
+        emissive: 0x1d110b,
         emissiveIntensity: 0.14,
         flatShading: true,
       }),
       bootLaceFrontMat: new THREE.MeshLambertMaterial({
         color: 0xffffff,
         map: createBootLaceTexture(),
-        emissive: 0x1a0f0a,
+        emissive: 0x1d110b,
         emissiveIntensity: 0.14,
       }),
       bootSoleMat: new THREE.MeshLambertMaterial({
-        color: 0x1e130d,
+        color: 0x2d1d14,
         flatShading: true,
       }),
       grimoireEmeraldMat: new THREE.MeshLambertMaterial({
@@ -535,14 +392,20 @@ function getAliaMaterials(): AliaMaterialPalette {
         emissive: 0x133e24,
         emissiveIntensity: 0.34,
       }),
+      grimoireSpineMat: new THREE.MeshLambertMaterial({
+        color: 0x144228,
+        emissive: 0x0b2617,
+        emissiveIntensity: 0.22,
+        flatShading: true,
+      }),
       grimoirePagesMat: new THREE.MeshLambertMaterial({
-        color: 0xf5edd6,
+        color: 0xf0e4cc,
         emissive: 0x4d4636,
         emissiveIntensity: 0.18,
         flatShading: true,
       }),
       sparklePointsMat: new THREE.PointsMaterial({
-        size: 0.105,
+        size: 0.10,
         map: createSoftSparkTexture(),
         vertexColors: true,
         transparent: true,
@@ -556,30 +419,26 @@ function getAliaMaterials(): AliaMaterialPalette {
 }
 
 /**
- * Membangun ponco bahu terbuka di depan (menampakkan blus & pita leher) dan membentuk
- * selendang V-point tajam di belakang, plus deretan rumbai rapat di sekeliling tepi bawah.
+ * Membangun ponco merah bata lebar terbuka di depan dada & meruncing tajam membentuk
+ * segitiga huruf V dalam di punggung belakang, dilengkapi rumbai rapat & seragam.
  */
 function buildOpenFrontVBackPoncho(): {
   ponchoGeo: THREE.BufferGeometry;
   tasselsGeo: THREE.BufferGeometry;
 } {
-  // Cylinder terbuka dari sudut depan kanan (+0.42 rad) memutar lewat belakang ke depan kiri (2*PI - 0.42 rad)
-  // Menyisakan celah depan lebar ~0.84 rad (±0.11m di dada) sehingga blus krem & pita leher terlihat penuh!
-  const gapHalfAngle = 0.44;
+  const gapHalfAngle = 0.45;
   const thetaStart = gapHalfAngle;
   const thetaLength = Math.PI * 2 - gapHalfAngle * 2;
-  const radialSegs = 20;
-  const heightSegs = 3;
+  const radialSegs = 24;
+  const heightSegs = 4;
 
-  const geo = new THREE.CylinderGeometry(0.145, 0.255, 0.26, radialSegs, heightSegs, true, thetaStart, thetaLength);
+  const geo = new THREE.CylinderGeometry(0.152, 0.285, 0.24, radialSegs, heightSegs, true, thetaStart, thetaLength);
   const pos = geo.attributes.position as THREE.BufferAttribute;
 
-  // Helper untuk kedalaman tepi bawah berdasarkan sudut (membentuk huruf V tajam di punggung belakang!)
+  // Kurva V tajam di punggung (-Z) hingga pinggang belakang
   const getHemDropAtAngle = (ang: number): number => {
-    // Dalam CylinderGeometry Three.js: x = r*sin(theta), z = r*cos(theta)
-    // theta = 0 -> +Z (depan), theta = PI -> -Z (belakang)
-    const backFactor = Math.max(0, -Math.cos(ang)); // 0 di depan/samping, 1 tepat di tengah punggung (-Z)
-    return 0.155 * Math.pow(backFactor, 1.45);
+    const backFactor = Math.max(0, -Math.cos(ang)); // 0 di depan/samping, 1 di tengah punggung (-Z)
+    return 0.21 * Math.pow(backFactor, 1.32);
   };
 
   for (let i = 0; i < pos.count; i++) {
@@ -587,14 +446,12 @@ function buildOpenFrontVBackPoncho(): {
     const y = pos.getY(i);
     let z = pos.getZ(i);
 
-    const ang = Math.atan2(x, z); // 0 = +Z (depan), ±PI = -Z (belakang)
-    const tY = THREE.MathUtils.clamp((0.13 - y) / 0.26, 0, 1); // 0 = kerah atas, 1 = tepi bawah
+    const ang = Math.atan2(x, z);
+    const tY = THREE.MathUtils.clamp((0.12 - y) / 0.24, 0, 1);
     const drop = getHemDropAtAngle(ang);
 
-    // Sedikit pipih pada kedalaman dada/punggung agar pas memeluk torso berisi
-    z *= 0.84;
-    // Lebar bahu samping diperhalus karena lengan atas memakai cap ponco tersendiri
-    const sideFlare = 1.0 + Math.abs(Math.sin(ang)) * 0.08 * tY;
+    z *= 0.85;
+    const sideFlare = 1.0 + Math.abs(Math.sin(ang)) * 0.10 * tY;
     const ny = y - drop * tY;
 
     pos.setXYZ(i, x * sideFlare, ny, z);
@@ -602,19 +459,19 @@ function buildOpenFrontVBackPoncho(): {
   pos.needsUpdate = true;
   geo.computeVertexNormals();
 
-  // Deretan rumbai rapat mengikuti seluruh tepi bawah ponco (sisi depan kiri-kanan hingga V-point belakang)
+  // Rumbai rapat & seragam (36 helai rapat menyusuri tepi depan kiri/kanan & V-point belakang)
   const tasselParts: THREE.BufferGeometry[] = [];
-  const tasselSteps = 22;
+  const tasselSteps = 36;
   for (let i = 0; i <= tasselSteps; i++) {
     const u = i / tasselSteps;
     const ang = thetaStart + u * thetaLength;
-    const rBot = 0.254;
-    const sideFlare = 1.0 + Math.abs(Math.sin(ang)) * 0.08;
+    const rBot = 0.282;
+    const sideFlare = 1.0 + Math.abs(Math.sin(ang)) * 0.10;
     const tx = Math.sin(ang) * rBot * sideFlare;
-    const tz = Math.cos(ang) * rBot * 0.84;
-    const ty = -0.13 - getHemDropAtAngle(ang) - 0.024;
+    const tz = Math.cos(ang) * rBot * 0.85;
+    const ty = -0.12 - getHemDropAtAngle(ang) - 0.024;
 
-    const tassel = new THREE.BoxGeometry(0.022, 0.052, 0.016);
+    const tassel = new THREE.BoxGeometry(0.017, 0.050, 0.014);
     tassel.rotateY(ang);
     tassel.translate(tx, ty, tz);
     tasselParts.push(tassel);
@@ -627,107 +484,119 @@ function buildOpenFrontVBackPoncho(): {
 }
 
 /**
- * Membangun 3 tingkat lapisan rambut belakang meruncing bertumpuk (tiered feathered hair layers)
- * yang jatuh melebar di atas punggung ponco merah (2 draw call: base + highlight).
+ * Membangun mantel rambut belakang menyatu rapat (cohesive layered mantle):
+ * trapesium melengkung lebar di bahu, menempel rapat mengikuti kontur punggung ponco merah
+ * tanpa celah udara dari tampak samping, dengan tepi bawah berlapis lembut alami.
  */
-function buildTieredFeatheredBackHair(): {
-  baseGeo: THREE.BufferGeometry;
-  highlightGeo: THREE.BufferGeometry;
-} {
-  const baseParts: THREE.BufferGeometry[] = [];
-  const highlightParts: THREE.BufferGeometry[] = [];
+function buildCohesiveBackHairMantle(opts: {
+  widthTop: number;
+  widthMid: number;
+  widthBot: number;
+  length: number;
+  thickness: number;
+  zFollowCurve: number;
+}): THREE.BufferGeometry {
+  const segX = 10;
+  const segY = 7;
+  const geo = new THREE.BoxGeometry(opts.widthTop, opts.length, opts.thickness, segX, segY, 1);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const halfLen = opts.length * 0.5 || 0.001;
+  const halfW = opts.widthTop * 0.5 || 0.001;
 
-  // Tier specs: [offsetY, offsetZ, blades: [x, widthTop, length, rotY, rotZ, isHighlight]]
-  const addBlade = (
-    x: number,
-    y: number,
-    z: number,
-    wTop: number,
-    wBot: number,
-    len: number,
-    rotX: number,
-    rotY: number,
-    rotZ: number,
-    isHighlight: boolean
-  ) => {
-    const blade = createCurvedHairSheetGeo({
-      widthTop: wTop,
-      widthBot: wBot,
-      length: len,
-      thickness: 0.044,
-      cupDepth: 0.018,
-      waveZ: 0.014,
-      segX: 3,
-      segY: 5,
-    });
-    blade.rotateX(rotX);
-    blade.rotateY(rotY);
-    blade.rotateZ(rotZ);
-    blade.translate(x, y, z);
-    if (isHighlight) highlightParts.push(blade);
-    else baseParts.push(blade);
-  };
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
 
-  // Tingkat 1 (Atas, lebar di bawah topi jerami, jatuh di luar bahu ponco)
-  addBlade(0.0, -0.12, -0.025, 0.14, 0.032, 0.22, -0.10, 0, 0, true);
-  addBlade(0.11, -0.13, -0.010, 0.12, 0.026, 0.24, -0.06, 0.28, -0.14, false);
-  addBlade(-0.11, -0.13, -0.010, 0.12, 0.026, 0.24, -0.06, -0.28, 0.14, false);
-  addBlade(0.19, -0.14, 0.025, 0.095, 0.024, 0.24, 0.0, 0.55, -0.22, true);
-  addBlade(-0.19, -0.14, 0.025, 0.095, 0.024, 0.24, 0.0, -0.55, 0.22, true);
+    const tY = THREE.MathUtils.clamp((halfLen - y) / opts.length, 0, 1); // 0 = atas (bawah topi), 1 = ujung bawah
+    const nx = x / halfW; // -1 .. +1
 
-  // Tingkat 2 (Tengah, melapis di atas bagian tengah punggung ponco)
-  addBlade(0.0, -0.27, -0.058, 0.15, 0.028, 0.25, -0.14, 0, 0, false);
-  addBlade(0.11, -0.26, -0.042, 0.13, 0.026, 0.26, -0.10, 0.22, -0.12, true);
-  addBlade(-0.11, -0.26, -0.042, 0.13, 0.026, 0.26, -0.10, -0.22, 0.12, true);
-  addBlade(0.195, -0.26, -0.005, 0.10, 0.022, 0.25, -0.04, 0.48, -0.18, false);
-  addBlade(-0.195, -0.26, -0.005, 0.10, 0.022, 0.25, -0.04, -0.48, 0.18, false);
+    // Lebar trapesium/lonceng: sempit di atas, mengembang lembut di bahu, meruncing halus di bawah
+    const wScale =
+      tY < 0.45
+        ? THREE.MathUtils.lerp(1.0, opts.widthMid / opts.widthTop, tY / 0.45)
+        : THREE.MathUtils.lerp(opts.widthMid / opts.widthTop, opts.widthBot / opts.widthTop, (tY - 0.45) / 0.55);
+    x *= wScale;
 
-  // Tingkat 3 (Bawah, ujung runcing berlapis turun di atas tengah punggung ponco)
-  addBlade(0.0, -0.42, -0.078, 0.14, 0.022, 0.26, -0.12, 0, 0, true);
-  addBlade(0.095, -0.40, -0.064, 0.115, 0.020, 0.25, -0.09, 0.18, -0.10, false);
-  addBlade(-0.095, -0.40, -0.064, 0.115, 0.020, 0.25, -0.09, -0.18, 0.10, false);
-  addBlade(0.175, -0.38, -0.032, 0.088, 0.018, 0.24, -0.05, 0.40, -0.16, true);
-  addBlade(-0.175, -0.38, -0.032, 0.088, 0.018, 0.24, -0.05, -0.40, 0.16, true);
+    // Lengkung melingkari kepala/bahu (cupping) dan menempel rapat mengikuti punggung ponco (tanpa mencuat!)
+    const cupZ = 0.042 * (1.0 - nx * nx * 1.1);
+    const hugBackZ = -opts.zFollowCurve * Math.sin(tY * Math.PI * 0.65);
+    z = z * (1.0 - 0.35 * tY) + cupZ + hugBackZ;
 
-  return {
-    baseGeo: mergeNonIndexedParts(baseParts),
-    highlightGeo: mergeNonIndexedParts(highlightParts),
-  };
+    // Ujung bawah bergelombang/bergerigi halus menyatu (bukan sisik mencuat!)
+    if (tY > 0.72) {
+      const edgeT = (tY - 0.72) / 0.28;
+      const centerCurve = -0.040 * (1.0 - nx * nx);
+      const softWave = Math.sin(Math.abs(nx) * Math.PI * 3.0) * 0.022;
+      y += (centerCurve + softWave) * edgeT;
+    }
+
+    pos.setXYZ(i, x, y, z);
+  }
+
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function getAliaGeometries(): AliaGeometryPalette {
   if (!cachedAliaGeometries) {
-    // Pita hitam mungil di kerah leher (1 mesh)
+    // Pita hitam mungil rapi di kerah dengan 2 tali pita kecil menjuntai
     const bowParts: THREE.BufferGeometry[] = [];
-    bowParts.push(new THREE.BoxGeometry(0.038, 0.028, 0.026));
-    const bowWingL = new THREE.BoxGeometry(0.060, 0.034, 0.018);
+    bowParts.push(new THREE.BoxGeometry(0.036, 0.028, 0.024));
+    const bowWingL = new THREE.BoxGeometry(0.062, 0.034, 0.018);
     bowWingL.rotateZ(0.24);
-    bowWingL.translate(0.038, 0.005, 0.002);
+    bowWingL.translate(0.038, 0.006, 0.002);
     bowParts.push(bowWingL);
-    const bowWingR = new THREE.BoxGeometry(0.060, 0.034, 0.018);
+    const bowWingR = new THREE.BoxGeometry(0.062, 0.034, 0.018);
     bowWingR.rotateZ(-0.24);
-    bowWingR.translate(-0.038, 0.005, 0.002);
+    bowWingR.translate(-0.038, 0.006, 0.002);
     bowParts.push(bowWingR);
-    const tailL = new THREE.BoxGeometry(0.020, 0.078, 0.012);
-    tailL.rotateZ(0.22);
-    tailL.rotateX(-0.18);
-    tailL.translate(0.019, -0.040, 0.006);
+    const tailL = new THREE.BoxGeometry(0.018, 0.095, 0.012);
+    tailL.rotateZ(0.18);
+    tailL.rotateX(-0.16);
+    tailL.translate(0.018, -0.048, 0.008);
     bowParts.push(tailL);
-    const tailR = new THREE.BoxGeometry(0.020, 0.078, 0.012);
-    tailR.rotateZ(-0.22);
-    tailR.rotateX(-0.18);
-    tailR.translate(-0.019, -0.040, 0.006);
+    const tailR = new THREE.BoxGeometry(0.018, 0.095, 0.012);
+    tailR.rotateZ(-0.18);
+    tailR.rotateX(-0.16);
+    tailR.translate(-0.018, -0.048, 0.008);
     bowParts.push(tailR);
     const collarBowMeshGeo = mergeNonIndexedParts(bowParts);
 
-    // Tutup kepala rambut penuh
-    const hairCrownHoodGeo = new THREE.SphereGeometry(0.180, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    hairCrownHoodGeo.scale(0.98, 0.90, 0.98);
-    const hairBackHoodGeo = new THREE.CylinderGeometry(0.170, 0.194, 0.25, 10, 1, false, Math.PI * 0.55, Math.PI * 0.9);
-    hairBackHoodGeo.scale(0.98, 1.0, 0.94);
+    // Penutup kepala penuh 360° termasuk seluruh sisi pelipis/telinga hingga rahang (0% botak samping!)
+    const hairCrownHoodGeo = new THREE.SphereGeometry(0.188, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58);
+    hairCrownHoodGeo.scale(1.03, 0.92, 1.02);
 
-    // 3 tingkat rambut belakang berlapis
-    const { baseGeo: backHairBaseMergedGeo, highlightGeo: backHairHighlightMergedGeo } = buildTieredFeatheredBackHair();
+    // Membungkus penuh belakang + kedua sisi pelipis/telinga hingga batas pipi depan (+0.11 Z)
+    const hairSideBackWrapGeo = new THREE.CylinderGeometry(
+      0.178,
+      0.205,
+      0.30,
+      14,
+      1,
+      false,
+      Math.PI * 0.34,
+      Math.PI * 1.32
+    );
+    hairSideBackWrapGeo.scale(1.04, 1.0, 1.00);
+
+    const backMantleOuterGeo = buildCohesiveBackHairMantle({
+      widthTop: 0.36,
+      widthMid: 0.44,
+      widthBot: 0.34,
+      length: 0.50,
+      thickness: 0.056,
+      zFollowCurve: 0.032,
+    });
+    const backMantleInnerGeo = buildCohesiveBackHairMantle({
+      widthTop: 0.34,
+      widthMid: 0.46,
+      widthBot: 0.38,
+      length: 0.54,
+      thickness: 0.048,
+      zFollowCurve: 0.022,
+    });
 
     // 2 kolom vertikal × 4 pasang kancing kuningan di depan korset
     const buttonParts: THREE.BufferGeometry[] = [];
@@ -735,130 +604,123 @@ function getAliaGeometries(): AliaGeometryPalette {
       const y = -0.038 - row * 0.045;
       for (const side of [-1, 1]) {
         const btn = new THREE.BoxGeometry(0.024, 0.024, 0.020);
-        btn.translate(side * 0.036, y, 0.128);
+        btn.translate(side * 0.036, y, 0.132);
         buttonParts.push(btn);
       }
     }
     const buttonsMergedGeo = mergeNonIndexedParts(buttonParts);
 
-    // Ponco terbuka di depan & berujung V di belakang
     const { ponchoGeo: openPonchoBodyGeo, tasselsGeo: openPonchoTasselsGeo } = buildOpenFrontVBackPoncho();
 
-    // Selubung ponco lengan atas (menutupi bahu & seluruh lengan atas hingga siku!)
+    // Ponco bahu & lengan atas hingga dekat siku + rumbai rapat seragam
     const armPonchoCapGeo = createTaperedLimbGeo({
-      length: 0.215,
-      radiusTop: 0.088,
-      radiusMid: 0.098,
-      radiusBot: 0.104,
+      length: 0.225,
+      radiusTop: 0.098,
+      radiusMid: 0.110,
+      radiusBot: 0.116,
       midFraction: 0.55,
       segments: 10,
     });
     const armTasselParts: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 10; i++) {
-      const ang = (i / 10) * Math.PI * 2;
-      const t = new THREE.BoxGeometry(0.020, 0.044, 0.015);
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2;
+      const t = new THREE.BoxGeometry(0.017, 0.046, 0.014);
       t.rotateY(-ang + Math.PI * 0.5);
-      t.translate(Math.cos(ang) * 0.098, -0.228, Math.sin(ang) * 0.098);
+      t.translate(Math.cos(ang) * 0.112, -0.238, Math.sin(ang) * 0.112);
       armTasselParts.push(t);
     }
     const armPonchoTasselsGeo = mergeNonIndexedParts(armTasselParts);
 
-    // Rok 2 tingkat melebar penuh + Petticoat zigzag krem tebal
-    const skirtTierTopGeo = new THREE.CylinderGeometry(0.150, 0.305, 0.35, 12, 1, false);
-    skirtTierTopGeo.scale(1.03, 1.0, 0.92);
+    // Rok Bell 2 Tingkat melebar (+22%) & Renda Petticoat Krem Tebal
+    const skirtTierTopGeo = new THREE.CylinderGeometry(0.155, 0.355, 0.35, 12, 1, false);
+    skirtTierTopGeo.scale(1.04, 1.0, 0.95);
     skirtTierTopGeo.rotateY(Math.PI / 12);
 
-    const skirtTierBottomGeo = new THREE.CylinderGeometry(0.268, 0.382, 0.36, 12, 1, false);
-    skirtTierBottomGeo.scale(1.03, 1.0, 0.94);
+    const skirtTierBottomGeo = new THREE.CylinderGeometry(0.325, 0.455, 0.36, 12, 1, false);
+    skirtTierBottomGeo.scale(1.04, 1.0, 0.96);
     skirtTierBottomGeo.rotateY(Math.PI / 12);
 
-    const petticoatRingGeo = new THREE.CylinderGeometry(0.355, 0.398, 0.085, 12, 1, false);
-    petticoatRingGeo.scale(1.03, 1.0, 0.94);
+    const petticoatRingGeo = new THREE.CylinderGeometry(0.425, 0.472, 0.095, 12, 1, false);
+    petticoatRingGeo.scale(1.04, 1.0, 0.96);
     petticoatRingGeo.rotateY(Math.PI / 12);
 
-    const zigzagTabs: THREE.BufferGeometry[] = [];
-    const scallopCount = 16;
-    for (let i = 0; i < scallopCount; i++) {
-      const ang = (i / scallopCount) * Math.PI * 2;
-      const tab = new THREE.BoxGeometry(0.068, 0.045, 0.024);
+    // Ruffle petticoat bergelombang tebal mencolok 360°
+    const ruffleTabs: THREE.BufferGeometry[] = [];
+    const ruffleCount = 18;
+    for (let i = 0; i < ruffleCount; i++) {
+      const ang = (i / ruffleCount) * Math.PI * 2;
+      const tab = new THREE.BoxGeometry(0.088, 0.064, 0.036);
       tab.rotateY(-ang + Math.PI * 0.5);
-      tab.rotateZ(0.22);
-      tab.translate(Math.cos(ang) * 0.392, 0, Math.sin(ang) * 0.392 * 0.94);
-      zigzagTabs.push(tab);
+      tab.rotateZ(0.24);
+      tab.translate(Math.cos(ang) * 0.464, 0, Math.sin(ang) * 0.464 * 0.96);
+      ruffleTabs.push(tab);
     }
-    const petticoatZigzagGeo = mergeNonIndexedParts(zigzagTabs);
+    const petticoatRufflesGeo = mergeNonIndexedParts(ruffleTabs);
 
-    // Sudut pengikat kuningan grimoire
+    // Grimoire bersih (depan, belakang, halaman krem tebal, sudut kuningan)
     const cornerParts: THREE.BufferGeometry[] = [];
-    for (const cy of [-0.13, 0.13]) {
-      for (const cz of [-0.095, 0.095]) {
-        const corner = new THREE.BoxGeometry(0.064, 0.042, 0.042);
-        corner.translate(0.004, cy, cz);
+    for (const cy of [-0.128, 0.128]) {
+      for (const cz of [-0.092, 0.092]) {
+        const corner = new THREE.BoxGeometry(0.068, 0.042, 0.042);
+        corner.translate(0.0, cy, cz);
         cornerParts.push(corner);
       }
     }
     const grimoireCornersGeo = mergeNonIndexedParts(cornerParts);
 
-    // Helai samping membingkai pipi yang sedikit melebar keluar di ujung bahu
-    const sideLockFlareGeo = createCurvedHairSheetGeo({
-      widthTop: 0.078,
-      widthBot: 0.092,
-      length: 0.35,
-      thickness: 0.042,
-      cupDepth: 0.018,
-      waveZ: -0.018,
+    // Helai samping tebal melengkung keluar di atas bahu ponco merah
+    const sideLockShoulderGeo = createCurvedHairSheetGeo({
+      widthTop: 0.092,
+      widthBot: 0.106,
+      length: 0.36,
+      thickness: 0.048,
+      cupDepth: 0.020,
+      waveZ: -0.022,
     });
 
     cachedAliaGeometries = {
       headGeo: createStylizedFemaleHeadGeometry(),
-      neckGeo: new THREE.CylinderGeometry(0.052, 0.068, 0.14, 10),
-      collarRingGeo: new THREE.CylinderGeometry(0.068, 0.104, 0.076, 10),
+      neckGeo: new THREE.CylinderGeometry(0.056, 0.072, 0.14, 10),
+      collarRingGeo: new THREE.CylinderGeometry(0.072, 0.110, 0.078, 10),
       collarBowMeshGeo,
       hairCrownHoodGeo,
-      hairBackHoodGeo,
-      bangMainLGeo: createCurvedHairSheetGeo({
+      hairSideBackWrapGeo,
+      bangMainGeo: createCurvedHairSheetGeo({
+        widthTop: 0.165,
+        widthBot: 0.048,
+        length: 0.155,
+        thickness: 0.044,
+        cupDepth: 0.022,
+        waveZ: 0.010,
+      }),
+      bangSideGeo: createCurvedHairSheetGeo({
         widthTop: 0.145,
         widthBot: 0.055,
         length: 0.145,
-        thickness: 0.040,
+        thickness: 0.042,
         cupDepth: 0.020,
         waveZ: 0.010,
       }),
-      bangMainRGeo: createCurvedHairSheetGeo({
-        widthTop: 0.145,
-        widthBot: 0.055,
-        length: 0.145,
-        thickness: 0.040,
-        cupDepth: 0.020,
-        waveZ: 0.010,
-      }),
-      bangCenterWispGeo: createCurvedHairSheetGeo({
-        widthTop: 0.072,
-        widthBot: 0.024,
-        length: 0.115,
-        thickness: 0.032,
-        cupDepth: 0.014,
-        waveZ: 0.008,
-      }),
-      sideLockFlareGeo,
-      backHairBaseMergedGeo,
-      backHairHighlightMergedGeo,
-      hatCrownGeo: new THREE.CylinderGeometry(0.198, 0.210, 0.125, 8),
-      hatBrimGeo: new THREE.CylinderGeometry(0.342, 0.348, 0.044, 12),
-      hatBandGeo: new THREE.CylinderGeometry(0.212, 0.214, 0.034, 8),
-      hatRibbonTailGeo: new THREE.BoxGeometry(0.028, 0.014, 0.090),
+      sideLockShoulderGeo,
+      backMantleOuterGeo,
+      backMantleInnerGeo,
+      hatCrownGeo: new THREE.CylinderGeometry(0.205, 0.214, 0.140, 10),
+      hatBandGeo: new THREE.CylinderGeometry(0.222, 0.222, 0.048, 10),
+      hatBrimTopGeo: new THREE.CylinderGeometry(0.355, 0.355, 0.022, 12),
+      hatBrimUnderGeo: new THREE.CylinderGeometry(0.352, 0.352, 0.012, 12),
+      hatRibbonTailGeo: new THREE.BoxGeometry(0.030, 0.014, 0.090),
       corsetTorsoGeo: createFemaleHourglassTorsoGeo({
         totalHeight: 0.45,
-        widthScale: 1.04,
-        depthScale: 0.80,
-        shoulderR: 0.144,
-        bustR: 0.156,
-        waistR: 0.116,
-        hipR: 0.154,
+        widthScale: 1.08,
+        depthScale: 0.84,
+        shoulderR: 0.148,
+        bustR: 0.162,
+        waistR: 0.120,
+        hipR: 0.160,
         segments: 10,
       }),
-      bustMeshGeo: new THREE.CylinderGeometry(0.096, 0.108, 0.12, 10),
-      blouseChestPleatGeo: new THREE.CylinderGeometry(0.096, 0.132, 0.13, 10),
+      bustMeshGeo: new THREE.CylinderGeometry(0.100, 0.112, 0.12, 10),
+      blouseChestPleatGeo: new THREE.CylinderGeometry(0.100, 0.138, 0.13, 10),
       buttonsMergedGeo,
       openPonchoBodyGeo,
       openPonchoTasselsGeo,
@@ -867,50 +729,51 @@ function getAliaGeometries(): AliaGeometryPalette {
       skirtTierTopGeo,
       skirtTierBottomGeo,
       petticoatRingGeo,
-      petticoatZigzagGeo,
-      shoulderSphereGeo: new THREE.SphereGeometry(0.070, 8, 8),
+      petticoatRufflesGeo,
+      shoulderSphereGeo: new THREE.SphereGeometry(0.078, 8, 8),
       armUpperInnerGeo: createTaperedLimbGeo({
         length: 0.22,
-        radiusTop: 0.058,
-        radiusMid: 0.054,
-        radiusBot: 0.050,
+        radiusTop: 0.068,
+        radiusMid: 0.064,
+        radiusBot: 0.060,
         midFraction: 0.5,
         segments: 8,
       }),
       armForearmPuffGeo: createTaperedLimbGeo({
         length: 0.23,
-        radiusTop: 0.056,
-        radiusMid: 0.074,
-        radiusBot: 0.048,
+        radiusTop: 0.068,
+        radiusMid: 0.092,
+        radiusBot: 0.058,
         midFraction: 0.68,
         segments: 8,
       }),
-      wristCuffGeo: new THREE.CylinderGeometry(0.050, 0.044, 0.032, 8),
-      handGeo: new THREE.BoxGeometry(0.070, 0.082, 0.072),
+      wristCuffGeo: new THREE.CylinderGeometry(0.058, 0.050, 0.034, 8),
+      handGeo: new THREE.BoxGeometry(0.080, 0.086, 0.080),
       thighInnerGeo: createTaperedLimbGeo({
         length: 0.44,
-        radiusTop: 0.066,
-        radiusMid: 0.056,
-        radiusBot: 0.048,
+        radiusTop: 0.078,
+        radiusMid: 0.068,
+        radiusBot: 0.060,
         midFraction: 0.48,
         segments: 8,
       }),
       bootShaftGeo: createTaperedLimbGeo({
         length: 0.39,
-        radiusTop: 0.062,
-        radiusMid: 0.060,
-        radiusBot: 0.052,
+        radiusTop: 0.078,
+        radiusMid: 0.076,
+        radiusBot: 0.066,
         midFraction: 0.4,
         segments: 8,
       }),
-      bootLacePanelGeo: new THREE.BoxGeometry(0.076, 0.26, 0.026),
-      bootCuffGeo: new THREE.CylinderGeometry(0.066, 0.062, 0.040, 8),
-      bootFootGeo: new THREE.BoxGeometry(0.118, 0.104, 0.180),
-      bootToeGeo: new THREE.BoxGeometry(0.108, 0.072, 0.072),
-      bootSoleGeo: new THREE.BoxGeometry(0.126, 0.036, 0.252),
-      grimoireCoverGeo: new THREE.BoxGeometry(0.058, 0.29, 0.21),
-      grimoirePagesGeo: new THREE.BoxGeometry(0.044, 0.268, 0.188),
-      grimoireSpineGeo: new THREE.BoxGeometry(0.066, 0.296, 0.032),
+      bootLacePanelGeo: new THREE.BoxGeometry(0.088, 0.26, 0.028),
+      bootCuffGeo: new THREE.CylinderGeometry(0.082, 0.078, 0.044, 8),
+      bootFootGeo: new THREE.BoxGeometry(0.138, 0.118, 0.205),
+      bootToeGeo: new THREE.BoxGeometry(0.126, 0.082, 0.082),
+      bootSoleGeo: new THREE.BoxGeometry(0.146, 0.044, 0.272),
+      grimoireCoverFrontGeo: new THREE.BoxGeometry(0.012, 0.292, 0.212),
+      grimoireCoverBackGeo: new THREE.BoxGeometry(0.012, 0.292, 0.212),
+      grimoirePagesGeo: new THREE.BoxGeometry(0.042, 0.270, 0.192),
+      grimoireSpineGeo: new THREE.BoxGeometry(0.064, 0.296, 0.030),
       grimoireCornersGeo,
     };
   }
@@ -923,19 +786,19 @@ function buildAliaSparklePoints(): THREE.Points {
   const colors = new Float32Array(ALIA_SPARK_COUNT * 3);
   const baseOffsets = new Float32Array(ALIA_SPARK_COUNT * 4);
 
-  const gold = new THREE.Color(0xffe999);
-  const pastelPink = new THREE.Color(0xffb6d9);
+  const gold = new THREE.Color(0xffe89e);
+  const pastelPink = new THREE.Color(0xffb8d9);
 
   for (let i = 0; i < ALIA_SPARK_COUNT; i++) {
     const isBookCluster = i < 12;
-    const angle = (i / (isBookCluster ? 12 : 8)) * Math.PI * 2;
-    const radius = isBookCluster ? 0.16 + (i % 3) * 0.05 : 0.13 + (i % 3) * 0.045;
-    const anchorX = isBookCluster ? 0.28 : -0.26;
-    const anchorY = isBookCluster ? 1.00 : 1.00;
-    const anchorZ = isBookCluster ? 0.12 : 0.15;
+    const angle = (i / (isBookCluster ? 12 : 12)) * Math.PI * 2;
+    const radius = isBookCluster ? 0.16 + (i % 3) * 0.05 : 0.14 + (i % 3) * 0.05;
+    const anchorX = isBookCluster ? 0.31 : -0.28;
+    const anchorY = isBookCluster ? 1.00 : 0.98;
+    const anchorZ = isBookCluster ? 0.13 : 0.17;
 
     const bx = anchorX + Math.cos(angle) * radius;
-    const by = anchorY + ((i % 5) - 2) * 0.07;
+    const by = anchorY + ((i % 5) - 2) * 0.065;
     const bz = anchorZ + Math.sin(angle) * radius;
 
     positions[i * 3 + 0] = bx;
@@ -945,7 +808,7 @@ function buildAliaSparklePoints(): THREE.Points {
     baseOffsets[i * 4 + 0] = bx;
     baseOffsets[i * 4 + 1] = by;
     baseOffsets[i * 4 + 2] = bz;
-    baseOffsets[i * 4 + 3] = i * 0.85;
+    baseOffsets[i * 4 + 3] = i * 0.78;
 
     const col = i % 2 === 0 ? gold : pastelPink;
     colors[i * 3 + 0] = col.r;
@@ -989,9 +852,9 @@ export function animateSkinVisuals(
     const t = elapsedTime * 2.1 + phase;
     posAttr.setXYZ(
       i,
-      bx + Math.cos(t) * 0.030,
-      by + Math.sin(t * 1.3) * 0.045,
-      bz + Math.sin(t * 0.9) * 0.030
+      bx + Math.cos(t) * 0.032,
+      by + Math.sin(t * 1.3) * 0.048,
+      bz + Math.sin(t * 0.9) * 0.032
     );
   }
   posAttr.needsUpdate = true;
@@ -999,10 +862,11 @@ export function animateSkinVisuals(
 
 /**
  * Membangun model 3D skin kosmetik perdana:
- * "Alia — Pengembara Pustaka" (Mage Wanita), sesuai 4 sudut referensi
- * (ponco terbuka di depan & berujung V di belakang, rambut kastanye berlapis 3 tingkat,
- * blus berlipat + pita hitam, korset 8 kancing emas, rok 2 tingkat + petticoat,
- * grimoire langsung di genggaman tangan kiri, dan wajah hangat anti-abu-abu).
+ * "Alia — Pengembara Pustaka" (Mage Wanita), 1:1 sesuai referensi 4 sudut:
+ * wajah polos bersih anti-botak samping, pita hitam tegas 360° di topi boater,
+ * rambut belakang menyatu rapat mengikuti ponco, ponco V-point rumbai rapat,
+ * rok 2 tingkat berenda tebal, bot kokoh, grimoire bersih di tangan kiri,
+ * dan tangan kanan bebas tanpa tongkat default (stat tetap aktif).
  */
 export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   const group = new THREE.Group();
@@ -1011,7 +875,7 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   const mats = getAliaMaterials();
   const geos = getAliaGeometries();
 
-  // 1. Torso Korset Cokelat Tua, Blus Krem Berkerut, Ponco Terbuka Berujung V, & Rok 2 Tingkat (y = 1.30)
+  // 1. Torso Korset Cokelat Tua, Blus Krem Berlipat, Ponco V-Point Rumbai Rapat, & Rok 2 Tingkat (y = 1.30)
   const body = new THREE.Mesh(geos.corsetTorsoGeo, mats.corsetDarkMat);
   body.name = 'AliaCorsetBody';
   body.position.set(0, 1.30, 0);
@@ -1021,34 +885,32 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   group.add(body);
 
   const bust = new THREE.Mesh(geos.bustMeshGeo, mats.blousePleatMat);
-  bust.position.set(0, 0.115, 0.072);
-  bust.scale.set(1.02, 1.0, 0.80);
+  bust.position.set(0, 0.115, 0.075);
+  bust.scale.set(1.06, 1.0, 0.84);
   body.add(bust);
 
   const blouseChest = new THREE.Mesh(geos.blouseChestPleatGeo, mats.blousePleatMat);
-  blouseChest.position.set(0, 0.18, 0.012);
-  blouseChest.scale.set(1.02, 1.0, 0.82);
+  blouseChest.position.set(0, 0.18, 0.014);
+  blouseChest.scale.set(1.06, 1.0, 0.86);
   body.add(blouseChest);
 
-  // Brass corset front buttons (merged 8 buttons -> 1 mesh)
   const corsetButtons = new THREE.Mesh(geos.buttonsMergedGeo, mats.brassGoldMat);
   body.add(corsetButtons);
 
-  // Cute tiny black ribbon bow at the cream blouse collar center
   const bowMesh = new THREE.Mesh(geos.collarBowMeshGeo, mats.blackRibbonMat);
-  bowMesh.position.set(0, 0.215, 0.116);
+  bowMesh.position.set(0, 0.215, 0.122);
   body.add(bowMesh);
 
-  // Open-front brick-red poncho with sharp back V-point & dense fringed tassels
+  // Open-front brick-red poncho with sharp back V-point & dense uniform fringe
   const ponchoBody = new THREE.Mesh(geos.openPonchoBodyGeo, mats.ponchoRedMat);
-  ponchoBody.position.set(0, 0.065, 0.0);
+  ponchoBody.position.set(0, 0.070, 0.0);
   ponchoBody.castShadow = true;
 
-  const ponchoTassels = new THREE.Mesh(geos.openPonchoTasselsGeo, mats.ponchoInnerMat);
-  ponchoTassels.position.set(0, 0.065, 0.0);
+  const ponchoTassels = new THREE.Mesh(geos.openPonchoTasselsGeo, mats.ponchoFringeMat);
+  ponchoTassels.position.set(0, 0.070, 0.0);
   body.add(ponchoBody, ponchoTassels);
 
-  // Wide 2-tier Cottagecore A-Line Skirt & Thick Cream Petticoat
+  // Wide 2-tier Cottagecore Bell Skirt & Thick Scalloped Cream Petticoat
   const skirtTop = new THREE.Mesh(geos.skirtTierTopGeo, mats.skirtUpperMat);
   skirtTop.position.set(0, -0.30, 0);
   skirtTop.castShadow = true;
@@ -1060,19 +922,18 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   const petticoatRing = new THREE.Mesh(geos.petticoatRingGeo, mats.petticoatIvoryMat);
   petticoatRing.position.set(0, -0.785, 0);
 
-  const petticoatZigzag = new THREE.Mesh(geos.petticoatZigzagGeo, mats.petticoatIvoryMat);
-  petticoatZigzag.position.set(0, -0.825, 0);
+  const petticoatRuffles = new THREE.Mesh(geos.petticoatRufflesGeo, mats.petticoatIvoryMat);
+  petticoatRuffles.position.set(0, -0.822, 0);
 
-  body.add(skirtTop, skirtBottom, petticoatRing, petticoatZigzag);
+  body.add(skirtTop, skirtBottom, petticoatRing, petticoatRuffles);
 
-  // Hidden pivot dummy for `cape` so animateMageWalk works seamlessly
   const cape = new THREE.Mesh();
   cape.name = 'AliaHiddenCapePivot';
   cape.position.set(0, 1.49, -0.155);
   cape.visible = false;
   group.add(cape);
 
-  // 2. Head Group (Warm Friendly Face + Thick Straw Boater Hat + Tiered Chestnut Hair)
+  // 2. Head Group (Plain Warm Clean Face + Full Side Hair Wrap + Boater Hat w/ Black Band)
   const headGroup = new THREE.Group();
   headGroup.name = 'AliaHeadGroup';
   headGroup.position.set(0, 1.715, 0);
@@ -1081,10 +942,10 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
 
   const headMesh = new THREE.Mesh(geos.headGeo, mats.headSlotMaterials);
   headMesh.name = 'AliaHead';
+  headMesh.scale.set(1.06, 0.98, 1.04);
   disableMeshShadows(headMesh);
   headGroup.add(headMesh);
 
-  // Slender neck + ruffled cream high collar
   const neckMesh = new THREE.Mesh(geos.neckGeo, mats.skinMat);
   neckMesh.position.set(0, -0.158, 0);
   disableMeshShadows(neckMesh);
@@ -1092,82 +953,85 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   collarRing.position.set(0, -0.205, 0.004);
   headGroup.add(neckMesh, collarRing);
 
-  // Full skull hair hood (0% bald gaps under boater hat!)
+  // 100% Full Crown + Sides + Back Hair Cover (zero bald strip from left/right profile!)
   const crownHood = new THREE.Mesh(geos.hairCrownHoodGeo, mats.hairBaseMat);
-  crownHood.position.set(0, 0.068, -0.014);
-  const backHood = new THREE.Mesh(geos.hairBackHoodGeo, mats.hairBaseMat);
-  backHood.position.set(0, -0.01, -0.025);
+  crownHood.position.set(0, 0.068, -0.006);
+  const sideBackWrap = new THREE.Mesh(geos.hairSideBackWrapGeo, mats.hairBaseMat);
+  sideBackWrap.position.set(0, -0.025, -0.004);
   disableMeshShadows(crownHood);
-  disableMeshShadows(backHood);
-  headGroup.add(crownHood, backHood);
+  disableMeshShadows(sideBackWrap);
+  headGroup.add(crownHood, sideBackWrap);
 
-  // Thick diagonal parted bangs + wavy cheek locks flaring cleanly outward at shoulders
-  const bangL = new THREE.Mesh(geos.bangMainLGeo, mats.hairBaseMat);
-  bangL.position.set(0.064, 0.090, 0.140);
-  bangL.rotation.set(-0.20, 0.24, -0.24);
-  const bangR = new THREE.Mesh(geos.bangMainRGeo, mats.hairBaseMat);
-  bangR.position.set(-0.064, 0.090, 0.140);
-  bangR.rotation.set(-0.20, -0.24, 0.24);
-  const bangCenter = new THREE.Mesh(geos.bangCenterWispGeo, mats.hairHighlightMat);
-  bangCenter.position.set(0.014, 0.096, 0.148);
-  bangCenter.rotation.set(-0.22, 0.04, -0.15);
+  // Swept pointed forehead bangs + thick cheek/shoulder waves
+  const bangMain = new THREE.Mesh(geos.bangMainGeo, mats.hairBaseMat);
+  bangMain.position.set(-0.025, 0.092, 0.148);
+  bangMain.rotation.set(-0.22, -0.06, 0.24);
+  const bangSide = new THREE.Mesh(geos.bangSideGeo, mats.hairInnerMat);
+  bangSide.position.set(0.068, 0.088, 0.140);
+  bangSide.rotation.set(-0.20, 0.24, -0.24);
 
-  const sideLockL = new THREE.Mesh(geos.sideLockFlareGeo, mats.hairBaseMat);
-  sideLockL.position.set(0.152, -0.135, 0.058);
-  sideLockL.rotation.set(0.06, 0.28, -0.14);
-  const sideLockR = new THREE.Mesh(geos.sideLockFlareGeo, mats.hairBaseMat);
-  sideLockR.position.set(-0.152, -0.135, 0.058);
-  sideLockR.rotation.set(0.06, -0.28, 0.14);
+  const sideLockL = new THREE.Mesh(geos.sideLockShoulderGeo, mats.hairBaseMat);
+  sideLockL.position.set(0.160, -0.140, 0.052);
+  sideLockL.rotation.set(0.05, 0.26, -0.15);
+  const sideLockR = new THREE.Mesh(geos.sideLockShoulderGeo, mats.hairBaseMat);
+  sideLockR.position.set(-0.160, -0.140, 0.052);
+  sideLockR.rotation.set(0.05, -0.26, 0.15);
 
-  disableMeshShadows(bangL);
-  disableMeshShadows(bangR);
-  disableMeshShadows(bangCenter);
+  disableMeshShadows(bangMain);
+  disableMeshShadows(bangSide);
   disableMeshShadows(sideLockL);
   disableMeshShadows(sideLockR);
-  headGroup.add(bangL, bangR, bangCenter, sideLockL, sideLockR);
+  headGroup.add(bangMain, bangSide, sideLockL, sideLockR);
 
-  // 3-Tiered Feathered Back Hair cascading OUTSIDE over the red V-poncho
+  // Cohesive Layered Back Hair Mantle hugging the red V-poncho tightly (0 air gap!)
   const hairGroup = new THREE.Group();
   hairGroup.name = 'AliaLongHair';
-  hairGroup.position.set(0, 0.015, -0.142);
-  hairGroup.rotation.x = 0.06;
+  hairGroup.position.set(0, 0.015, -0.132);
+  hairGroup.rotation.x = 0.04;
 
-  const backHairBaseMesh = new THREE.Mesh(geos.backHairBaseMergedGeo, mats.hairBaseMat);
-  const backHairHighlightMesh = new THREE.Mesh(geos.backHairHighlightMergedGeo, mats.hairHighlightMat);
-  disableMeshShadows(backHairBaseMesh);
-  disableMeshShadows(backHairHighlightMesh);
-  hairGroup.add(backHairBaseMesh, backHairHighlightMesh);
+  const backMantleOuter = new THREE.Mesh(geos.backMantleOuterGeo, mats.hairBaseMat);
+  backMantleOuter.position.set(0, -0.23, -0.020);
+  const backMantleInner = new THREE.Mesh(geos.backMantleInnerGeo, mats.hairInnerMat);
+  backMantleInner.position.set(0, -0.25, -0.008);
+  disableMeshShadows(backMantleOuter);
+  disableMeshShadows(backMantleInner);
+  hairGroup.add(backMantleOuter, backMantleInner);
   headGroup.add(hairGroup);
 
-  // Sturdy Straw Boater Hat with thick brim (#e2c98d), solid crown (#d9bd7e), and black band (#222024)
+  // Straw Boater Hat with Crisp Flat Brim & Unmistakable 360° Black Band (#231f20)
   const hatGroup = new THREE.Group();
   hatGroup.name = 'AliaStrawBoaterHat';
-  hatGroup.position.set(0, 0.158, -0.012);
-  hatGroup.rotation.set(-0.04, 0, 0.015);
+  hatGroup.position.set(0, 0.155, -0.008);
+  hatGroup.rotation.set(-0.02, 0, 0.01);
 
-  const hatBrim = new THREE.Mesh(geos.hatBrimGeo, mats.strawBrimMat);
+  const hatBrimTop = new THREE.Mesh(geos.hatBrimTopGeo, mats.strawBrimTopMat);
+  const hatBrimUnder = new THREE.Mesh(geos.hatBrimUnderGeo, mats.strawBrimUnderMat);
+  hatBrimUnder.position.y = -0.008;
+
   const hatCrown = new THREE.Mesh(geos.hatCrownGeo, mats.strawCrownMat);
-  hatCrown.position.y = 0.068;
+  hatCrown.position.y = 0.075;
+
+  // Black Band (#231f20) radius +0.008 larger than crown, clearly visible 360° at lower third!
   const hatBand = new THREE.Mesh(geos.hatBandGeo, mats.blackRibbonMat);
-  hatBand.position.y = 0.032;
+  hatBand.position.y = 0.036;
 
   const ribbonTailL = new THREE.Mesh(geos.hatRibbonTailGeo, mats.blackRibbonMat);
-  ribbonTailL.position.set(-0.05, 0.020, -0.235);
-  ribbonTailL.rotation.set(0.10, 0.28, 0);
+  ribbonTailL.position.set(-0.048, 0.022, -0.242);
+  ribbonTailL.rotation.set(0.08, 0.28, 0);
   const ribbonTailR = new THREE.Mesh(geos.hatRibbonTailGeo, mats.blackRibbonMat);
-  ribbonTailR.position.set(0.04, 0.020, -0.235);
-  ribbonTailR.rotation.set(0.10, -0.24, 0);
+  ribbonTailR.position.set(0.042, 0.022, -0.242);
+  ribbonTailR.rotation.set(0.08, -0.24, 0);
 
-  hatGroup.add(hatBrim, hatCrown, hatBand, ribbonTailL, ribbonTailR);
+  hatGroup.add(hatBrimTop, hatBrimUnder, hatCrown, hatBand, ribbonTailL, ribbonTailR);
   disableMeshShadows(hatGroup);
   headGroup.add(hatGroup);
 
   group.add(headGroup);
 
-  // 3. Fuller Arms: Poncho covers full shoulder & upper arm down to elbow; puffy cream forearm emerges below
+  // 3. Fuller Arms (+25% thicker puffed cream forearm cuffs, brick-red upper poncho sleeves w/ dense fringe)
   const buildAliaArm = (isLeft: boolean) => {
     const sign = isLeft ? 1 : -1;
-    const armX = 0.224 * sign;
+    const armX = 0.236 * sign;
     const arm = new THREE.Group();
     arm.name = isLeft ? 'AliaLeftArm' : 'AliaRightArm';
     arm.position.set(armX, 1.475, 0.005);
@@ -1178,7 +1042,7 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
     shoulderJoint.position.set(-0.008 * sign, -0.006, 0);
     const upperPonchoSleeve = new THREE.Mesh(geos.armPonchoCapGeo, mats.ponchoRedMat);
     upperPonchoSleeve.castShadow = true;
-    const upperPonchoTassels = new THREE.Mesh(geos.armPonchoTasselsGeo, mats.ponchoInnerMat);
+    const upperPonchoTassels = new THREE.Mesh(geos.armPonchoTasselsGeo, mats.ponchoFringeMat);
     const upperInnerArm = new THREE.Mesh(geos.armUpperInnerGeo, mats.blouseCreamMat);
     arm.add(shoulderJoint, upperPonchoSleeve, upperPonchoTassels, upperInnerArm);
 
@@ -1207,7 +1071,7 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   const { arm: rightArm, hand: rightHand } = buildAliaArm(false);
   const { arm: leftArm, forearm: leftForearm, hand: leftHand } = buildAliaArm(true);
 
-  // Equipped right-hand Mage staff cleared from poncho & hair
+  // Equipped weapon container kept in rightHand (hidden visually on Alia so right palm casts magic freely; stats 100% active!)
   const defaultStaff = createWeaponMesh('mage_scholar_wood', tier >= 3 ? 3 : 0);
   const weapon = new THREE.Group();
   weapon.name = 'MageStaff';
@@ -1215,37 +1079,41 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
   weapon.position.set(-0.085, 0.0, 0.095);
   weapon.rotation.set(0.30, 0.08, 0.24);
   weapon.userData.defaultRotZ = 0.24;
+  weapon.visible = false;
   rightHand.add(weapon);
 
   const orbMesh = (defaultStaff.getObjectByName('StaffFloatingCrystal') as THREE.Mesh) || undefined;
   const orbRing = (defaultStaff.getObjectByName('StaffFloatingRuneRing') as THREE.Mesh) || undefined;
 
-  // 4. Emerald Grimoire (#1f5e3b) attached DIRECTLY to Left Hand (not floating far away!)
+  // 4. Clean Emerald Grimoire (#1f5e3b) held naturally in Left Hand (zero red clipping!)
   const grimoire = new THREE.Group();
   grimoire.name = 'FloatingGrimoire';
 
-  const gCover = new THREE.Mesh(geos.grimoireCoverGeo, mats.grimoireEmeraldMat);
-  gCover.castShadow = true;
+  const gCoverFront = new THREE.Mesh(geos.grimoireCoverFrontGeo, mats.grimoireEmeraldMat);
+  gCoverFront.position.x = 0.024;
+  gCoverFront.castShadow = true;
+  const gCoverBack = new THREE.Mesh(geos.grimoireCoverBackGeo, mats.grimoireEmeraldMat);
+  gCoverBack.position.x = -0.024;
+  gCoverBack.castShadow = true;
   const gPages = new THREE.Mesh(geos.grimoirePagesGeo, mats.grimoirePagesMat);
-  gPages.position.x = -0.010;
-  const gSpine = new THREE.Mesh(geos.grimoireSpineGeo, mats.ponchoInnerMat);
-  gSpine.position.set(-0.022, 0, 0);
+  gPages.position.x = 0.002;
+  const gSpine = new THREE.Mesh(geos.grimoireSpineGeo, mats.grimoireSpineMat);
+  gSpine.position.set(-0.002, 0, -0.098);
   const gCorners = new THREE.Mesh(geos.grimoireCornersGeo, mats.brassGoldMat);
 
-  grimoire.add(gCover, gPages, gSpine, gCorners);
-  // Placed directly in Alia's left hand beside left hip with ornate emerald/gold cover facing outward (+X / front-left)
-  grimoire.position.set(0.056, -0.032, 0.036);
-  grimoire.rotation.set(0.16, 0.26, -0.08);
+  grimoire.add(gCoverFront, gCoverBack, gPages, gSpine, gCorners);
+  grimoire.position.set(0.064, -0.028, 0.042);
+  grimoire.rotation.set(0.14, 0.28, -0.08);
   grimoire.userData.attachedToHand = true;
   leftHand.add(grimoire);
 
-  // 5. Sturdy Legs & Laced Dark Brown Leather Boots (sole grounded at y = 0.00)
+  // 5. Sturdy Legs & Solid Laced Dark Brown Leather Boots (#472f22, thick soles #2d1d14 at y = 0.00)
   const buildAliaLeg = (posX: number, isLeft: boolean): { leg: THREE.Group; knee: THREE.Group } => {
     const leg = new THREE.Group();
     leg.position.set(posX, 0.96, 0);
     const sign = isLeft ? 1 : -1;
-    leg.rotation.z = -0.026 * sign;
-    leg.rotation.y = 0.036 * sign;
+    leg.rotation.z = -0.024 * sign;
+    leg.rotation.y = 0.032 * sign;
 
     const thigh = new THREE.Mesh(geos.thighInnerGeo, mats.skinMat);
     disableMeshShadows(thigh);
@@ -1258,19 +1126,19 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
     shinBoot.castShadow = true;
 
     const bootLacePanel = new THREE.Mesh(geos.bootLacePanelGeo, mats.bootLaceFrontMat);
-    bootLacePanel.position.set(0, -0.18, 0.050);
+    bootLacePanel.position.set(0, -0.18, 0.062);
 
     const bootCuff = new THREE.Mesh(geos.bootCuffGeo, mats.bootLeatherMat);
     bootCuff.position.set(0, -0.015, 0);
 
     const bootFoot = new THREE.Mesh(geos.bootFootGeo, mats.bootLeatherMat);
-    bootFoot.position.set(0, -0.432, 0.014);
+    bootFoot.position.set(0, -0.428, 0.016);
 
     const bootToe = new THREE.Mesh(geos.bootToeGeo, mats.bootLeatherMat);
-    bootToe.position.set(0, -0.448, 0.112);
+    bootToe.position.set(0, -0.444, 0.122);
 
     const sole = new THREE.Mesh(geos.bootSoleGeo, mats.bootSoleMat);
-    sole.position.set(0, -0.502, 0.026);
+    sole.position.set(0, -0.498, 0.028);
     sole.receiveShadow = true;
 
     kneeGroup.add(shinBoot, bootLacePanel, bootCuff, bootFoot, bootToe, sole);
@@ -1279,10 +1147,10 @@ export function buildAliaSkinModel(tier: number = 1): PlayerMeshObjects {
     return { leg, knee: kneeGroup };
   };
 
-  const leftLegObj = buildAliaLeg(0.112, true);
-  const rightLegObj = buildAliaLeg(-0.112, false);
+  const leftLegObj = buildAliaLeg(0.118, true);
+  const rightLegObj = buildAliaLeg(-0.118, false);
 
-  // 6. Lightweight 20-Particle Pastel-Gold Sparkle Cloud (1 single THREE.Points)
+  // 6. Lightweight 24-Particle Pastel-Gold Sparkle Cloud (Right Palm Magic & Left Hand Grimoire)
   const skinParticles = buildAliaSparklePoints();
   group.add(skinParticles);
 
