@@ -19235,7 +19235,7 @@ export class GameEngine {
           this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.35, 0));
           const weaponDefaultRotZ = typeof this.playerMesh.weapon.userData?.defaultRotZ === 'number' ? this.playerMesh.weapon.userData.defaultRotZ : 0.05;
           this.playerMesh.weapon.rotation.set(0.32, 0.10, weaponDefaultRotZ);
-          if (this.playerMesh.grimoire) {
+          if (this.playerMesh.grimoire && !this.playerMesh.grimoire.userData?.attachedToHand) {
             const gU = this.playerMesh.grimoire.userData || {};
             const grimoireDefaultX = typeof gU.defaultX === 'number' ? gU.defaultX : 0.42;
             const grimoireDefaultY = typeof gU.defaultY === 'number' ? gU.defaultY : 1.25;
@@ -20814,7 +20814,7 @@ export class GameEngine {
         if (this.magePreview.orbRing) {
           this.magePreview.orbRing.rotation.z = t * 1.2;
         }
-        if (this.magePreview.grimoire) {
+        if (this.magePreview.grimoire && !this.magePreview.grimoire.userData?.attachedToHand) {
           const mageGrimBaseY = typeof this.magePreview.grimoire.userData?.defaultY === 'number' ? this.magePreview.grimoire.userData.defaultY : 1.25;
           this.magePreview.grimoire.position.y = mageGrimBaseY + Math.sin(t * 2.5) * 0.04;
         }

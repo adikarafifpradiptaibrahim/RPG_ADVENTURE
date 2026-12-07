@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { CharacterClass, GenderType, PlayerStats } from '../types/game';
 import { soundManager } from '../game/audio';
+import { CHARACTER_SKINS, isSkinCompatibleWith } from '../game/skinData';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
 import {
     getGuestProfile,
@@ -229,7 +230,13 @@ export const ASSASSIN_SKILLS: SkillInfo[] = [
 
 interface MainMenuProps {
     isOpen: boolean;
-    onStartSinglePlayer: (charClass: CharacterClass, slotData?: SaveSlotData, continueRole?: boolean, gender?: GenderType) => void;
+    onStartSinglePlayer: (
+        charClass: CharacterClass,
+        slotData?: SaveSlotData,
+        continueRole?: boolean,
+        gender?: GenderType,
+        skinId?: string | null
+    ) => void;
     onStartMultiplayer: (options: MultiplayerStartOptions) => void;
     onOpenSettings: () => void;
     onOpenAuth?: () => void;
@@ -317,6 +324,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         rogue: getRoleSave('rogue'),
     }));
     const [confirmResetRole, setConfirmResetRole] = useState<CharacterClass | null>(null);
+    const [previewSkinByClass, setPreviewSkinByClass] = useState<Partial<Record<CharacterClass, string | null>>>(() => ({
+        warrior: roleSaves.warrior?.equippedSkin ?? roleSaves.warrior?.stats?.equippedSkin ?? null,
+        mage: roleSaves.mage?.equippedSkin ?? roleSaves.mage?.stats?.equippedSkin ?? null,
+        rogue: roleSaves.rogue?.equippedSkin ?? roleSaves.rogue?.stats?.equippedSkin ?? null,
+    }));
 
     // Subscribe to Cloud Sync Manager
     useEffect(() => {
@@ -338,11 +350,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 rogue: getRoleSave('rogue'),
             };
             setRoleSaves(nextSaves);
-            onSyncPreviewSkins?.({
+            const nextSkins: Partial<Record<CharacterClass, string | null>> = {
                 warrior: nextSaves.warrior?.equippedSkin ?? nextSaves.warrior?.stats?.equippedSkin ?? null,
                 mage: nextSaves.mage?.equippedSkin ?? nextSaves.mage?.stats?.equippedSkin ?? null,
                 rogue: nextSaves.rogue?.equippedSkin ?? nextSaves.rogue?.stats?.equippedSkin ?? null,
-            });
+            };
+            setPreviewSkinByClass(nextSkins);
+            onSyncPreviewSkins?.(nextSkins);
         };
         if (isOpen) {
             syncData();
@@ -406,13 +420,23 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         setView('character_select');
     };
 
+    const getLaunchSkinForRole = (role: CharacterClass, gender: GenderType): string | null => {
+        const chosen = previewSkinByClass[role] ?? null;
+        if (!chosen) return null;
+        if (!isSkinCompatibleWith(chosen, role, gender)) return null;
+        const rSave = roleSaves[role];
+        const unlocked = rSave?.unlockedSkins ?? rSave?.stats?.unlockedSkins ?? [];
+        return unlocked.includes(chosen) ? chosen : null;
+    };
+
     const handleContinueRole = (role: CharacterClass) => {
         const activeGender = selectedGender;
+        const launchSkin = getLaunchSkinForRole(role, activeGender);
         onPlayRoleAction?.(role);
         soundManager.playLevelUp();
         setIsFadingOut(true);
         setTimeout(() => {
-            onStartSinglePlayer(role, undefined, true, activeGender);
+            onStartSinglePlayer(role, undefined, true, activeGender, launchSkin);
             setIsFadingOut(false);
         }, 1000);
     };
@@ -421,11 +445,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         resetRoleSave(role);
         setRoleSaves((prev) => {
             const next = { ...prev, [role]: null };
-            onSyncPreviewSkins?.({
+            const nextSkins: Partial<Record<CharacterClass, string | null>> = {
                 warrior: next.warrior?.equippedSkin ?? next.warrior?.stats?.equippedSkin ?? null,
                 mage: next.mage?.equippedSkin ?? next.mage?.stats?.equippedSkin ?? null,
                 rogue: next.rogue?.equippedSkin ?? next.rogue?.stats?.equippedSkin ?? null,
-            });
+            };
+            setPreviewSkinByClass(nextSkins);
+            onSyncPreviewSkins?.(nextSkins);
             return next;
         });
         setConfirmResetRole(null);
@@ -500,9 +526,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         } catch { }
 
         // 4. Fade to black for 1 second, then launch gameplay
+        const launchSkin = getLaunchSkinForRole(role, selectedGender);
         setIsFadingOut(true);
         setTimeout(() => {
-            onStartSinglePlayer(role, newSlotData, false, selectedGender);
+            onStartSinglePlayer(role, newSlotData, false, selectedGender, launchSkin);
             setIsFadingOut(false);
         }, 1000);
     };
@@ -1172,30 +1199,105 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 )}
                             </div>
 
-                            <div className="flex items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-xl p-1 shrink-0 shadow-xl">
-                                {(
-                                    [
-                                        { id: 'male' as const, label: '♂ Pria', activeCls: 'bg-sky-500 text-stone-950 shadow' },
-                                        { id: 'female' as const, label: '♀ Wanita', activeCls: 'bg-pink-500 text-stone-950 shadow' },
-                                    ]
-                                ).map((g) => (
-                                    <button
-                                        key={g.id}
-                                        type="button"
-                                        onClick={() => {
-                                            soundManager.playChestOpen();
-                                            setSelectedGender(g.id);
-                                            onSelectPreviewGender?.(g.id);
-                                        }}
-                                        className={`px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${isMobileLandscape ? 'text-[10px]' : 'text-xs'
-                                            } ${selectedGender === g.id
-                                                ? g.activeCls
-                                                : 'text-stone-300 hover:text-white hover:bg-stone-800/80'
-                                            }`}
-                                    >
-                                        {g.label}
-                                    </button>
-                                ))}
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                <div className="flex items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-xl p-1 shadow-xl">
+                                    {(
+                                        [
+                                            { id: 'male' as const, label: '♂ Pria', activeCls: 'bg-sky-500 text-stone-950 shadow' },
+                                            { id: 'female' as const, label: '♀ Wanita', activeCls: 'bg-pink-500 text-stone-950 shadow' },
+                                        ]
+                                    ).map((g) => (
+                                        <button
+                                            key={g.id}
+                                            type="button"
+                                            onClick={() => {
+                                                soundManager.playChestOpen();
+                                                setSelectedGender(g.id);
+                                                onSelectPreviewGender?.(g.id);
+                                            }}
+                                            className={`px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${isMobileLandscape ? 'text-[10px]' : 'text-xs'
+                                                } ${selectedGender === g.id
+                                                    ? g.activeCls
+                                                    : 'text-stone-300 hover:text-white hover:bg-stone-800/80'
+                                                }`}
+                                        >
+                                            {g.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {/* Pemilih Skin 360° langsung di layar Pilih Role (Mage Wanita -> Standar / Alia) */}
+                                {(() => {
+                                    const compatibleSkins = CHARACTER_SKINS.filter((s) =>
+                                        isSkinCompatibleWith(s.id, selectedRole, selectedGender)
+                                    );
+                                    if (compatibleSkins.length === 0) return null;
+
+                                    const activeSkinPreview = previewSkinByClass[selectedRole] ?? null;
+                                    const unlockedList =
+                                        roleSaves[selectedRole]?.unlockedSkins ??
+                                        roleSaves[selectedRole]?.stats?.unlockedSkins ??
+                                        [];
+
+                                    const handlePickPreviewSkin = (nextSkinId: string | null) => {
+                                        soundManager.playChestOpen();
+                                        setPreviewSkinByClass((prev) => {
+                                            const next = { ...prev, [selectedRole]: nextSkinId };
+                                            onSyncPreviewSkins?.(next);
+                                            return next;
+                                        });
+                                    };
+
+                                    return (
+                                        <div className="flex flex-col items-end gap-1">
+                                            <div className="flex items-center gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl p-1 shadow-xl">
+                                                <span className={`px-1.5 font-extrabold text-pink-300 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'}`}>
+                                                    ✨ Skin:
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePickPreviewSkin(null)}
+                                                    className={`px-2 py-0.5 rounded-lg font-bold transition cursor-pointer ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${
+                                                        !activeSkinPreview
+                                                            ? 'bg-stone-200 text-stone-950 shadow'
+                                                            : 'text-stone-300 hover:text-white hover:bg-stone-800'
+                                                    }`}
+                                                >
+                                                    Standar
+                                                </button>
+                                                {compatibleSkins.map((sk) => {
+                                                    const isSelected = activeSkinPreview === sk.id;
+                                                    const isOwned = unlockedList.includes(sk.id);
+                                                    const shortName = sk.name.split(' — ')[0];
+                                                    return (
+                                                        <button
+                                                            key={sk.id}
+                                                            type="button"
+                                                            onClick={() => handlePickPreviewSkin(sk.id)}
+                                                            className={`px-2 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${
+                                                                isSelected
+                                                                    ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
+                                                                    : 'text-emerald-200 hover:text-white hover:bg-stone-800'
+                                                            }`}
+                                                        >
+                                                            <span>{shortName}</span>
+                                                            {!isOwned && (
+                                                                <span className={`text-[9px] font-bold ${isSelected ? 'text-stone-900' : 'text-amber-300'}`}>
+                                                                    🔒 {sk.price}G
+                                                                </span>
+                                                            )}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                            {activeSkinPreview && !unlockedList.includes(activeSkinPreview) && (
+                                                <div className="px-2 py-0.5 rounded-md bg-stone-950/90 border border-amber-500/40 text-[9.5px] font-semibold text-amber-200 shadow">
+                                                    👁️ Pratinjau 360° — Buka skin lewat menu [C] atau Mode Developer
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
                             </div>
                         </div>
 

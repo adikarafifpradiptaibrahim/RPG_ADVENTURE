@@ -677,7 +677,8 @@ export default function App() {
     selectedClass: CharacterClass,
     slotData?: SaveSlotData,
     continueRole = false,
-    selectedGender: GenderType = previewGender
+    selectedGender: GenderType = previewGender,
+    selectedSkin?: string | null
   ) => {
     setIsPauseMenuOpen(false);
     setGameMode('singleplayer');
@@ -715,12 +716,30 @@ export default function App() {
           4
         )
       );
+      let resolvedEquippedSkin = sanitizedStats.equippedSkin ?? null;
+      if (selectedSkin === null) {
+        resolvedEquippedSkin = null;
+      } else if (
+        typeof selectedSkin === 'string' &&
+        (sanitizedStats.unlockedSkins || []).includes(selectedSkin) &&
+        isSkinCompatibleWith(selectedSkin, selectedClass, resolvedGender)
+      ) {
+        resolvedEquippedSkin = selectedSkin;
+      }
+
       const cleanStats = computeGearRecalculatedStats(
-        { ...sanitizedStats, gender: resolvedGender },
+        { ...sanitizedStats, gender: resolvedGender, equippedSkin: resolvedEquippedSkin },
         migratedInv
       );
-      if (savedRole.stats.gender !== resolvedGender) {
-        saveRoleProgress(selectedClass, { ...savedRole, stats: cleanStats });
+      if (
+        savedRole.stats.gender !== resolvedGender ||
+        (savedRole.stats.equippedSkin ?? null) !== resolvedEquippedSkin
+      ) {
+        saveRoleProgress(selectedClass, {
+          ...savedRole,
+          equippedSkin: resolvedEquippedSkin,
+          stats: cleanStats,
+        });
       }
       finalLaunchStats = cleanStats;
       setCharacterClass(selectedClass);

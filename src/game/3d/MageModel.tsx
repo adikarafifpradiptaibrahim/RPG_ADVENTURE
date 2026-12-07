@@ -1966,8 +1966,8 @@ export function animateMageWalk(
     playerMesh.orbRing.position.y = 0.88 + Math.sin(walkTime * 3.0) * 0.025;
   }
 
-  // 2. Update Floating Grimoire Idle Hover beside left hip/hand
-  if (playerMesh.grimoire) {
+  // 2. Update Floating Grimoire Idle Hover beside left hip/hand (skip when attached directly in hand)
+  if (playerMesh.grimoire && !playerMesh.grimoire.userData?.attachedToHand) {
     const grimoireBaseY = typeof playerMesh.grimoire.userData?.defaultY === 'number' ? playerMesh.grimoire.userData.defaultY : 1.25;
     const grimoireBaseZ = typeof playerMesh.grimoire.userData?.defaultZ === 'number' ? playerMesh.grimoire.userData.defaultZ : 0.05;
     const grimoireBaseRotX = typeof playerMesh.grimoire.userData?.defaultRotX === 'number' ? playerMesh.grimoire.userData.defaultRotX : 0.18;
@@ -2232,7 +2232,7 @@ export function animateMageSkillPose(
     playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0.50, lerpSpeed);
     playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, 0.20, lerpSpeed);
 
-    if (playerMesh.grimoire) {
+    if (playerMesh.grimoire && !playerMesh.grimoire.userData?.attachedToHand) {
       playerMesh.grimoire.position.x = THREE.MathUtils.lerp(playerMesh.grimoire.position.x, 0.25, lerpSpeed);
       playerMesh.grimoire.position.y = THREE.MathUtils.lerp(playerMesh.grimoire.position.y, 1.40, lerpSpeed);
       playerMesh.grimoire.position.z = THREE.MathUtils.lerp(playerMesh.grimoire.position.z, 0.22, lerpSpeed);
@@ -2342,7 +2342,7 @@ export function animateMageSkillPose(
     playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.y, 0.35, castSpeed);
     playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(playerMesh.leftArm.rotation.z, -0.20, castSpeed);
 
-    if (playerMesh.grimoire) {
+    if (playerMesh.grimoire && !playerMesh.grimoire.userData?.attachedToHand) {
       playerMesh.grimoire.position.x = THREE.MathUtils.lerp(playerMesh.grimoire.position.x, 0.20, castSpeed);
       playerMesh.grimoire.position.y = THREE.MathUtils.lerp(playerMesh.grimoire.position.y, 1.45, castSpeed);
       playerMesh.grimoire.position.z = THREE.MathUtils.lerp(playerMesh.grimoire.position.z, 0.28, castSpeed);
