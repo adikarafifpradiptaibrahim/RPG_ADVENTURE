@@ -1,4 +1,5 @@
 import {
+  BoatTier,
   CharacterClass,
   Item,
   PersistedActiveBuffs,
@@ -64,6 +65,8 @@ export interface RoleSaveData {
   playTimeSeconds: number;
   quickSlots?: QuickSlotsTuple;
   activeBuffs?: PersistedActiveBuffs;
+  ownedBoatTier?: BoatTier;
+  boatPosition?: { x: number; z: number; rotationY?: number };
 }
 
 export interface EldoriaGuestSaveData {
@@ -236,6 +239,22 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
                   ] as QuickSlotsTuple)
                 : undefined,
             activeBuffs: rData.activeBuffs && typeof rData.activeBuffs === 'object' ? rData.activeBuffs : undefined,
+            ownedBoatTier:
+              rData.ownedBoatTier === 'caravel' || rData.ownedBoatTier === 'sloop'
+                ? rData.ownedBoatTier
+                : undefined,
+            boatPosition:
+              rData.boatPosition &&
+              typeof rData.boatPosition.x === 'number' &&
+              typeof rData.boatPosition.z === 'number' &&
+              !Number.isNaN(rData.boatPosition.x) &&
+              !Number.isNaN(rData.boatPosition.z)
+                ? {
+                    x: rData.boatPosition.x,
+                    z: rData.boatPosition.z,
+                    rotationY: typeof rData.boatPosition.rotationY === 'number' ? rData.boatPosition.rotationY : 0,
+                  }
+                : undefined,
           };
         }
       }

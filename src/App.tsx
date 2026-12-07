@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Smartphone, Sparkles, Maximize2 } from 'lucide-react';
+import { Smartphone, Sparkles, Maximize2, Anchor, Ship, X } from 'lucide-react';
 import { GameEngine } from './game/3d/gameEngine';
 import { InteriorRoomInfoPayload } from './game/3d/interiorSystem';
 import { HUD } from './components/HUD';
@@ -23,8 +23,10 @@ import { multiplayerClient, RemotePlayerData, ChatMessage } from './game/multipl
 import { GraphicsSettings, loadGraphicsSettings } from './game/graphicsSettings';
 import { getSavedControlMode } from './components/VirtualJoystick';
 import {
+  BoatHudState,
   CharacterClass,
   DialogueNode,
+  DockShopState,
   FloatingText,
   GenderType,
   Item,
@@ -388,6 +390,9 @@ export default function App() {
     }
   };
 
+  const [boatState, setBoatState] = useState<BoatHudState | null>(null);
+  const [dockShopState, setDockShopState] = useState<DockShopState | null>(null);
+
   const isAnyModalOpen =
     !hasStarted ||
     isPauseMenuOpen ||
@@ -398,7 +403,8 @@ export default function App() {
     isHelpOpen ||
     isMapOpen ||
     dialogueState.isOpen ||
-    shopState.isOpen;
+    shopState.isOpen ||
+    Boolean(dockShopState?.isOpen);
 
   useEffect(() => {
     engineRef.current?.setControlsLocked(isAnyModalOpen);
@@ -567,6 +573,7 @@ export default function App() {
       const safeExterior = engineRef.current?.getSafeExteriorSavePosition();
       const regionName = currentRegionRef.current?.nameId || currentRegionRef.current?.name || 'Desa Utama Eldoria';
 
+      const boatSave = engineRef.current?.getBoatSaveData();
       const roleData: RoleSaveData = {
         stats: { ...currentStats },
         inventory: [...inventoryRef.current],
@@ -581,6 +588,8 @@ export default function App() {
         playTimeSeconds: playTimeRef.current,
         quickSlots: [...quickSlotsRef.current] as QuickSlotsTuple,
         activeBuffs: sharedConsumableBuffManager.serialize(),
+        ownedBoatTier: boatSave?.ownedBoatTier ?? 'sloop',
+        boatPosition: boatSave?.boatPosition,
       };
 
       const success = saveRoleProgress(role, roleData);
@@ -745,10 +754,16 @@ export default function App() {
         if (savedRole.lastVisitedSettlementId) {
           lastSettlementIdRef.current = savedRole.lastVisitedSettlementId;
         }
+        setBoatState(null);
+        setDockShopState(null);
         engineRef.current.resolveAndTeleportSavedResume(savedRole);
         setTimeout(() => {
           addFloatingText(`Melanjutkan petualangan Lv. ${savedRole.stats.level}!`, '#38bdf8', 'info');
         }, 300);
+      } else {
+        setBoatState(null);
+        setDockShopState(null);
+        engineRef.current.resetBoatToStarter();
       }
 
       // Final shader compilation at exact spawn camera frustum right before closing loading screen (0% first-turn stutter)
@@ -808,6 +823,9 @@ export default function App() {
       engineRef.current.setCharacterClass(options.charClass);
       engineRef.current.syncEquippedWeapons(inventoryRef.current);
       engineRef.current.setMenuMode('gameplay');
+      setBoatState(null);
+      setDockShopState(null);
+      engineRef.current.resetBoatToStarter();
 
       const latestDev = getDeviceSettings();
       applyDeviceSettings(latestDev);
@@ -837,12 +855,15 @@ export default function App() {
     setHasStarted(false);
     soundManager.playMenuBGM(1.5);
     if (engineRef.current) {
+      engineRef.current.dismountBoat(true);
       engineRef.current.setPaused(false);
       engineRef.current.clearCombatState();
       engineRef.current.setGameMode('singleplayer');
       engineRef.current.clearRemotePlayers();
       engineRef.current.setMenuMode('main_menu');
     }
+    setBoatState(null);
+    setDockShopState(null);
     setMultiplayerPlayers({});
     setIsChatOpen(false);
     setFloatingTexts([]);
@@ -855,12 +876,15 @@ export default function App() {
     setHasStarted(false);
     soundManager.playMenuBGM(1.5);
     if (engineRef.current) {
+      engineRef.current.dismountBoat(true);
       engineRef.current.setPaused(false);
       engineRef.current.clearCombatState();
       engineRef.current.setGameMode('singleplayer');
       engineRef.current.clearRemotePlayers();
       engineRef.current.setMenuMode('main_menu');
     }
+    setBoatState(null);
+    setDockShopState(null);
     setMultiplayerPlayers({});
     setIsChatOpen(false);
     setFloatingTexts([]);
@@ -1155,6 +1179,15 @@ export default function App() {
       },
       onPreviewRoleSelected: (role) => {
         setPreviewRole(role);
+      },
+      onBoatStateChange: (state) => {
+        setBoatState(state);
+      },
+      onOpenDockShop: (payload) => {
+        setDockShopState(payload);
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
       },
       onInteriorFadeChange: (fadingOut) => {
         setInteriorFading(fadingOut);
@@ -2024,6 +2057,7 @@ export default function App() {
           isHelpOpen ||
           isMapOpen ||
           shopState.isOpen ||
+          dockShopState?.isOpen ||
           dialogueState.isOpen
         ) {
           setIsInventoryOpen(false);
@@ -2032,6 +2066,7 @@ export default function App() {
           setIsHelpOpen(false);
           setIsMapOpen(false);
           setShopState((prev) => ({ ...prev, isOpen: false }));
+          setDockShopState(null);
           setDialogueState({ isOpen: false, node: null });
           return;
         }
@@ -2056,7 +2091,7 @@ export default function App() {
       }
 
       const key = e.key.toLowerCase();
-      if (!isInventoryOpen && !isStatsOpen && !isQuestsOpen && !isHelpOpen && !isMapOpen && !shopState.isOpen && !isChatOpen) {
+      if (!isInventoryOpen && !isStatsOpen && !isQuestsOpen && !isHelpOpen && !isMapOpen && !shopState.isOpen && !dockShopState?.isOpen && !isChatOpen) {
         if (e.code === 'Digit1' || key === '1') {
           e.preventDefault();
           handleTriggerQuickSlot(0);
@@ -2110,6 +2145,7 @@ export default function App() {
     isHelpOpen,
     isMapOpen,
     shopState.isOpen,
+    dockShopState?.isOpen,
     dialogueState.isOpen,
     showTouchControls,
     isSpectatorMode,
@@ -2131,6 +2167,7 @@ export default function App() {
     isMapOpen ||
     dialogueState.isOpen ||
     shopState.isOpen ||
+    Boolean(dockShopState?.isOpen) ||
     isAuthModalOpen;
   const isGameplayHudVisible = hasStarted && !isLoadingScreenActive && !isPortraitBlocking;
   const isGameplayTouchControlsActive =
@@ -2350,6 +2387,9 @@ export default function App() {
             quickSlots={quickSlots}
             inventory={inventory}
             onTriggerQuickSlot={handleTriggerQuickSlot}
+            boatState={boatState}
+            onToggleBoatFullSail={() => engineRef.current?.toggleBoatFullSail()}
+            onDismountBoat={() => engineRef.current?.dismountBoat()}
           />
 
           {/* Spectator Freecam HUD & Speed Controls Overlay */}
@@ -2483,6 +2523,112 @@ export default function App() {
         onCookRecipe={handleCookRecipe}
         onEnhanceItem={handleEnhanceItem}
       />
+
+      {dockShopState?.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-cyan-500/40 bg-slate-900/95 text-slate-100 shadow-2xl shadow-cyan-950/50 overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-700/80 bg-gradient-to-r from-cyan-950/80 via-slate-900 to-slate-900 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300">
+                  <Anchor className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-cyan-200">{dockShopState.harborNameId}</h2>
+                  <p className="text-xs text-slate-400">{dockShopState.npcName || 'Penjaga Dermaga'}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setDockShopState(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                aria-label="Tutup Dermaga"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="rounded-xl border border-slate-700/70 bg-slate-950/70 p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Kapal Aktif</div>
+                  <div className="text-sm font-bold text-white flex items-center gap-1.5 mt-0.5">
+                    <Ship className="h-4 w-4 text-cyan-400" />
+                    {dockShopState.ownedBoatTier === 'caravel' ? 'Eldoria Caravel (Tier 2)' : 'Perahu Layar Kayu (Starter)'}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Jarak Kapal</div>
+                  <div className="text-sm font-semibold text-cyan-300">{Math.round(dockShopState.boatDistanceMeters)} m</div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => {
+                  const recalled = engineRef.current?.recallBoatToDock(dockShopState.harborId);
+                  if (recalled) {
+                    setDockShopState((prev) => (prev ? { ...prev, boatDistanceMeters: 0 } : prev));
+                    handleSaveRoleProgress(false);
+                  }
+                }}
+                className="w-full flex items-center justify-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-600/25 hover:bg-cyan-600/40 px-4 py-3 text-sm font-bold text-cyan-200 transition active:scale-[0.98]"
+              >
+                <Anchor className="h-4 w-4" />
+                Panggil Perahu ke Dermaga Ini
+              </button>
+
+              <div className="rounded-xl border border-amber-500/35 bg-gradient-to-br from-amber-950/35 to-slate-950/80 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold text-amber-300">Eldoria Caravel</span>
+                  <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs font-bold text-amber-300 border border-amber-400/30">
+                    {dockShopState.upgradeCost.toLocaleString('id-ID')} Gold
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Kapal penjelajah biru-emas bertiang ganda dengan kecepatan pelayaran <span className="text-amber-300 font-semibold">+45% lebih cepat</span> & lambung lebih stabil di ombak lautan dalam.
+                </p>
+
+                {dockShopState.ownedBoatTier === 'caravel' ? (
+                  <div className="w-full rounded-xl bg-emerald-500/15 border border-emerald-400/40 px-4 py-2.5 text-center text-xs font-bold text-emerald-300">
+                    Sudah Dimiliki — Kapal Tertinggi Aktif
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs text-slate-400">
+                      <span>Gold Kamu:</span>
+                      <span className={stats.gold >= dockShopState.upgradeCost ? 'text-amber-300 font-bold' : 'text-rose-400 font-bold'}>
+                        {stats.gold.toLocaleString('id-ID')} Gold
+                      </span>
+                    </div>
+                    <button
+                      disabled={stats.gold < dockShopState.upgradeCost}
+                      onClick={() => {
+                        if (statsRef.current.gold < dockShopState.upgradeCost) {
+                          addFloatingText(`Gold tidak cukup! Butuh ${dockShopState.upgradeCost.toLocaleString('id-ID')} Gold.`, '#ef4444', 'crit');
+                          return;
+                        }
+                        const upgraded = engineRef.current?.upgradeBoatCaravel();
+                        if (!upgraded) return;
+                        const nextStats = {
+                          ...statsRef.current,
+                          gold: statsRef.current.gold - dockShopState.upgradeCost,
+                        };
+                        setStats(nextStats);
+                        statsRef.current = nextStats;
+                        engineRef.current?.syncPlayerStats(nextStats);
+                        setDockShopState((prev) => (prev ? { ...prev, ownedBoatTier: 'caravel' } : prev));
+                        handleSaveRoleProgress(false, 'boat_upgrade');
+                      }}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed px-4 py-2.5 text-sm font-bold text-slate-950 transition shadow-lg shadow-amber-950/30 active:scale-[0.98]"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      Upgrade ke Eldoria Caravel ({dockShopState.upgradeCost.toLocaleString('id-ID')} Gold)
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
 

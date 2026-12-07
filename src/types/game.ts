@@ -1,5 +1,6 @@
 export type CharacterClass = 'warrior' | 'mage' | 'rogue';
 export type GenderType = 'male' | 'female';
+export type BoatTier = 'sloop' | 'caravel';
 export type SubclassId =
   | 'pyromancer'
   | 'cryomancer'
@@ -270,11 +271,34 @@ export interface RegionInfo {
 export interface MapMarker {
   id: string;
   title: string;
-  type: 'player' | 'npc' | 'enemy' | 'boss' | 'chest' | 'waypoint' | 'fountain' | 'pier' | 'shrine' | 'quest';
+  type: 'player' | 'npc' | 'enemy' | 'boss' | 'chest' | 'waypoint' | 'fountain' | 'pier' | 'shrine' | 'quest' | 'boat';
   x: number;
   z: number;
   icon?: string;
   color?: string;
   description?: string;
+}
+
+export interface BoatHudState {
+  isSailing: boolean;
+  boatTier: BoatTier;
+  boatName: string;
+  speedKnots: number;
+  maxSpeedKnots: number;
+  speedRatio: number;
+  isFullSail: boolean;
+  canDisembark: boolean;
+  nearestHarborName?: string | null;
+  boatPos: { x: number; z: number; rotationY: number };
+}
+
+export interface DockShopState {
+  isOpen: boolean;
+  harborId: string;
+  harborNameId: string;
+  npcName?: string;
+  ownedBoatTier: BoatTier;
+  boatDistanceMeters: number;
+  upgradeCost: number;
 }
 

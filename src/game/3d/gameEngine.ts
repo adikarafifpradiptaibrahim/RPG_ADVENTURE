@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {
+  BoatHudState,
+  BoatTier,
   CharacterClass,
   EnemyData,
   FloatingText,
@@ -73,6 +75,7 @@ import {
 } from './worldEnvironment';
 import { getSolidGroundHeight } from './walkableSurfaceSystem';
 import { getBiomeAt, WATER_LEVEL, isFarOcean, isMainContinentLand } from './worldData';
+import { BoatSystem, BoatCoastDock, BOAT_CARAVEL_COST } from './boatSystem';
 import { DynamicSkySystem } from './skyDomeSystem';
 import { PostProcessingManager } from '../postProcessing';
 import { BossManager } from '../BossManager';
@@ -256,6 +259,15 @@ export interface GameEngineCallbacks {
   onInteriorRoomChange?: (roomInfo: InteriorRoomInfoPayload | null) => void;
   onSettlementCheckpointChange?: (settlementId: string, settlementName: string) => void;
   onPreviewRoleSelected?: (role: 'warrior' | 'mage' | 'rogue') => void;
+  onBoatStateChange?: (boatState: BoatHudState | null) => void;
+  onOpenDockShop?: (dock: {
+    harborId: string;
+    harborNameId: string;
+    npcName?: string;
+    ownedBoatTier: BoatTier;
+    boatDistanceMeters: number;
+    upgradeCost: number;
+  }) => void;
   onPlayerPositionUpdate?: (data: {
     x: number;
     y?: number;
@@ -345,6 +357,13 @@ export class GameEngine {
   private isDragonAirborne = false;
   private cameraTargetOffsetY = 0;
   private cameraAerialZoom = 0;
+  private cameraBoatZoom = 0;
+  private boatSystem: BoatSystem | null = null;
+  private lastBoatHudEmitMs = 0;
+  private lastBoatSailingEmit = false;
+  private pendingSavedBoatTier: BoatTier | null = null;
+  private pendingSavedBoatPos: { x: number; z: number; rotationY?: number } | null = null;
+  private lastSafeDryLandPos: { x: number; y: number; z: number; rotationY: number; settlementId: string } | null = null;
   private playerStamina = 100;
   // Zone-Based Boss Territory, Combat Aggro, Bar & BGM State Machine
   private bossCombatStates: Map<string, { combatActive: boolean; disengageTimer: number }> = new Map();
@@ -2246,6 +2265,7 @@ export class GameEngine {
         this.world?.interiorManager?.rooms?.values()
       );
     }
+    this.initBoatSystem();
 
     this.isWorldLoaded = true;
   }
@@ -2504,6 +2524,7 @@ export class GameEngine {
         this.world?.interiorManager?.rooms?.values()
       );
     }
+    this.initBoatSystem();
 
     // Daftarkan provider snapshot aktif agar toggle "Simpan Cache Dunia" di Pengaturan langsung menyimpan instan!
     registerActiveWorldSnapshotProvider(() => this.captureCurrentWorldSnapshot(terrainGridSpec));
@@ -2693,6 +2714,176 @@ export class GameEngine {
 
   public getTerrainHeight(x: number, z: number, currentY?: number): number {
     return getSolidGroundHeight(x, z, currentY);
+  }
+
+  private initBoatSystem(): void {
+    if (this.boatSystem || !this.scene || !this.world?.exteriorWorldGroup) return;
+    this.boatSystem = new BoatSystem({
+      scene: this.scene,
+      parentGroup: this.world.exteriorWorldGroup,
+      getTerrainHeight: (x, z) => getProceduralTerrainHeight(x, z),
+      getWaterQuality: () =>
+        (this.graphicsSettings.preset === 'custom'
+          ? (this.graphicsSettings.skyQuality || 'medium')
+          : this.graphicsSettings.preset) as WaterQualityTier,
+      initialTier: this.pendingSavedBoatTier ?? 'sloop',
+      initialPosition: this.pendingSavedBoatPos ?? undefined,
+    });
+  }
+
+  public getBoatSaveData(): {
+    ownedBoatTier: BoatTier;
+    boatPosition?: { x: number; z: number; rotationY: number };
+  } {
+    if (this.boatSystem) {
+      return {
+        ownedBoatTier: this.boatSystem.ownedTier,
+        boatPosition: {
+          x: Math.round(this.boatSystem.boatPos.x * 100) / 100,
+          z: Math.round(this.boatSystem.boatPos.z * 100) / 100,
+          rotationY: Math.round(this.boatSystem.boatRotY * 1000) / 1000,
+        },
+      };
+    }
+    return {
+      ownedBoatTier: this.pendingSavedBoatTier ?? 'sloop',
+      boatPosition: this.pendingSavedBoatPos
+        ? {
+            x: this.pendingSavedBoatPos.x,
+            z: this.pendingSavedBoatPos.z,
+            rotationY: this.pendingSavedBoatPos.rotationY ?? 0,
+          }
+        : undefined,
+    };
+  }
+
+  private openDockShopForDock = (dock: BoatCoastDock): void => {
+    if (!this.boatSystem) return;
+    const dist = Math.round(
+      Math.hypot(this.boatSystem.boatPos.x - dock.moorX, this.boatSystem.boatPos.z - dock.moorZ)
+    );
+    this.callbacks.onOpenDockShop?.({
+      harborId: dock.id,
+      harborNameId: dock.nameId,
+      npcName: dock.npcName,
+      ownedBoatTier: this.boatSystem.ownedTier,
+      boatDistanceMeters: dist,
+      upgradeCost: BOAT_CARAVEL_COST,
+    });
+  };
+
+  public boardBoat(): boolean {
+    if (!this.boatSystem || this.boatSystem.isSailing || this.world?.interiorManager?.activeRoom) return false;
+    if (!this.boatSystem.boardBoat()) return false;
+    this.isSwimming = false;
+    this.isWadingWater = false;
+    this.isGrounded = false;
+    this.isAttacking = false;
+    this.isChargingAttack = false;
+    this.isDashing = false;
+    this.wasWeaponDrawnBeforeSwim = this.isWeaponDrawn;
+    if (this.charClass === 'rogue' && this.isWeaponDrawn) {
+      this.isWeaponDrawn = false;
+      this.syncHunterWeaponModel();
+      this.callbacks.onWeaponDrawnChange?.(false);
+    }
+    setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
+    this.lastBoatSailingEmit = true;
+    this.callbacks.onBoatStateChange?.(this.boatSystem.getHudState());
+    this.callbacks.onAddFloatingText(
+      `⛵ Berlayar dengan ${this.boatSystem.ownedTier === 'caravel' ? 'Eldoria Caravel' : 'Perahu Layar Kayu'}!`,
+      '#38bdf8',
+      'info'
+    );
+    return true;
+  }
+
+  public dismountBoat(forceSilent = false): boolean {
+    if (!this.boatSystem?.isSailing) return false;
+    const landing = this.boatSystem.dismountBoat((x, z, curY) => getSolidGroundHeight(x, z, curY));
+    this.playerPos.set(landing.x, landing.y, landing.z);
+    this.playerVel.set(0, 0, 0);
+    if (landing.inWater) {
+      this.isSwimming = true;
+      this.isGrounded = false;
+      this.activeWaterSurfaceY = WATER_LEVEL;
+      this.activeWaterType = 'ocean';
+    } else {
+      this.isSwimming = false;
+      this.isGrounded = true;
+      setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, false, this.wasWeaponDrawnBeforeSwim);
+      if (this.charClass === 'rogue' && this.wasWeaponDrawnBeforeSwim) {
+        this.isWeaponDrawn = true;
+        this.syncHunterWeaponModel();
+        this.callbacks.onWeaponDrawnChange?.(true);
+      }
+    }
+    if (this.playerMesh?.group) {
+      this.playerMesh.group.position.copy(this.playerPos);
+      this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+    }
+    this.lastBoatSailingEmit = false;
+    this.callbacks.onBoatStateChange?.(null);
+    if (!forceSilent) {
+      this.callbacks.onAddFloatingText(
+        landing.inWater ? '🌊 Terjun ke laut (Mode Berenang)' : '⚓ Perahu ditambatkan dengan rapi',
+        '#38bdf8',
+        'info'
+      );
+    }
+    return true;
+  }
+
+  public toggleBoatFullSail(): void {
+    if (!this.boatSystem?.isSailing) return;
+    const enabled = this.boatSystem.toggleFullSail();
+    this.callbacks.onBoatStateChange?.(this.boatSystem.getHudState());
+    if (enabled) {
+      this.callbacks.onAddFloatingText('🌬️ Layar Penuh Terkembang!', '#38bdf8', 'info');
+    }
+  }
+
+  public recallBoatToDock(dockId: string): boolean {
+    if (!this.boatSystem) return false;
+    const dock = this.boatSystem.recallBoatToDock(dockId);
+    if (!dock) return false;
+    this.callbacks.onAddFloatingText(`⛵ Perahu dipanggil ke ${dock.nameId}!`, '#38bdf8', 'info');
+    return true;
+  }
+
+  public upgradeBoatCaravel(): boolean {
+    if (!this.boatSystem) return false;
+    const ok = this.boatSystem.upgradeToCaravel();
+    if (ok) {
+      this.pendingSavedBoatTier = 'caravel';
+      this.callbacks.onAddFloatingText('👑 Berhasil Upgrade ke Eldoria Caravel (+45% Kecepatan)!', '#fbbf24', 'crit');
+    }
+    return ok;
+  }
+
+  public resetBoatToStarter(): void {
+    this.pendingSavedBoatTier = 'sloop';
+    this.pendingSavedBoatPos = null;
+    if (this.boatSystem?.isSailing) {
+      this.dismountBoat(true);
+    }
+    this.boatSystem?.resetToStarter();
+    this.lastBoatSailingEmit = false;
+    this.callbacks.onBoatStateChange?.(null);
+  }
+
+  private tryBoatOrDockInteract(): boolean {
+    if (!this.boatSystem || this.world?.interiorManager?.activeRoom) return false;
+    const hit = this.boatSystem.getNearestInteractable(this.playerPos, this.openDockShopForDock);
+    if (!hit) return false;
+    if (hit.kind === 'board') {
+      return this.boardBoat();
+    }
+    if (hit.kind === 'dock_npc' && hit.dock) {
+      this.openDockShopForDock(hit.dock);
+      return true;
+    }
+    return false;
   }
 
   public setCharacterClass(newClass: CharacterClass) {
@@ -4636,7 +4827,7 @@ export class GameEngine {
     const inLavaMoat = Math.hypot(px - 40, pz - 840) >= 52 && Math.hypot(px - 40, pz - 840) <= 90 && groundY < 1.2;
     const inDeepOcean = isFarOcean(px, pz) || (!isMainContinentLand(px, pz) && getBiomeAt(px, pz) !== 'volcano' && groundY <= WATER_LEVEL + 0.3);
 
-    if (!inLavaMoat && !inDeepOcean && groundY > WATER_LEVEL + 0.3) {
+    if (!inLavaMoat && !inDeepOcean && groundY > WATER_LEVEL + 0.3 && !this.boatSystem?.isSailing) {
       return {
         x: px,
         y: groundY,
@@ -4644,6 +4835,10 @@ export class GameEngine {
         rotationY: this.playerRotationY,
         settlementId: settlement.id,
       };
+    }
+
+    if (this.boatSystem?.isSailing && this.lastSafeDryLandPos) {
+      return this.lastSafeDryLandPos;
     }
 
     return {
@@ -4656,6 +4851,18 @@ export class GameEngine {
   }
 
   public resolveAndTeleportSavedResume(savedRole: RoleSaveData): void {
+    this.pendingSavedBoatTier = savedRole.ownedBoatTier ?? 'sloop';
+    this.pendingSavedBoatPos = savedRole.boatPosition ?? null;
+    if (this.boatSystem) {
+      this.boatSystem.setOwnedBoatTier(this.pendingSavedBoatTier);
+      if (this.pendingSavedBoatPos) {
+        this.boatSystem.setBoatPosition(
+          this.pendingSavedBoatPos.x,
+          this.pendingSavedBoatPos.z,
+          this.pendingSavedBoatPos.rotationY ?? 0
+        );
+      }
+    }
     const settlement = getSettlementById(savedRole.lastVisitedSettlementId);
     const settleY = Math.max(0.5, getSolidGroundHeight(settlement.plazaPos.x, settlement.plazaPos.z) + 0.35);
     this.lastVisitedTownPos = {
@@ -4734,6 +4941,9 @@ export class GameEngine {
   }
 
   public teleportTo(x: number, z: number) {
+    if (this.boatSystem?.isSailing) {
+      this.dismountBoat(true);
+    }
     if (this.world?.interiorManager?.activeRoom) {
       this.world.interiorManager.setActiveRoom(null);
       if (this.world.exteriorWorldGroup) {
@@ -5268,7 +5478,14 @@ export class GameEngine {
         this.castSkill(1);
       }
     } else if (key === 'e' || code === 'keye') {
+      if (this.boatSystem?.isSailing) {
+        this.dismountBoat();
+        return;
+      }
       if (this.triggerActiveInteriorPortal()) {
+        return;
+      }
+      if (!this.world?.interiorManager?.activeRoom && this.tryBoatOrDockInteract()) {
         return;
       }
       if (this.world?.interiorManager?.toggleClosestDoor(this.playerPos.x, this.playerPos.y, this.playerPos.z)) {
@@ -11779,7 +11996,7 @@ export class GameEngine {
 
   // Slot 4 - ULTIMATE: Celestial Apocalypse / Starfall
   public startStarfallCasting(overrideTargetPos?: THREE.Vector3) {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'mage') return;
 
     const cdCheck = this.skillCooldownsManager.canUse('mage_f', this.isZeroCd());
@@ -12155,7 +12372,7 @@ export class GameEngine {
   }
 
   public startAimGlacialBarrage() {
-    if (this.isControlsLocked || this.isSwimming) return;
+    if (this.isControlsLocked || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'mage') return;
     if (this.isAimGlacialActive && this.activeGlacialVfx) return;
 
@@ -12856,7 +13073,7 @@ export class GameEngine {
   }
 
   public startAimAstralEagle() {
-    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'bow') return;
 
     const cdCheck = this.skillCooldownsManager.canUse('rogue_bow_q', this.isZeroCd());
@@ -13076,7 +13293,7 @@ export class GameEngine {
   // HUNTER BOW ULTIMATE [F]: BADAI PANAH AGUNG (0 CD, 45 MP, Tap vs Hold AoE Radius 13)
   // ============================================================================
   public startAimArrowVolley() {
-    if (this.isControlsLocked || this.isSwimming) return;
+    if (this.isControlsLocked || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'rogue' || this.hunterWeaponMode !== 'bow') return;
     if (this.isAimingArrowVolley) return;
     const cdCheck = this.skillCooldownsManager.canUse('rogue_bow_f', this.isZeroCd());
@@ -13981,7 +14198,7 @@ export class GameEngine {
 
   // --- Warrior & Hunter Combat Actions & Skills ---
   public startBasicAttack() {
-    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
 
     // Pemburu (Hunter) Bow Tap-or-Hold Charge Handler (izinkan tembakan cepat tanpa deadlock oleh pose follow-through)
     if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
@@ -14573,7 +14790,7 @@ export class GameEngine {
   }
 
   public castSkill(skillSlot: 1 | 2 | 3 | 4) {
-    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
     // Hanya Basic Attack, Skill Q (1), & Ultimate F (4) menghunus senjata; Dash (2) & Bom Asap (3) universal Dual Mode + Handless
     if (this.charClass === 'rogue' && (skillSlot === 1 || skillSlot === 4)) {
       this.unsheatheHunterWeapon();
@@ -16066,7 +16283,7 @@ export class GameEngine {
 
   // Slot 3 (R): Cahaya Suci / Sanctuary (Heal, Cleanse, Overheal Shield, & +30 MP)
   public castCahayaSuci() {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.boatSystem?.isSailing) return;
     if (this.charClass !== 'mage') return;
 
     const cdCheck = this.skillCooldownsManager.canUse('mage_r', this.isZeroCd());
@@ -16148,7 +16365,7 @@ export class GameEngine {
   }
 
   public jump() {
-    if (this.isControlsLocked || this.isCasting) return;
+    if (this.isControlsLocked || this.isCasting || this.boatSystem?.isSailing) return;
     if (this.isSwimming) {
       if (this.swimSurfaceHopCooldown <= 0) {
         this.swimSurfaceHopCooldown = 0.9;
@@ -16183,7 +16400,7 @@ export class GameEngine {
   }
 
   public performDash() {
-    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
     if (this.charClass === 'warrior') {
       this.performShieldDash();
     } else if (this.charClass === 'mage') {
@@ -17291,6 +17508,83 @@ export class GameEngine {
       return;
     }
 
+    // Active Ship / Sailing Mode (Isolated Naval Physics & Camera Zoom-Out)
+    if (this.boatSystem?.isSailing) {
+      let boatFwd = 0;
+      let boatRight = 0;
+      if (this.isKeyPressed('w', 'keyw', 'arrowup')) boatFwd += 1;
+      if (this.isKeyPressed('s', 'keys', 'arrowdown')) boatFwd -= 1;
+      if (this.isKeyPressed('d', 'keyd', 'arrowright')) boatRight += 1;
+      if (this.isKeyPressed('a', 'keya', 'arrowleft')) boatRight -= 1;
+      const bJoyX = this.joystickVector.x || 0;
+      const bJoyY = this.joystickVector.y || 0;
+      if (Math.hypot(bJoyX, bJoyY) > 0.12) {
+        boatRight += bJoyX;
+        boatFwd -= bJoyY;
+      }
+      const isShiftSail = this.isKeyPressed('shift', 'shiftleft', 'shiftright');
+      this.boatSystem.setSteeringInput(boatFwd, boatRight, isShiftSail);
+      this.boatSystem.update(delta, this.clock.getElapsedTime(), this.playerStamina, (drainAmt) => {
+        this.sprintDrainAccum += drainAmt;
+        if (this.sprintDrainAccum >= 1.0) {
+          const intDrain = Math.floor(this.sprintDrainAccum);
+          this.sprintDrainAccum -= intDrain;
+          this.callbacks.onUpdateStats((s) => ({
+            ...s,
+            stamina: Math.max(0, s.stamina - intDrain),
+          }));
+        }
+      });
+
+      const seat = this.boatSystem.getSeatWorldTransform();
+      this.playerPos.set(seat.x, seat.y, seat.z);
+      this.playerVel.set(0, 0, 0);
+      this.playerRotationY = seat.rotationY;
+      this.isMoving = Math.abs(this.boatSystem.forwardSpeed) > 0.5;
+      this.isSwimming = false;
+      this.isGrounded = false;
+      this.isSprinting = this.boatSystem.isFullSail;
+
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.position.copy(this.playerPos);
+        this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+        if (this.playerMesh.leftArm) {
+          this.playerMesh.leftArm.rotation.set(-0.55, 0.16, 0.16);
+        }
+        if (this.playerMesh.rightArm) {
+          this.playerMesh.rightArm.rotation.set(-0.55, -0.16, -0.16);
+        }
+        if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(0, 0, 0);
+        if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(0, 0, 0);
+      }
+
+      // Gently guide third-person camera behind stern when steering without dragging mouse
+      if (!this.isMouseDown && !this.isDraggingCamera && Math.abs(boatRight) > 0.1) {
+        const desiredCamYaw = this.boatSystem.boatRotY + Math.PI;
+        let diffYaw = desiredCamYaw - this.cameraAngleH;
+        while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+        while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+        this.cameraAngleH += diffYaw * Math.min(1, delta * 1.35);
+      }
+
+      const nowBoatMs = performance.now();
+      if (nowBoatMs - this.lastBoatHudEmitMs >= 80 || !this.lastBoatSailingEmit) {
+        this.lastBoatHudEmitMs = nowBoatMs;
+        this.lastBoatSailingEmit = true;
+        this.callbacks.onBoatStateChange?.(this.boatSystem.getHudState());
+      }
+      this.updateNearbyPrompts();
+      return;
+    }
+
+    if (this.boatSystem && !this.world?.interiorManager?.activeRoom) {
+      this.boatSystem.update(delta, this.clock.getElapsedTime(), this.playerStamina);
+    }
+    if (this.lastBoatSailingEmit) {
+      this.lastBoatSailingEmit = false;
+      this.callbacks.onBoatStateChange?.(null);
+    }
+
     // 1. Calculate camera horizontal plane vectors
     // Camera forward is from camera position towards player position on XZ plane
     const camFwdX = this.playerPos.x - this.camera.position.x;
@@ -17868,6 +18162,15 @@ export class GameEngine {
         if (!this.isSwimming) {
           this.isGrounded = true;
         }
+      }
+      if (!inLavaMoatZone && !this.isSwimming && minFloorY > WATER_LEVEL + 0.35 && !isFarOcean(this.playerPos.x, this.playerPos.z)) {
+        this.lastSafeDryLandPos = {
+          x: this.playerPos.x,
+          y: minFloorY,
+          z: this.playerPos.z,
+          rotationY: this.playerRotationY,
+          settlementId: this.lastVisitedTownPos?.id || 'town_sanctuary',
+        };
       }
     }
 
@@ -19053,6 +19356,25 @@ export class GameEngine {
       return;
     }
 
+    // Check nearby Boat Boarding / Dismount & Harbor Master Dock NPCs first outdoors
+    if (this.boatSystem) {
+      const boatHit = this.boatSystem.getNearestInteractable(this.playerPos, this.openDockShopForDock);
+      if (boatHit) {
+        if (boatHit.kind === 'dismount') {
+          this.setNearbyPrompt(null);
+          return;
+        }
+        this.setNearbyPrompt(boatHit.prompt, () => {
+          if (boatHit.kind === 'board') {
+            this.boardBoat();
+          } else if (boatHit.dock) {
+            this.openDockShopForDock(boatHit.dock);
+          }
+        });
+        return;
+      }
+    }
+
     // Check all interactable village/world NPCs (strictly skip ambient non-interactive citizens!)
     if (this.world.npcs && this.world.npcs.length > 0) {
       for (const npc of this.world.npcs) {
@@ -20052,10 +20374,12 @@ export class GameEngine {
     }
 
     const activeCamRoom = this.world?.interiorManager?.activeRoom ?? null;
-    // Orbit camera calculation with interior zoom cap (<= 9.5) and wall/ceiling clamping
+    const targetBoatZoom = !activeCamRoom && this.boatSystem?.isSailing ? this.boatSystem.getCameraExtraZoom() : 0;
+    this.cameraBoatZoom = THREE.MathUtils.lerp(this.cameraBoatZoom, targetBoatZoom, Math.min(1.0, delta * 3.5));
+    // Orbit camera calculation with interior zoom cap (<= 9.5) and wide ocean view when sailing
     const effectiveDist = activeCamRoom
       ? Math.min(this.cameraDistance, 9.5)
-      : this.cameraDistance + this.cameraAerialZoom;
+      : this.cameraDistance + this.cameraAerialZoom + this.cameraBoatZoom;
     const offsetX = Math.sin(this.cameraAngleH) * Math.cos(this.cameraAngleV) * effectiveDist;
     const offsetZ = Math.cos(this.cameraAngleH) * Math.cos(this.cameraAngleV) * effectiveDist;
     const offsetY = Math.sin(this.cameraAngleV) * effectiveDist + 1.2;
@@ -21185,7 +21509,17 @@ export class GameEngine {
           });
         }
       });
+      if (this.boatSystem) {
+        markers.push(this.boatSystem.getMapMarker());
+      }
       this.cachedHudMarkers = markers;
+      }
+
+      if (this.boatSystem && !rebuildMarkers) {
+        const bIdx = markers.findIndex((m) => m.id === 'player_boat');
+        const nextBoatMarker = this.boatSystem.getMapMarker();
+        if (bIdx >= 0) markers[bIdx] = nextBoatMarker;
+        else markers.push(nextBoatMarker);
       }
 
       const targetPosX = this.isSpectatorMode ? this.spectatorPos.x : this.playerPos.x;
@@ -21493,6 +21827,12 @@ export class GameEngine {
 
     // Clean up remote players
     this.clearRemotePlayers();
+
+    // Clean up Boat System & pooled ocean wakes
+    if (this.boatSystem) {
+      this.boatSystem.dispose();
+      this.boatSystem = null;
+    }
 
     // Clean up World Editor
     if (this.transformControls) {

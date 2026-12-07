@@ -20,10 +20,12 @@ export type MapVectorIconKind =
   | 'lighthouse'
   | 'pirate'
   | 'ocean'
+  | 'boat'
   | 'pin';
 
 export function resolveMapIconKind(idOrType?: string): MapVectorIconKind {
   const key = (idOrType || '').toLowerCase();
+  if (key === 'boat' || key.includes('player_boat') || key.includes('caravel')) return 'boat';
   if (key.includes('astraea') || key === 'capital') return 'crown';
   if (key.includes('valkragor') || key === 'fortress') return 'shield';
   if (key.includes('mage_tower') || key.includes('thunderpeak') || key === 'tower') return 'lightning';
@@ -336,6 +338,33 @@ export const MapVectorIcon: React.FC<MapVectorIconProps> = ({
             stroke={color}
             strokeWidth="2.1"
             strokeLinecap="round"
+          />
+        </svg>
+      );
+
+    case 'boat':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M12 3L6 14h6V3z"
+            fill={color}
+            stroke="#f8fafc"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M13 6l5 8h-5V6z"
+            fill="#e0f2fe"
+            stroke="#f8fafc"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M3.5 16h17l-2.2 3.8H5.7L3.5 16z"
+            fill="#92400e"
+            stroke="#fde68a"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
           />
         </svg>
       );

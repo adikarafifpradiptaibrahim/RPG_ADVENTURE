@@ -119,6 +119,7 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
   onClose,
   playerPos,
   currentRegion,
+  markers = [],
   unlockedCheckpoints = ['wp_village'],
   onFastTravel,
 }) => {
@@ -625,6 +626,31 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                           {waypointMarker.name}
                         </span>
                       </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Player Ship / Boat Marker on Ocean or Coastal Harbor */}
+                {showIcons && (() => {
+                  const boatMarker = markers.find((m) => m.type === 'boat');
+                  if (!boatMarker) return null;
+                  const boatScreen = worldToMapPercent(boatMarker.x, boatMarker.z);
+                  return (
+                    <div
+                      style={{
+                        left: boatScreen.left,
+                        top: boatScreen.top,
+                        transform: 'translate(-50%, -50%) scale(var(--map-marker-scale, 1))',
+                      }}
+                      className="absolute z-29 pointer-events-none flex flex-col items-center"
+                      title={boatMarker.title}
+                    >
+                      <div className="w-6 h-6 rounded-full bg-sky-900/95 border-2 border-amber-300 shadow-[0_0_12px_rgba(56,189,248,0.85)] flex items-center justify-center">
+                        <MapVectorIcon kind="boat" className="w-3.5 h-3.5" color="#38bdf8" />
+                      </div>
+                      <span className="mt-0.5 px-1.5 py-[1px] bg-sky-950/90 border border-sky-400/70 rounded text-[8px] font-bold text-sky-200 whitespace-nowrap shadow">
+                        Kapalmu
+                      </span>
                     </div>
                   );
                 })()}

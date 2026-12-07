@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  BoatHudState,
   PlayerStats,
   Quest,
   FloatingText,
@@ -136,6 +137,9 @@ interface HUDProps {
   quickSlots?: QuickSlotsTuple;
   inventory?: Item[];
   onTriggerQuickSlot?: (slotIndex: 0 | 1 | 2) => void;
+  boatState?: BoatHudState | null;
+  onToggleBoatFullSail?: () => void;
+  onDismountBoat?: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -210,6 +214,9 @@ export const HUD: React.FC<HUDProps> = ({
   quickSlots = [null, null, null],
   inventory = [],
   onTriggerQuickSlot,
+  boatState = null,
+  onToggleBoatFullSail,
+  onDismountBoat,
 }) => {
   const { isMobileUi } = useMobileViewport();
   const [dayNight, setDayNight] = useState(() => getSharedDayNightSystem().getState());
@@ -1127,8 +1134,8 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Primary Skill Bar + Desktop Consumable Quick-Slots [1] [2] [3] */}
-      {!isSpectatorMode && !isModalOpen && (!isMobileUi || isTouchControlsVisible) && (
+      {/* Primary Skill Bar + Desktop Consumable Quick-Slots [1] [2] [3] (Hidden while sailing) */}
+      {!boatState?.isSailing && !isSpectatorMode && !isModalOpen && (!isMobileUi || isTouchControlsVisible) && (
         isMobileUi ? (
           <SkillBar
             stats={stats}
@@ -1428,6 +1435,120 @@ export const HUD: React.FC<HUDProps> = ({
             <span>BIDIK BADAI PANAH AGUNG • LEPAS [F] / KLIK KIRI TEMBAK • KLIK KANAN / ESC BATAL</span>
           </div>
         </div>
+      )}
+
+      {/* Sailing HUD Controls & Nautical Speedometer (Only visible while steering a boat) */}
+      {boatState?.isSailing && !isSpectatorMode && !isModalOpen && (
+        <>
+          {/* Speedometer & Sail Status Bar */}
+          <div
+            style={{ bottom: isMobileUi ? 'max(14px, env(safe-area-inset-bottom))' : '24px' }}
+            className="fixed left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-slate-950/90 border border-sky-500/60 backdrop-blur-md shadow-[0_6px_24px_rgba(2,132,199,0.35)] select-none max-w-[92vw]"
+          >
+            <div className="flex items-center gap-1.5 pr-2 border-r border-slate-700/80">
+              <span className="text-base sm:text-lg leading-none">
+                {boatState.boatTier === 'caravel' ? '👑' : '⛵'}
+              </span>
+              <div className="flex flex-col leading-tight">
+                <span className="text-[10px] sm:text-xs font-black text-sky-200 whitespace-nowrap">
+                  {boatState.boatName}
+                </span>
+                <span className="text-[9px] text-slate-400 whitespace-nowrap">
+                  {boatState.nearestHarborName ? `⚓ ${boatState.nearestHarborName}` : 'Samudra Eldoria'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col min-w-[82px] sm:min-w-[110px]">
+              <div className="flex items-center justify-between text-[10px] font-mono font-bold text-sky-100">
+                <span>{boatState.isFullSail ? 'Layar Penuh' : 'Berlayar'}</span>
+                <span className="text-amber-300">{boatState.speedKnots.toFixed(1)} kt</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden border border-slate-700">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    boatState.isFullSail
+                      ? 'bg-gradient-to-r from-cyan-400 via-sky-300 to-amber-300'
+                      : 'bg-gradient-to-r from-sky-600 to-cyan-400'
+                  }`}
+                  style={{ width: `${Math.round(boatState.speedRatio * 100)}%` }}
+                />
+              </div>
+            </div>
+
+            {!isMobileUi && (
+              <div className="flex items-center gap-1.5 pl-1">
+                <button
+                  type="button"
+                  onClick={onToggleBoatFullSail}
+                  className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold transition-all cursor-pointer active:scale-95 ${
+                    boatState.isFullSail
+                      ? 'bg-sky-500/30 border-sky-300 text-sky-100 shadow-[0_0_12px_rgba(56,189,248,0.5)]'
+                      : 'bg-slate-900/90 border-slate-600 text-slate-200 hover:border-sky-400'
+                  }`}
+                >
+                  🌬️ Layar Penuh [Shift]
+                </button>
+                <button
+                  type="button"
+                  onClick={onDismountBoat}
+                  className="px-2.5 py-1 rounded-xl border border-amber-500/75 bg-amber-950/80 hover:bg-amber-900/90 text-amber-200 text-[11px] font-bold transition-all cursor-pointer active:scale-95"
+                >
+                  ⚓ Turun [E]
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Sailing Action Cluster (Right Thumb Area) */}
+          {isMobileUi && (
+            <div
+              style={{
+                bottom: 'max(22px, env(safe-area-inset-bottom))',
+                right: 'max(16px, env(safe-area-inset-right))',
+                touchAction: 'none',
+              }}
+              className="fixed z-50 pointer-events-auto flex items-center gap-2.5 select-none"
+            >
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleBoatFullSail?.();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                }}
+                style={{ touchAction: 'none' }}
+                className={`px-3.5 py-2.5 rounded-2xl border-2 text-xs font-black shadow-xl backdrop-blur-md active:scale-95 transition-all flex items-center gap-1.5 ${
+                  boatState.isFullSail
+                    ? 'bg-sky-500/40 border-sky-300 text-white shadow-sky-400/50'
+                    : 'bg-slate-950/90 border-sky-500/75 text-sky-200'
+                }`}
+              >
+                <span className="text-sm">🌬️</span>
+                <span>Layar Penuh</span>
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onDismountBoat?.();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                }}
+                style={{ touchAction: 'none' }}
+                className="px-3.5 py-2.5 rounded-2xl border-2 border-amber-400/85 bg-amber-950/90 text-amber-200 text-xs font-black shadow-xl backdrop-blur-md active:scale-95 transition-all flex items-center gap-1.5"
+              >
+                <span className="text-sm">⚓</span>
+                <span>Turun [E]</span>
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Desktop Bottom Right: Clean Core Navigation Buttons */}

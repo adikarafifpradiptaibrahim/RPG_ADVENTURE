@@ -3215,6 +3215,69 @@ export class SoundManager {
       osc.stop(t + 0.25);
     });
   }
+
+  /** Gentle wooden hull creak & sea splash when boarding/disembarking a boat */
+  public playBoatBoard(isBoarding = true) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    // Soft wave lap
+    this.playNoiseBurst({
+      duration: 0.24,
+      gain: 0.16,
+      filterType: 'lowpass',
+      freqStart: isBoarding ? 620 : 480,
+      freqEnd: 180,
+    });
+    // Low hollow wooden deck creak
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isBoarding ? 118 : 138, now);
+    osc.frequency.exponentialRampToValueAtTime(isBoarding ? 92 : 102, now + 0.16);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  /** Crisp canvas sail snap & sea wind rush when engaging Full Sail */
+  public playBoatFullSail() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    // Crisp canvas snap
+    this.playNoiseBurst({
+      duration: 0.14,
+      gain: 0.22,
+      filterType: 'bandpass',
+      freqStart: 420,
+      freqEnd: 980,
+    });
+    // Rising wind gust
+    this.playNoiseBurst({
+      duration: 0.48,
+      gain: 0.15,
+      filterType: 'bandpass',
+      freqStart: 320,
+      freqEnd: 780,
+    });
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, now + 0.03);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.28);
+    gain.gain.setValueAtTime(0.06, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now + 0.03);
+    osc.stop(now + 0.31);
+  }
 }
 
 export const soundManager = new SoundManager();

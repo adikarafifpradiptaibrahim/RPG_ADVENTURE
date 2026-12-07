@@ -523,6 +523,8 @@ export const MiniMap: React.FC<MiniMapProps> = ({
                 className={`${compactMobile ? 'w-2 h-2 text-[7px]' : 'w-2.5 h-2.5 sm:w-3 sm:h-3 text-[8px] sm:text-[9px]'} rounded-full flex items-center justify-center shadow-lg border ${
                   blip.type === 'boss'
                     ? 'bg-red-600 border-white animate-pulse'
+                    : blip.type === 'boat'
+                    ? 'bg-sky-500 border-amber-300 ring-1 ring-white/80'
                     : blip.type === 'quest'
                     ? 'bg-amber-400 border-amber-900'
                     : 'bg-cyan-500 border-cyan-900'
