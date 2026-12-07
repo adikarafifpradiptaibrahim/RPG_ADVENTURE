@@ -35,6 +35,7 @@ export function setPlayerSwimWeaponsHidden(
   } else if (charClass === 'mage') {
     if (playerMesh.weapon) playerMesh.weapon.visible = !hidden;
     if (playerMesh.grimoire) playerMesh.grimoire.visible = !hidden;
+    if (playerMesh.skinParticles) playerMesh.skinParticles.visible = !hidden;
   } else if (charClass === 'rogue') {
     if (hidden) {
       playerMesh.setHunterWeaponDrawn?.(false);

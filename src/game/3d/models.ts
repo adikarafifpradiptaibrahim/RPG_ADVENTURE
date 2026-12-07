@@ -36,6 +36,8 @@ import {
   swapHunterWeapons,
 } from './playerModel';
 import { animateWeaponEnhanceAuras } from './weaponModels';
+import { buildAliaSkinModel } from './skinModels';
+import { resolveCompatibleSkinId } from '../skinData';
 
 export {
   createHeroicKnightMesh,
@@ -161,6 +163,8 @@ export interface PlayerMeshObjects {
   head: THREE.Mesh;
   charClass: CharacterClass;
   gender?: GenderType;
+  skinId?: string | null;
+  skinParticles?: THREE.Points;
   tier: number;
   hairGroup?: THREE.Group;
   orbMesh?: THREE.Mesh;
@@ -189,10 +193,15 @@ export interface PlayerMeshObjects {
 export function createPlayerMesh(
   charClass: CharacterClass = 'warrior',
   tier: number = 1,
-  gender: GenderType = 'male'
+  gender: GenderType = 'male',
+  skinId: string | null = null
 ): PlayerMeshObjects {
   let mesh: PlayerMeshObjects;
-  if ((charClass as string) === 'warrior') {
+  const resolvedSkinId = resolveCompatibleSkinId(skinId, charClass, gender);
+
+  if (resolvedSkinId === 'alia_mage_female' && (charClass as string) === 'mage' && gender === 'female') {
+    mesh = buildAliaSkinModel(tier);
+  } else if ((charClass as string) === 'warrior') {
     mesh = USE_LEGACY_KNIGHT ? createLegacyKnightMesh(tier) : createHeroicKnightMesh(tier, gender);
   } else if ((charClass as string) === 'mage') {
     mesh = USE_LEGACY_MAGE ? createLegacyMageMesh(tier) : createHeroicMageMesh(tier, gender);
@@ -202,6 +211,7 @@ export function createPlayerMesh(
     mesh = createHeroicKnightMesh(tier, gender);
   }
   mesh.gender = gender;
+  mesh.skinId = resolvedSkinId;
   mesh.rotation = mesh.group.rotation;
   return mesh;
 

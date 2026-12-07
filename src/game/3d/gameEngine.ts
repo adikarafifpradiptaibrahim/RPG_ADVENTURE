@@ -84,11 +84,13 @@ import { MountPetSystem } from './mountPetSystem';
 import { WeatherSystem } from './weatherSystem';
 import { GuildOutpostSystem } from './guildOutpost';
 import { computeGuildRankBonuses } from '../guildSystem';
+import { resolveCompatibleSkinId } from '../skinData';
+import { animateSkinVisuals } from './skinModels';
 import { DynamicSkySystem } from './skyDomeSystem';
 import { PostProcessingManager } from '../postProcessing';
 import { BossManager } from '../BossManager';
 import { BOSS_ARENA_ZONES, BossArenaZone, SPAWN_NAGA, resolveEnemyTarget, getActiveBossZoneForPosition } from '../monsterAI';
-import type { RoleSaveData } from '../storage/guestSaveManager';
+import { getGuestSaveData, type RoleSaveData } from '../storage/guestSaveManager';
 import { createHunterModel } from './playerModel';
 import {
   SkillCooldownManager,
@@ -643,6 +645,8 @@ export class GameEngine {
   private charClass: CharacterClass = 'warrior';
   public playerGender: GenderType = 'male';
   public previewGender: GenderType = 'male';
+  public playerSkinId: string | null = null;
+  private previewSkins: Partial<Record<CharacterClass, string | null>> = {};
   public isMoving = false;
 
   // Player stats mirror for synchronous, zero-lag combat resource verification
@@ -719,9 +723,13 @@ export class GameEngine {
 
   public syncPlayerStats(stats: Partial<PlayerStats>) {
     const prevGender = this.playerGender;
+    const prevEffectiveSkin = resolveCompatibleSkinId(this.playerSkinId, this.charClass, this.playerGender);
     Object.assign(this.currentStats, stats);
     if (typeof stats.level === 'number') {
       this.playerLevel = stats.level;
+    }
+    if (stats.equippedSkin !== undefined) {
+      this.playerSkinId = stats.equippedSkin ?? null;
     }
     if (
       stats.ownedMounts !== undefined ||
@@ -736,11 +744,14 @@ export class GameEngine {
         activePetId: this.currentStats.activePetId,
       });
     }
-    if (stats.gender && stats.gender !== prevGender) {
-      this.playerGender = stats.gender;
-      if (this.playerMesh) {
-        this.rebuildPlayerMesh();
-      }
+    const nextGender = stats.gender ?? this.playerGender;
+    const nextEffectiveSkin = resolveCompatibleSkinId(this.playerSkinId, this.charClass, nextGender);
+    const genderChanged = Boolean(stats.gender && stats.gender !== prevGender);
+    if (genderChanged) {
+      this.playerGender = nextGender;
+    }
+    if ((genderChanged || prevEffectiveSkin !== nextEffectiveSkin) && this.playerMesh) {
+      this.rebuildPlayerMesh();
     }
   }
 
@@ -1552,6 +1563,33 @@ export class GameEngine {
     this.selectedPreviewRole = role;
   }
 
+  private getResolvedPreviewSkin(cls: CharacterClass, gender: GenderType): string | null {
+    const explicit = this.previewSkins[cls];
+    if (explicit !== undefined) {
+      return resolveCompatibleSkinId(explicit, cls, gender);
+    }
+    try {
+      const roleSave = getGuestSaveData().roleSaves?.[cls];
+      const savedSkin = roleSave?.equippedSkin ?? roleSave?.stats?.equippedSkin ?? null;
+      return resolveCompatibleSkinId(savedSkin, cls, gender);
+    } catch {
+      return null;
+    }
+  }
+
+  public setPreviewSkins(skins: Partial<Record<CharacterClass, string | null>>) {
+    const prevK = this.getResolvedPreviewSkin('warrior', this.previewGender);
+    const prevM = this.getResolvedPreviewSkin('mage', this.previewGender);
+    const prevR = this.getResolvedPreviewSkin('rogue', this.previewGender);
+    this.previewSkins = { ...skins };
+    const nextK = this.getResolvedPreviewSkin('warrior', this.previewGender);
+    const nextM = this.getResolvedPreviewSkin('mage', this.previewGender);
+    const nextR = this.getResolvedPreviewSkin('rogue', this.previewGender);
+    if (this.menuMode === 'character_select' && (prevK !== nextK || prevM !== nextM || prevR !== nextR)) {
+      this.setupCharacterSelectScene();
+    }
+  }
+
   public setPreviewGender(gender: GenderType) {
     if (this.previewGender === gender) return;
     this.previewGender = gender;
@@ -1561,7 +1599,8 @@ export class GameEngine {
       const swapPreview = (oldMesh: PlayerMeshObjects | null, cls: CharacterClass, posX: number): PlayerMeshObjects => {
         const rotY = oldMesh?.group.rotation.y ?? 0;
         if (oldMesh?.group) this.disposePreviewGroup(oldMesh.group);
-        const next = createPlayerMesh(cls, 1, gender);
+        const skinId = this.getResolvedPreviewSkin(cls, gender);
+        const next = createPlayerMesh(cls, 1, gender, skinId);
         next.group.position.set(posX, targetY, targetZ);
         next.group.rotation.set(0, rotY, 0);
         this.preparePreviewMaterials(next.group);
@@ -1585,6 +1624,17 @@ export class GameEngine {
     this.playerGender = gender;
     this.currentStats.gender = gender;
     this.rebuildPlayerMesh();
+  }
+
+  public setPlayerSkin(skinId: string | null) {
+    const normalized = skinId || null;
+    const prevEffective = resolveCompatibleSkinId(this.playerSkinId, this.charClass, this.playerGender);
+    const nextEffective = resolveCompatibleSkinId(normalized, this.charClass, this.playerGender);
+    this.playerSkinId = normalized;
+    this.currentStats.equippedSkin = normalized;
+    if (prevEffective !== nextEffective || (this.playerMesh && this.playerMesh.skinId !== nextEffective)) {
+      this.rebuildPlayerMesh();
+    }
   }
 
   public triggerSkillVfxLight(pos: THREE.Vector3, color: number, intensity: number, distance: number) {
@@ -1803,21 +1853,36 @@ export class GameEngine {
     const targetZ = 0;
 
     // Knight Preview (Left: X: -1.8)
-    this.knightPreview = createPlayerMesh('warrior', 1, this.previewGender);
+    this.knightPreview = createPlayerMesh(
+      'warrior',
+      1,
+      this.previewGender,
+      this.getResolvedPreviewSkin('warrior', this.previewGender)
+    );
     this.knightPreview.group.position.set(-1.8, targetY, targetZ);
     this.knightPreview.group.rotation.set(0, 0, 0);
     this.preparePreviewMaterials(this.knightPreview.group);
     this.scene.add(this.knightPreview.group);
 
     // Mage Preview (Center: X: 0)
-    this.magePreview = createPlayerMesh('mage', 1, this.previewGender);
+    this.magePreview = createPlayerMesh(
+      'mage',
+      1,
+      this.previewGender,
+      this.getResolvedPreviewSkin('mage', this.previewGender)
+    );
     this.magePreview.group.position.set(0, targetY, targetZ);
     this.magePreview.group.rotation.set(0, 0, 0);
     this.preparePreviewMaterials(this.magePreview.group);
     this.scene.add(this.magePreview.group);
 
     // Assassin / Rogue Preview (Right: X: 1.8)
-    this.assassinPreview = createPlayerMesh('rogue', 1, this.previewGender);
+    this.assassinPreview = createPlayerMesh(
+      'rogue',
+      1,
+      this.previewGender,
+      this.getResolvedPreviewSkin('rogue', this.previewGender)
+    );
     this.assassinPreview.group.position.set(1.8, targetY, targetZ);
     this.assassinPreview.group.rotation.set(0, 0, 0);
     this.preparePreviewMaterials(this.assassinPreview.group);
@@ -3360,7 +3425,12 @@ export class GameEngine {
     if (this.playerMesh && this.playerMesh.group) {
       this.scene.remove(this.playerMesh.group);
     }
-    this.playerMesh = createPlayerMesh(this.charClass, this.playerTier, this.playerGender);
+    this.playerMesh = createPlayerMesh(
+      this.charClass,
+      this.playerTier,
+      this.playerGender,
+      resolveCompatibleSkinId(this.playerSkinId, this.charClass, this.playerGender)
+    );
     this.capturePlayerMaterialSnapshots();
     this.playerMesh.group.position.copy(this.playerPos);
     this.playerMesh.group.rotation.y = this.playerRotationY;
@@ -17614,6 +17684,7 @@ export class GameEngine {
         }
         if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(0, 0, 0);
         if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(0, 0, 0);
+        animateSkinVisuals(this.playerMesh, this.clock.getElapsedTime(), false);
       }
 
       // Gently guide third-person camera behind stern when steering without dragging mouse
@@ -19165,9 +19236,15 @@ export class GameEngine {
           const weaponDefaultRotZ = typeof this.playerMesh.weapon.userData?.defaultRotZ === 'number' ? this.playerMesh.weapon.userData.defaultRotZ : 0.05;
           this.playerMesh.weapon.rotation.set(0.32, 0.10, weaponDefaultRotZ);
           if (this.playerMesh.grimoire) {
-            const grimoireDefaultX = typeof this.playerMesh.grimoire.userData?.defaultX === 'number' ? this.playerMesh.grimoire.userData.defaultX : 0.42;
-            this.playerMesh.grimoire.position.set(grimoireDefaultX, 1.25, 0.05);
-            this.playerMesh.grimoire.rotation.set(0.18, 0.10, -0.05);
+            const gU = this.playerMesh.grimoire.userData || {};
+            const grimoireDefaultX = typeof gU.defaultX === 'number' ? gU.defaultX : 0.42;
+            const grimoireDefaultY = typeof gU.defaultY === 'number' ? gU.defaultY : 1.25;
+            const grimoireDefaultZ = typeof gU.defaultZ === 'number' ? gU.defaultZ : 0.05;
+            const grimoireRotX = typeof gU.defaultRotX === 'number' ? gU.defaultRotX : 0.18;
+            const grimoireRotY = typeof gU.defaultRotY === 'number' ? gU.defaultRotY : 0.10;
+            const grimoireRotZ = typeof gU.defaultRotZ === 'number' ? gU.defaultRotZ : -0.05;
+            this.playerMesh.grimoire.position.set(grimoireDefaultX, grimoireDefaultY, grimoireDefaultZ);
+            this.playerMesh.grimoire.rotation.set(grimoireRotX, grimoireRotY, grimoireRotZ);
           }
           this.playerMesh.leftArm.rotation.set(0, 0, 0);
           this.playerMesh.rightArm.rotation.set(0, 0, 0);
@@ -20738,8 +20815,10 @@ export class GameEngine {
           this.magePreview.orbRing.rotation.z = t * 1.2;
         }
         if (this.magePreview.grimoire) {
-          this.magePreview.grimoire.position.y = 1.25 + Math.sin(t * 2.5) * 0.04;
+          const mageGrimBaseY = typeof this.magePreview.grimoire.userData?.defaultY === 'number' ? this.magePreview.grimoire.userData.defaultY : 1.25;
+          this.magePreview.grimoire.position.y = mageGrimBaseY + Math.sin(t * 2.5) * 0.04;
         }
+        animateSkinVisuals(this.magePreview, t, false);
       }
       if (this.assassinPreview?.body) {
         const assassinBaseBodyY =

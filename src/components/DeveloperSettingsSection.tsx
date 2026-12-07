@@ -43,6 +43,7 @@ export interface DeveloperSettingsSectionProps {
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
+  onUnlockAllSkins?: () => { ok: boolean; message: string } | void;
   onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
@@ -111,6 +112,7 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
   onSetCharacterLevel,
   onGrantCraftingPack,
   onUnlockMountsPets,
+  onUnlockAllSkins,
   onSetWeatherOverride,
 }) => {
   const [settings, setSettings] = useState<DevTestingSettings>(() => getDevTestingSettings());
@@ -476,6 +478,19 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
             className="w-full rounded-lg border border-emerald-500/50 bg-emerald-950/55 hover:bg-emerald-900/70 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-2 text-xs font-bold text-emerald-200 transition cursor-pointer flex items-center justify-center gap-2"
           >
             <span>🐎 Buka Semua Mount & Pet (Testing)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={actionsDisabled || !onUnlockAllSkins}
+            onClick={() => {
+              const res = onUnlockAllSkins?.();
+              if (res) showTempFeedback(res.ok, res.message);
+              else showTempFeedback(true, 'Semua Skin Kosmetik dibuka! Cek di menu [C] → ✨ Skin Kosmetik.');
+            }}
+            className="w-full rounded-lg border border-pink-500/50 bg-pink-950/50 hover:bg-pink-900/70 disabled:opacity-40 disabled:cursor-not-allowed px-3 py-2 text-xs font-bold text-pink-200 transition cursor-pointer flex items-center justify-center gap-2"
+          >
+            <span>✨ Buka Semua Skin</span>
           </button>
 
           {onSetWeatherOverride && (

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { GenderType, MountId, PetId, PlayerStats, SkillSlotKey, SubclassId } from '../types/game';
 import { MOUNT_LIST, PET_LIST } from '../game/3d/mountPetSystem';
 import { GUILD_RANKS } from '../game/guildSystem';
+import { CHARACTER_SKINS, isSkinCompatibleWith, resolveCompatibleSkinId } from '../game/skinData';
 import { X, Plus, Sparkles, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { soundManager } from '../game/audio';
 import {
@@ -30,6 +31,8 @@ interface StatsModalProps {
   onSelectSubclass?: (subclass: SubclassId) => void;
   onSelectMount?: (mountId: MountId) => void;
   onSelectPet?: (petId: PetId | null) => void;
+  onPurchaseSkin?: (skinId: string) => { ok: boolean; message: string } | void;
+  onEquipSkin?: (skinId: string | null) => void;
 }
 
 export const StatsModal: React.FC<StatsModalProps> = ({
@@ -42,8 +45,10 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   onSelectSubclass,
   onSelectMount,
   onSelectPet,
+  onPurchaseSkin,
+  onEquipSkin,
 }) => {
-  const [activeTab, setActiveTab] = useState<'stats' | 'skills' | 'subclass' | 'collection'>('stats');
+  const [activeTab, setActiveTab] = useState<'stats' | 'skills' | 'subclass' | 'collection' | 'skins'>('stats');
 
   if (!isOpen) return null;
 
@@ -92,17 +97,17 @@ export const StatsModal: React.FC<StatsModalProps> = ({
           </div>
 
           {/* Tab Bar */}
-          <div className="flex px-4 sm:px-6 pb-2.5 gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap px-4 sm:px-6 pb-2.5 gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab('stats')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer border ${
+              className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer border whitespace-nowrap ${
                 activeTab === 'stats'
                   ? 'bg-amber-500/20 border-amber-500/60 text-amber-300 shadow'
                   : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:text-stone-200'
               }`}
             >
-              <span>📊 Status & Atribut</span>
+              <span>📊 Status</span>
               {stats.statPoints > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black leading-none">
                   {stats.statPoints}
@@ -113,7 +118,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('skills')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer border ${
+              className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer border whitespace-nowrap ${
                 activeTab === 'skills'
                   ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-300 shadow'
                   : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:text-stone-200'
@@ -130,7 +135,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('subclass')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer border ${
+              className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer border whitespace-nowrap ${
                 activeTab === 'subclass'
                   ? 'bg-purple-500/20 border-purple-400/70 text-purple-200 shadow'
                   : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:text-stone-200'
@@ -147,13 +152,25 @@ export const StatsModal: React.FC<StatsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('collection')}
-              className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer border ${
+              className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer border whitespace-nowrap ${
                 activeTab === 'collection'
                   ? 'bg-emerald-500/20 border-emerald-400/70 text-emerald-200 shadow'
                   : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:text-stone-200'
               }`}
             >
-              <span>🐎 Mount & Pet</span>
+              <span>🐎 Mount</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('skins')}
+              className={`flex-1 py-2 px-2 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-1 cursor-pointer border whitespace-nowrap ${
+                activeTab === 'skins'
+                  ? 'bg-pink-500/20 border-pink-400/70 text-pink-200 shadow'
+                  : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <span>✨ Skin Kosmetik</span>
             </button>
           </div>
         </div>
@@ -626,7 +643,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 })}
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'collection' ? (
             <div className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/40 via-stone-900 to-stone-900 border border-amber-500/35">
                 <h3 className="text-sm font-black text-amber-200">🐎 Tunggangan & 🐾 Peliharaan</h3>
@@ -727,7 +744,178 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                 })}
               </div>
             </div>
-          )}
+          ) : null}
+
+          {activeTab === 'skins' && (() => {
+            const effectiveActiveSkin = resolveCompatibleSkinId(
+              stats.equippedSkin,
+              stats.characterClass,
+              currentGender
+            );
+            const unlockedSet = new Set(stats.unlockedSkins || []);
+            const isDefaultActive = !effectiveActiveSkin;
+
+            return (
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-pink-950/40 via-stone-900 to-stone-900 border border-pink-500/35 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-black text-pink-200">✨ Lemari Skin Kosmetik</h3>
+                    <p className="text-[11px] text-stone-400 mt-0.5">
+                      Ubah penampilan avatarmu secara langsung di dunia 3D tanpa memengaruhi statistik tempur.
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right px-2.5 py-1.5 rounded-xl bg-stone-950/90 border border-amber-500/30">
+                    <div className="text-[10px] text-stone-400">Goldmu</div>
+                    <div className="text-xs font-black text-amber-300">
+                      💰 {Math.floor(stats.gold || 0).toLocaleString('id-ID')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Kartu Penampilan Standar (Default) */}
+                <div
+                  className={`p-3.5 rounded-2xl border transition flex items-center justify-between gap-3 ${
+                    isDefaultActive
+                      ? 'bg-emerald-950/30 border-emerald-400/60'
+                      : 'bg-stone-900/75 border-stone-800'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-black text-stone-100">
+                        🎭 Standar (Default)
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-stone-800 text-stone-300 text-[10px] font-bold">
+                        {classLabel} • {currentGender === 'female' ? 'Wanita ♀' : 'Pria ♂'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-400 mt-1">
+                      Penampilan heroik bawaan {classLabel} versi standar.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isDefaultActive}
+                    onClick={() => {
+                      soundManager.playMenuClick();
+                      onEquipSkin?.(null);
+                    }}
+                    className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                      isDefaultActive
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50 cursor-default'
+                        : 'bg-stone-800 hover:bg-stone-700 text-stone-100 border border-stone-600 cursor-pointer'
+                    }`}
+                  >
+                    {isDefaultActive ? '✓ Terpasang' : 'Pasang'}
+                  </button>
+                </div>
+
+                {/* Katalog Skin Kosmetik */}
+                {CHARACTER_SKINS.map((skin) => {
+                  const isOwned = unlockedSet.has(skin.id);
+                  const isCompatible = isSkinCompatibleWith(skin.id, stats.characterClass, currentGender);
+                  const isEquipped = effectiveActiveSkin === skin.id;
+                  const canAfford = (stats.gold || 0) >= skin.price;
+
+                  return (
+                    <div
+                      key={skin.id}
+                      className={`p-4 rounded-2xl border space-y-3 transition ${
+                        isEquipped
+                          ? 'bg-emerald-950/35 border-emerald-400/70 shadow-lg shadow-emerald-950/40'
+                          : isOwned
+                            ? 'bg-stone-900/80 border-stone-700'
+                            : 'bg-stone-900/65 border-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-black text-amber-200">{skin.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-200 text-[10px] font-bold">
+                              {skin.badgeLabel || 'Eksklusif Mage Wanita'}
+                            </span>
+                            {isOwned && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                                ✓ Dimiliki
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-stone-300 mt-1.5 leading-relaxed">{skin.description}</p>
+                        </div>
+                      </div>
+
+                      {!isCompatible && (
+                        <div className="rounded-xl border border-amber-500/35 bg-amber-950/35 px-3 py-1.5 text-[11px] text-amber-200">
+                          ⚠️ Khusus <strong>Mage Wanita ♀</strong>. Saat memakai role/gender lain, karakter otomatis kembali ke model standar.
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        {!isOwned ? (
+                          <>
+                            <span className="text-xs font-extrabold text-amber-300">
+                              💰 {skin.price.toLocaleString('id-ID')} Gold
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!canAfford || !onPurchaseSkin}
+                              onClick={() => {
+                                soundManager.playMenuClick();
+                                onPurchaseSkin?.(skin.id);
+                              }}
+                              className={`px-4 py-2 rounded-xl text-xs font-black transition ${
+                                canAfford
+                                  ? 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-stone-950 cursor-pointer shadow-lg'
+                                  : 'bg-stone-800 text-stone-500 border border-stone-700 cursor-not-allowed'
+                              }`}
+                            >
+                              {canAfford ? `Beli (${skin.price.toLocaleString('id-ID')} G)` : 'Gold Kurang'}
+                            </button>
+                          </>
+                        ) : isEquipped ? (
+                          <>
+                            <span className="text-xs font-bold text-emerald-300">✨ Sedang digunakan di dunia 3D</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundManager.playMenuClick();
+                                onEquipSkin?.(null);
+                              }}
+                              className="px-4 py-2 rounded-xl text-xs font-black bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border border-rose-400/50 cursor-pointer transition"
+                            >
+                              Lepas
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-xs text-stone-400">
+                              {isCompatible ? 'Siap digunakan langsung.' : 'Tersimpan di lemari kosmetikmu.'}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!isCompatible || !onEquipSkin}
+                              onClick={() => {
+                                soundManager.playMenuClick();
+                                onEquipSkin?.(skin.id);
+                              }}
+                              className={`px-4 py-2 rounded-xl text-xs font-black transition ${
+                                isCompatible
+                                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-stone-950 cursor-pointer shadow-lg'
+                                  : 'bg-stone-800 text-stone-500 border border-stone-700 cursor-not-allowed'
+                              }`}
+                            >
+                              Pasang
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -78,6 +78,8 @@ export interface RoleSaveData {
   guildRank?: GuildRank;
   guildPoints?: number;
   activeGuildContracts?: ActiveGuildContract[];
+  equippedSkin?: string | null;
+  unlockedSkins?: string[];
 }
 
 export interface EldoriaGuestSaveData {
@@ -295,6 +297,15 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
               ? rData.activeGuildContracts
               : Array.isArray(rData.stats?.activeGuildContracts)
                 ? rData.stats.activeGuildContracts
+                : [],
+            equippedSkin:
+              rData.equippedSkin !== undefined
+                ? rData.equippedSkin
+                : rData.stats?.equippedSkin ?? null,
+            unlockedSkins: Array.isArray(rData.unlockedSkins)
+              ? rData.unlockedSkins
+              : Array.isArray(rData.stats?.unlockedSkins)
+                ? rData.stats.unlockedSkins
                 : [],
           };
         }

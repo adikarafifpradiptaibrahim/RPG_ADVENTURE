@@ -74,6 +74,7 @@ interface PauseModalProps {
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
+  onUnlockAllSkins?: () => { ok: boolean; message: string } | void;
   onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
@@ -99,6 +100,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onSetCharacterLevel,
   onGrantCraftingPack,
   onUnlockMountsPets,
+  onUnlockAllSkins,
   onSetWeatherOverride,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
@@ -925,6 +927,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 onSetCharacterLevel={onSetCharacterLevel}
                 onGrantCraftingPack={onGrantCraftingPack}
                 onUnlockMountsPets={onUnlockMountsPets}
+                onUnlockAllSkins={onUnlockAllSkins}
                 onSetWeatherOverride={onSetWeatherOverride}
               />
             </div>

@@ -51,6 +51,19 @@ export interface PlayerStats {
   guildRank?: GuildRank;
   guildPoints?: number;
   activeGuildContracts?: ActiveGuildContract[];
+  equippedSkin?: string | null;
+  unlockedSkins?: string[];
+}
+
+export interface CharacterSkinDef {
+  id: string;
+  name: string;
+  allowedClass: CharacterClass;
+  allowedGender: GenderType;
+  price: number;
+  description: string;
+  previewAccentHex?: string;
+  badgeLabel?: string;
 }
 
 export type WeaponClass = 'knight' | 'mage' | 'rogue';

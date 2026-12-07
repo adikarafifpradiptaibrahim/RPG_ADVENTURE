@@ -4,6 +4,7 @@ import { CharacterClass, GenderType } from '../../types/game';
 import { PlayerMeshObjects } from './models';
 import { applyUnifiedSwimPose, SwimProfileConfig } from './swimAnimation';
 import { createWeaponMesh } from './weaponModels';
+import { animateSkinVisuals } from './skinModels';
 import {
   attachFemaleBustContour,
   attachFemaleHeadDetails,
@@ -1965,22 +1966,31 @@ export function animateMageWalk(
     playerMesh.orbRing.position.y = 0.88 + Math.sin(walkTime * 3.0) * 0.025;
   }
 
-  // 2. Update Floating Grimoire Idle Hover beside left hip
+  // 2. Update Floating Grimoire Idle Hover beside left hip/hand
   if (playerMesh.grimoire) {
-    const grimoireHoverY = 1.25 + Math.sin(walkTime * 2.5) * 0.045;
-    const grimoireTiltZ = -0.05 + Math.sin(walkTime * 2.0) * 0.04;
-    const grimoireTiltX = 0.18 + Math.cos(walkTime * 2.2) * 0.03;
+    const grimoireBaseY = typeof playerMesh.grimoire.userData?.defaultY === 'number' ? playerMesh.grimoire.userData.defaultY : 1.25;
+    const grimoireBaseZ = typeof playerMesh.grimoire.userData?.defaultZ === 'number' ? playerMesh.grimoire.userData.defaultZ : 0.05;
+    const grimoireBaseRotX = typeof playerMesh.grimoire.userData?.defaultRotX === 'number' ? playerMesh.grimoire.userData.defaultRotX : 0.18;
+    const grimoireBaseRotY = typeof playerMesh.grimoire.userData?.defaultRotY === 'number' ? playerMesh.grimoire.userData.defaultRotY : 0.10;
+    const grimoireBaseRotZ = typeof playerMesh.grimoire.userData?.defaultRotZ === 'number' ? playerMesh.grimoire.userData.defaultRotZ : -0.05;
+
+    const grimoireHoverY = grimoireBaseY + Math.sin(walkTime * 2.5) * 0.045;
+    const grimoireTiltZ = grimoireBaseRotZ + Math.sin(walkTime * 2.0) * 0.04;
+    const grimoireTiltX = grimoireBaseRotX + Math.cos(walkTime * 2.2) * 0.03;
 
     if (!isAttacking) {
       const grimoireDefaultX = typeof playerMesh.grimoire.userData?.defaultX === 'number' ? playerMesh.grimoire.userData.defaultX : 0.42;
       playerMesh.grimoire.position.x = THREE.MathUtils.lerp(playerMesh.grimoire.position.x, grimoireDefaultX, lerpSpeed);
       playerMesh.grimoire.position.y = THREE.MathUtils.lerp(playerMesh.grimoire.position.y, grimoireHoverY, lerpSpeed);
-      playerMesh.grimoire.position.z = THREE.MathUtils.lerp(playerMesh.grimoire.position.z, 0.05, lerpSpeed);
+      playerMesh.grimoire.position.z = THREE.MathUtils.lerp(playerMesh.grimoire.position.z, grimoireBaseZ, lerpSpeed);
       playerMesh.grimoire.rotation.x = THREE.MathUtils.lerp(playerMesh.grimoire.rotation.x, grimoireTiltX, lerpSpeed);
-      playerMesh.grimoire.rotation.y = THREE.MathUtils.lerp(playerMesh.grimoire.rotation.y, 0.10, lerpSpeed);
+      playerMesh.grimoire.rotation.y = THREE.MathUtils.lerp(playerMesh.grimoire.rotation.y, grimoireBaseRotY, lerpSpeed);
       playerMesh.grimoire.rotation.z = THREE.MathUtils.lerp(playerMesh.grimoire.rotation.z, grimoireTiltZ, lerpSpeed);
     }
   }
+
+  // 2b. Cosmetic Skin Sparkles (Alia Emerald Grimoire & Right Palm)
+  animateSkinVisuals(playerMesh, walkTime, false);
 
   const bodyBase = (playerMesh.body.userData?.basePos || playerMesh.body.userData?.defaultPos) as THREE.Vector3 | undefined;
   const bodyDefaultY = bodyBase?.y ?? 1.35;

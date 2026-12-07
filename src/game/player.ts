@@ -20,6 +20,7 @@ import {
 } from './craftingSystem';
 import { sharedConsumableBuffManager } from './consumableSystem';
 import { computeGuildRankBonuses } from './guildSystem';
+import { getSkinById } from './skinData';
 
 export const MAX_LEVEL = 100;
 export const MAX_SKILL_LEVEL = 10;
@@ -280,6 +281,8 @@ export function createInitialPlayerStats(cls: CharacterClass = 'warrior', gender
     guildRank: 'F',
     guildPoints: 0,
     activeGuildContracts: [],
+    equippedSkin: null,
+    unlockedSkins: [],
   };
 }
 
@@ -373,6 +376,16 @@ export function sanitizePlayerStats(
     ? raw.activeGuildContracts.filter((c): c is ActiveGuildContract => Boolean(c && typeof c.id === 'string'))
     : [];
 
+  const unlockedSkins: string[] = Array.isArray(raw?.unlockedSkins)
+    ? Array.from(
+        new Set(
+          raw.unlockedSkins.filter((id): id is string => typeof id === 'string' && Boolean(getSkinById(id)))
+        )
+      )
+    : [];
+  const equippedSkin =
+    typeof raw?.equippedSkin === 'string' && getSkinById(raw.equippedSkin) ? raw.equippedSkin : null;
+
   return {
     level,
     exp: level >= MAX_LEVEL ? Math.min(exp, maxExp) : exp,
@@ -412,6 +425,8 @@ export function sanitizePlayerStats(
     guildRank,
     guildPoints,
     activeGuildContracts,
+    equippedSkin,
+    unlockedSkins,
   };
 }
 

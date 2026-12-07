@@ -55,6 +55,12 @@ import {
   rollBoardContracts,
 } from './game/guildSystem';
 import {
+  CHARACTER_SKINS,
+  getSkinById,
+  isSkinCompatibleWith,
+  resolveCompatibleSkinId,
+} from './game/skinData';
+import {
   MAX_LEVEL,
   SUBCLASS_DEFINITIONS,
   SUBCLASS_UNLOCK_LEVEL,
@@ -620,6 +626,8 @@ export default function App() {
         guildRank: currentStats.guildRank || 'F',
         guildPoints: currentStats.guildPoints ?? 0,
         activeGuildContracts: currentStats.activeGuildContracts || [],
+        equippedSkin: currentStats.equippedSkin ?? null,
+        unlockedSkins: currentStats.unlockedSkins || [],
       };
 
       const success = saveRoleProgress(role, roleData);
@@ -695,6 +703,8 @@ export default function App() {
           guildRank: savedRole.guildRank ?? savedRole.stats.guildRank,
           guildPoints: savedRole.guildPoints ?? savedRole.stats.guildPoints,
           activeGuildContracts: savedRole.activeGuildContracts ?? savedRole.stats.activeGuildContracts,
+          equippedSkin: savedRole.equippedSkin !== undefined ? savedRole.equippedSkin : savedRole.stats.equippedSkin,
+          unlockedSkins: savedRole.unlockedSkins ?? savedRole.stats.unlockedSkins,
         },
         selectedClass
       );
@@ -718,6 +728,7 @@ export default function App() {
       statsRef.current = cleanStats;
       setPreviewGender(resolvedGender);
       engineRef.current?.setPlayerGender(resolvedGender);
+      engineRef.current?.setPlayerSkin(resolveCompatibleSkinId(cleanStats.equippedSkin, selectedClass, resolvedGender));
       engineRef.current?.syncPlayerStats(cleanStats);
       setInventory(migratedInv);
       inventoryRef.current = migratedInv;
@@ -743,6 +754,7 @@ export default function App() {
       statsRef.current = starterStats;
       setPreviewGender(resolvedGender);
       engineRef.current?.setPlayerGender(resolvedGender);
+      engineRef.current?.setPlayerSkin(null);
       engineRef.current?.syncPlayerStats(starterStats);
       setInventory(starterInv);
       inventoryRef.current = starterInv;
@@ -849,6 +861,7 @@ export default function App() {
     statsRef.current = starterStats;
     setPreviewGender(mpGender);
     engineRef.current?.setPlayerGender(mpGender);
+    engineRef.current?.setPlayerSkin(null);
     engineRef.current?.syncPlayerStats(starterStats);
     setInventory(starterInv);
     inventoryRef.current = starterInv;
@@ -1188,6 +1201,141 @@ export default function App() {
     return {
       ok: true,
       message: 'Berhasil membuka 3 Tunggangan & 3 Peliharaan! Tekan [V] untuk langsung menunggang atau atur di tab [C] Mount & Pet.',
+    };
+  }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
+
+  const handlePurchaseSkin = useCallback(
+    (skinId: string) => {
+      const skin = getSkinById(skinId);
+      if (!skin) return { ok: false, message: 'Skin tidak ditemukan.' };
+      const curUnlocked = statsRef.current.unlockedSkins || [];
+      if (curUnlocked.includes(skinId)) {
+        return { ok: true, message: `${skin.name} sudah dimiliki.` };
+      }
+      if ((statsRef.current.gold || 0) < skin.price) {
+        addFloatingText(`Gold tidak cukup! Butuh ${skin.price.toLocaleString('id-ID')} G.`, '#ef4444', 'crit');
+        return { ok: false, message: 'Gold tidak cukup.' };
+      }
+
+      const nextUnlocked = Array.from(new Set([...curUnlocked, skinId]));
+      const compatible = isSkinCompatibleWith(
+        skinId,
+        statsRef.current.characterClass,
+        statsRef.current.gender
+      );
+      const nextEquippedSkin = compatible ? skinId : statsRef.current.equippedSkin ?? null;
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        gold: statsRef.current.gold - skin.price,
+        unlockedSkins: nextUnlocked,
+        equippedSkin: nextEquippedSkin,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.syncPlayerStats(nextStats);
+      if (compatible) {
+        engineRef.current?.setPlayerSkin(skinId);
+        engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+      }
+      soundManager.playLevelUp();
+      addFloatingText(
+        compatible
+          ? `✨ Skin Aktif: ${skin.name}!`
+          : `✨ ${skin.name} berhasil dibeli & disimpan di lemari!`,
+        '#f472b6',
+        'crit'
+      );
+      setTimeout(() => handleSaveRoleProgress(false, 'buy_skin'), 50);
+      return { ok: true, message: `Berhasil membeli ${skin.name}!` };
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleEquipSkin = useCallback(
+    (skinId: string | null) => {
+      if (skinId === null) {
+        const nextStats: PlayerStats = {
+          ...statsRef.current,
+          equippedSkin: null,
+        };
+        setStats(nextStats);
+        statsRef.current = nextStats;
+        engineRef.current?.setPlayerSkin(null);
+        engineRef.current?.syncPlayerStats(nextStats);
+        engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+        addFloatingText('🎭 Penampilan kembali ke Standar Role.', '#cbd5e1', 'info');
+        setTimeout(() => handleSaveRoleProgress(false, 'equip_skin'), 50);
+        return;
+      }
+
+      const skin = getSkinById(skinId);
+      if (!skin) return;
+      if (!(statsRef.current.unlockedSkins || []).includes(skinId)) {
+        addFloatingText('Beli skin ini terlebih dahulu untuk memasangnya.', '#f59e0b', 'info');
+        return;
+      }
+      if (!isSkinCompatibleWith(skinId, statsRef.current.characterClass, statsRef.current.gender)) {
+        addFloatingText(`Skin ${skin.name} khusus untuk Mage Wanita ♀.`, '#f59e0b', 'info');
+        return;
+      }
+
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        equippedSkin: skinId,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.setPlayerSkin(skinId);
+      engineRef.current?.syncPlayerStats(nextStats);
+      engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+      soundManager.playLevelUp();
+      addFloatingText(`✨ Skin Terpasang: ${skin.name}!`, '#f472b6', 'crit');
+      setTimeout(() => handleSaveRoleProgress(false, 'equip_skin'), 50);
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleSyncPreviewSkins = useCallback(
+    (skins: Partial<Record<CharacterClass, string | null>>) => {
+      engineRef.current?.setPreviewSkins(skins);
+    },
+    []
+  );
+
+  const handleDevUnlockAllSkins = useCallback(() => {
+    if (!hasStarted) {
+      return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+    }
+    const allSkinIds = CHARACTER_SKINS.map((s) => s.id);
+    const nextUnlocked = Array.from(new Set([...(statsRef.current.unlockedSkins || []), ...allSkinIds]));
+    const isFemaleMage =
+      statsRef.current.characterClass === 'mage' && statsRef.current.gender === 'female';
+    const autoSkinId = isFemaleMage ? 'alia_mage_female' : statsRef.current.equippedSkin ?? null;
+
+    const nextStats: PlayerStats = {
+      ...statsRef.current,
+      unlockedSkins: nextUnlocked,
+      equippedSkin: autoSkinId,
+    };
+    setStats(nextStats);
+    statsRef.current = nextStats;
+    engineRef.current?.setPlayerSkin(resolveCompatibleSkinId(autoSkinId, nextStats.characterClass, nextStats.gender));
+    engineRef.current?.syncPlayerStats(nextStats);
+    engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+    soundManager.playLevelUp();
+    addFloatingText(
+      isFemaleMage
+        ? '✨ Semua Skin Terbuka & Skin Alia langsung dipasang!'
+        : '✨ Semua Skin Terbuka! Cek tab [C] → ✨ Skin Kosmetik (Mage Wanita).',
+      '#f472b6',
+      'crit'
+    );
+    setTimeout(() => handleSaveRoleProgress(false, 'dev_unlock_skins'), 50);
+    return {
+      ok: true,
+      message: isFemaleMage
+        ? 'Semua skin kosmetik terbuka & Alia langsung terpasang live! Cek tab [C] → ✨ Skin Kosmetik.'
+        : 'Semua skin kosmetik terbuka di lemari [C] → ✨ Skin Kosmetik! Gunakan Mage Wanita ♀ untuk memakai skin Alia.',
     };
   }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
 
@@ -2553,6 +2701,7 @@ export default function App() {
           engineRef.current?.setPreviewGender(gender);
         }}
         selectedPreviewGender={previewGender}
+        onSyncPreviewSkins={handleSyncPreviewSkins}
       />
 
       {/* Initial Website Pre-Render & Gameplay Transition Loading Screen Overlay */}
@@ -2810,6 +2959,8 @@ export default function App() {
         onSelectSubclass={handleSelectSubclass}
         onSelectMount={handleSelectMount}
         onSelectPet={handleSelectPet}
+        onPurchaseSkin={handlePurchaseSkin}
+        onEquipSkin={handleEquipSkin}
       />
 
       <QuestModal
@@ -3015,6 +3166,7 @@ export default function App() {
         onSetCharacterLevel={handleDevSetCharacterLevel}
         onGrantCraftingPack={handleDevGrantCraftingPack}
         onUnlockMountsPets={handleDevUnlockMountsPets}
+        onUnlockAllSkins={handleDevUnlockAllSkins}
         onSetWeatherOverride={handleDevSetWeatherOverride}
       />
 
@@ -3043,6 +3195,7 @@ export default function App() {
         onSetCharacterLevel={handleDevSetCharacterLevel}
         onGrantCraftingPack={handleDevGrantCraftingPack}
         onUnlockMountsPets={handleDevUnlockMountsPets}
+        onUnlockAllSkins={handleDevUnlockAllSkins}
         onSetWeatherOverride={handleDevSetWeatherOverride}
       />
 
