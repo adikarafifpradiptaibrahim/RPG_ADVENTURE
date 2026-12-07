@@ -4,6 +4,8 @@ import {
   BoatTier,
   CharacterClass,
   MountHudState,
+  WeatherCondition,
+  WeatherHudState,
   EnemyData,
   FloatingText,
   GenderType,
@@ -79,6 +81,9 @@ import { getBiomeAt, WATER_LEVEL, isFarOcean, isMainContinentLand } from './worl
 import { BoatSystem, BoatCoastDock, BOAT_CARAVEL_COST } from './boatSystem';
 import { AnimalSystem } from './animalSystem';
 import { MountPetSystem } from './mountPetSystem';
+import { WeatherSystem } from './weatherSystem';
+import { GuildOutpostSystem } from './guildOutpost';
+import { computeGuildRankBonuses } from '../guildSystem';
 import { DynamicSkySystem } from './skyDomeSystem';
 import { PostProcessingManager } from '../postProcessing';
 import { BossManager } from '../BossManager';
@@ -265,6 +270,9 @@ export interface GameEngineCallbacks {
   onBoatStateChange?: (boatState: BoatHudState | null) => void;
   onMountHudChange?: (mountState: MountHudState) => void;
   onOpenStableShop?: () => void;
+  onOpenGuildModal?: () => void;
+  onGuildProgressEvent?: (eventTag: string, amount?: number) => void;
+  onWeatherChange?: (weather: WeatherHudState) => void;
   onOpenDockShop?: (dock: {
     harborId: string;
     harborNameId: string;
@@ -1376,18 +1384,8 @@ export class GameEngine {
   private calderaStormVelocities = new Float32Array(220 * 3);
   private calderaStormMat: THREE.PointsMaterial | null = null;
 
-  // Pooled Biome-Locked Weather System (Snow ONLY in northern snow biome, clear day in Desa Utama, warm dust in Desert)
-  private readonly BIOME_WEATHER_COUNT = 240;
-  private biomeWeatherPoints: THREE.Points | null = null;
-  private biomeWeatherPositions = new Float32Array(240 * 3);
-  private biomeWeatherColors = new Float32Array(240 * 3);
-  private biomeWeatherVelocities = new Float32Array(240 * 3);
-  private biomeWeatherPhases = new Float32Array(240);
-  private biomeWeatherMat: THREE.PointsMaterial | null = null;
-  private biomeWeatherTex: THREE.CanvasTexture | null = null;
-  private biomeWeatherOpacity = 0;
-  private biomeWeatherActiveCount = 0;
-  private lastBiomeWeatherMode: 'none' | 'snow' | 'desert' | 'fireflies' = 'none';
+  private weatherSystem: WeatherSystem | null = null;
+  private guildOutpostSystem: GuildOutpostSystem | null = null;
   private readonly CALDERA_STORM_PARTICLE_COUNT = 220;
 
   private ignisAuraPoints: THREE.Points | null = null;
@@ -2127,7 +2125,7 @@ export class GameEngine {
     this.initHunterArrowPool();
     this.initBossProjectilePools();
     this.initCalderaStormPools();
-    this.initBiomeWeatherPool();
+    this.initWeatherSystem();
 
     // Sync local-only Developer & Testing settings (default OFF)
     this.devSettings = getEffectiveDevTestingSettings();
@@ -2772,18 +2770,21 @@ export class GameEngine {
               'info'
             );
           });
+          const guildBonus = computeGuildRankBonuses(this.currentStats.guildRank);
+          const petExpMult = this.mountPetSystem?.getActivePetBonuses().expMult ?? 1;
+          const gainedExp = Math.round(reward.exp * petExpMult * guildBonus.expMult);
+          const gainedGold = Math.round(reward.gold * guildBonus.goldMult);
           this.callbacks.onUpdateStats((stats) => {
-            const petExpMult = this.mountPetSystem?.getActivePetBonuses().expMult ?? 1;
-            const gainedExp = Math.round(reward.exp * petExpMult);
-            const { nextStats, levelsGained, newLevel } = grantPlayerExp(stats, gainedExp, reward.gold);
+            const { nextStats, levelsGained, newLevel } = grantPlayerExp(stats, gainedExp, gainedGold);
             if (levelsGained > 0) {
               soundManager.playLevelUp();
               this.callbacks.onAddFloatingText(`LEVEL UP! Level ${newLevel}`, '#ffd700', 'crit');
             }
             return nextStats;
           });
+          this.callbacks.onGuildProgressEvent?.(`animal:${reward.species}`, 1);
           this.callbacks.onAddFloatingText(
-            `🎯 ${reward.animalNameId} Diburu: +${reward.exp} EXP, +${reward.gold} Gold`,
+            `🎯 ${reward.animalNameId} Diburu: +${gainedExp} EXP, +${gainedGold} Gold`,
             '#34d399',
             'info'
           );
@@ -2991,6 +2992,17 @@ export class GameEngine {
       ownedPets: this.currentStats.ownedPets,
       activePetId: this.currentStats.activePetId,
     });
+    if (!this.guildOutpostSystem) {
+      this.guildOutpostSystem = new GuildOutpostSystem(
+        this.world.exteriorWorldGroup,
+        (x, z) => getProceduralTerrainHeight(x, z),
+        () => this.callbacks.onOpenGuildModal?.()
+      );
+    }
+  }
+
+  public setWeatherOverride(mode: WeatherCondition | null): void {
+    this.weatherSystem?.setWeatherOverride(mode);
   }
 
   public resetRiderLimbPose(): void {
@@ -5648,6 +5660,13 @@ export class GameEngine {
       if (!this.world?.interiorManager?.activeRoom && this.tryBoatOrDockInteract()) {
         return;
       }
+      if (this.guildOutpostSystem && !this.world?.interiorManager?.activeRoom) {
+        const guildHit = this.guildOutpostSystem.getNearestInteractable(this.playerPos, false, Boolean(this.boatSystem?.isSailing));
+        if (guildHit) {
+          guildHit.action();
+          return;
+        }
+      }
       if (this.mountPetSystem && !this.world?.interiorManager?.activeRoom) {
         const stableHit = this.mountPetSystem.getNearestInteractable(this.playerPos, false, Boolean(this.boatSystem?.isSailing));
         if (stableHit) {
@@ -7535,197 +7554,12 @@ export class GameEngine {
     }
   }
 
-  private initBiomeWeatherPool() {
-    if (this.biomeWeatherPoints) return;
-
-    // Generate soft circular radial sprite texture once so flakes are soft circles, never sharp squares
-    const canvas = document.createElement('canvas');
-    canvas.width = 32;
-    canvas.height = 32;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const grad = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-      grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-      grad.addColorStop(0.45, 'rgba(255, 255, 255, 0.78)');
-      grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 32, 32);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    this.biomeWeatherTex = tex;
-
-    for (let i = 0; i < this.BIOME_WEATHER_COUNT; i++) {
-      const i3 = i * 3;
-      this.biomeWeatherPositions[i3] = (Math.random() - 0.5) * 56;
-      this.biomeWeatherPositions[i3 + 1] = 1 + Math.random() * 22;
-      this.biomeWeatherPositions[i3 + 2] = (Math.random() - 0.5) * 56;
-      this.biomeWeatherVelocities[i3] = (Math.random() - 0.5) * 1.5;
-      this.biomeWeatherVelocities[i3 + 1] = -(3.4 + Math.random() * 1.8);
-      this.biomeWeatherVelocities[i3 + 2] = (Math.random() - 0.5) * 1.2;
-      this.biomeWeatherPhases[i] = Math.random() * Math.PI * 2;
-      this.biomeWeatherColors[i3] = 0.95;
-      this.biomeWeatherColors[i3 + 1] = 0.98;
-      this.biomeWeatherColors[i3 + 2] = 1.0;
-    }
-
-    const geo = new THREE.BufferGeometry();
-    const posAttr = new THREE.BufferAttribute(this.biomeWeatherPositions, 3);
-    posAttr.setUsage(THREE.DynamicDrawUsage);
-    const colAttr = new THREE.BufferAttribute(this.biomeWeatherColors, 3);
-    colAttr.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', posAttr);
-    geo.setAttribute('color', colAttr);
-
-    const mat = new THREE.PointsMaterial({
-      size: 0.42,
-      map: tex,
-      alphaTest: 0.03,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
+  private initWeatherSystem() {
+    if (this.weatherSystem) return;
+    this.weatherSystem = new WeatherSystem({
+      scene: this.scene,
+      onWeatherChange: (w) => this.callbacks.onWeatherChange?.(w),
     });
-
-    const points = new THREE.Points(geo, mat);
-    points.visible = false;
-    points.frustumCulled = false;
-    this.scene.add(points);
-    this.biomeWeatherPoints = points;
-    this.biomeWeatherMat = mat;
-  }
-
-  private updateBiomeWeather(delta: number, elapsed: number) {
-    if (!this.biomeWeatherPoints || !this.biomeWeatherMat || !this.world) return;
-
-    const particlesEnabled =
-      this.graphicsSettings.enableParticles !== false &&
-      !(isMobileRenderDevice() && this.graphicsSettings.preset === 'low');
-
-    if (!particlesEnabled || this.menuMode !== 'gameplay' || (this.world?.interiorManager?.activeRoom ?? null) !== null) {
-      this.biomeWeatherOpacity = Math.max(0, this.biomeWeatherOpacity - delta * 3.0);
-      this.biomeWeatherMat.opacity = this.biomeWeatherOpacity;
-      this.biomeWeatherPoints.visible = this.biomeWeatherOpacity > 0.02;
-      return;
-    }
-
-    const px = this.playerPos.x;
-    const pz = this.playerPos.z;
-    const py = this.playerPos.y;
-    const biome = getBiomeAt(px, pz);
-    const isNightOrDusk = this.dayNightSystem.isVillageLanternTime();
-
-    let targetMode: 'none' | 'snow' | 'desert' | 'fireflies' = 'none';
-    let targetOpacity = 0;
-    let targetCount = 0;
-
-    if (biome === 'snow') {
-      targetMode = 'snow';
-      targetOpacity = 0.85;
-      targetCount = this.BIOME_WEATHER_COUNT;
-    } else if (biome === 'desert') {
-      targetMode = 'desert';
-      targetOpacity = 0.36;
-      targetCount = 110;
-    } else if ((biome === 'grassland' || biome === 'lake') && isNightOrDusk) {
-      targetMode = 'fireflies';
-      targetOpacity = 0.42;
-      targetCount = 60;
-    }
-
-    // Reseed colors and initial heights immediately when changing weather mode
-    if (targetMode !== 'none' && targetMode !== this.lastBiomeWeatherMode) {
-      this.lastBiomeWeatherMode = targetMode;
-      this.biomeWeatherActiveCount = targetCount;
-      this.biomeWeatherPoints.geometry.setDrawRange(0, targetCount);
-
-      for (let i = 0; i < this.BIOME_WEATHER_COUNT; i++) {
-        const i3 = i * 3;
-        this.biomeWeatherPositions[i3] = px + (Math.random() - 0.5) * 54;
-        this.biomeWeatherPositions[i3 + 2] = pz + (Math.random() - 0.5) * 54;
-
-        if (targetMode === 'snow') {
-          this.biomeWeatherPositions[i3 + 1] = py + Math.random() * 20;
-          this.biomeWeatherVelocities[i3] = 2.6 + (Math.random() - 0.3) * 2.2;
-          this.biomeWeatherVelocities[i3 + 1] = -(3.4 + Math.random() * 1.8);
-          this.biomeWeatherVelocities[i3 + 2] = 0.8 + (Math.random() - 0.5) * 1.4;
-          this.biomeWeatherColors[i3] = 0.95;
-          this.biomeWeatherColors[i3 + 1] = 0.98;
-          this.biomeWeatherColors[i3 + 2] = 1.0;
-        } else if (targetMode === 'desert') {
-          this.biomeWeatherPositions[i3 + 1] = py + 0.5 + Math.random() * 7.5;
-          this.biomeWeatherVelocities[i3] = 5.2 + Math.random() * 2.4;
-          this.biomeWeatherVelocities[i3 + 1] = -(0.2 + Math.random() * 0.4);
-          this.biomeWeatherVelocities[i3 + 2] = 1.4 + (Math.random() - 0.5) * 1.5;
-          this.biomeWeatherColors[i3] = 0.95;
-          this.biomeWeatherColors[i3 + 1] = 0.74;
-          this.biomeWeatherColors[i3 + 2] = 0.38;
-        } else {
-          this.biomeWeatherPositions[i3 + 1] = py + 0.8 + Math.random() * 5.0;
-          this.biomeWeatherVelocities[i3] = (Math.random() - 0.5) * 0.9;
-          this.biomeWeatherVelocities[i3 + 1] = (Math.random() - 0.5) * 0.35;
-          this.biomeWeatherVelocities[i3 + 2] = (Math.random() - 0.5) * 0.9;
-          this.biomeWeatherColors[i3] = 1.0;
-          this.biomeWeatherColors[i3 + 1] = 0.91;
-          this.biomeWeatherColors[i3 + 2] = 0.52;
-        }
-      }
-      this.biomeWeatherMat.size = targetMode === 'snow' ? 0.42 : targetMode === 'desert' ? 0.28 : 0.32;
-      (this.biomeWeatherPoints.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-      (this.biomeWeatherPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    }
-
-    const fadeRate = targetOpacity > this.biomeWeatherOpacity ? 1.8 : 2.8;
-    this.biomeWeatherOpacity += (targetOpacity - this.biomeWeatherOpacity) * Math.min(1, delta * fadeRate);
-    this.biomeWeatherMat.opacity = this.biomeWeatherOpacity;
-
-    if (this.biomeWeatherOpacity <= 0.015) {
-      this.biomeWeatherPoints.visible = false;
-      if (targetMode === 'none') {
-        this.lastBiomeWeatherMode = 'none';
-      }
-      return;
-    }
-
-    this.biomeWeatherPoints.visible = true;
-    const count = this.biomeWeatherActiveCount || targetCount || this.BIOME_WEATHER_COUNT;
-    const halfSpan = 28;
-    const activeMode = targetMode !== 'none' ? targetMode : this.lastBiomeWeatherMode;
-
-    for (let i = 0; i < count; i++) {
-      const i3 = i * 3;
-      const phase = this.biomeWeatherPhases[i];
-
-      if (activeMode === 'snow') {
-        this.biomeWeatherPositions[i3] += (this.biomeWeatherVelocities[i3] + Math.sin(elapsed * 1.3 + phase) * 0.85) * delta;
-        this.biomeWeatherPositions[i3 + 1] += this.biomeWeatherVelocities[i3 + 1] * delta;
-        this.biomeWeatherPositions[i3 + 2] += (this.biomeWeatherVelocities[i3 + 2] + Math.cos(elapsed * 1.1 + phase) * 0.65) * delta;
-        if (this.biomeWeatherPositions[i3 + 1] < py - 1.5) {
-          this.biomeWeatherPositions[i3 + 1] = py + 17 + Math.random() * 5;
-        }
-      } else if (activeMode === 'desert') {
-        this.biomeWeatherPositions[i3] += this.biomeWeatherVelocities[i3] * delta;
-        this.biomeWeatherPositions[i3 + 1] += (this.biomeWeatherVelocities[i3 + 1] + Math.sin(elapsed * 2.0 + phase) * 0.25) * delta;
-        this.biomeWeatherPositions[i3 + 2] += this.biomeWeatherVelocities[i3 + 2] * delta;
-        if (this.biomeWeatherPositions[i3 + 1] < py + 0.2 || this.biomeWeatherPositions[i3 + 1] > py + 9.0) {
-          this.biomeWeatherPositions[i3 + 1] = py + 0.8 + Math.random() * 6.5;
-        }
-      } else {
-        this.biomeWeatherPositions[i3] += (this.biomeWeatherVelocities[i3] + Math.sin(elapsed * 0.9 + phase) * 0.35) * delta;
-        this.biomeWeatherPositions[i3 + 1] += Math.sin(elapsed * 1.6 + phase) * 0.45 * delta;
-        this.biomeWeatherPositions[i3 + 2] += (this.biomeWeatherVelocities[i3 + 2] + Math.cos(elapsed * 0.8 + phase) * 0.35) * delta;
-      }
-
-      // Wrap seamlessly horizontally around player position
-      const dx = this.biomeWeatherPositions[i3] - px;
-      if (dx > halfSpan) this.biomeWeatherPositions[i3] -= halfSpan * 2;
-      else if (dx < -halfSpan) this.biomeWeatherPositions[i3] += halfSpan * 2;
-
-      const dz = this.biomeWeatherPositions[i3 + 2] - pz;
-      if (dz > halfSpan) this.biomeWeatherPositions[i3 + 2] -= halfSpan * 2;
-      else if (dz < -halfSpan) this.biomeWeatherPositions[i3 + 2] += halfSpan * 2;
-    }
-
-    (this.biomeWeatherPoints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 
   private initCalderaStormPools() {
@@ -16660,12 +16494,13 @@ export class GameEngine {
     }
 
     const petAtkMult = this.mountPetSystem?.getActivePetBonuses().atkMult ?? 1.0;
+    const guildPassives = computeGuildRankBonuses(this.currentStats.guildRank);
     const totalCritBonus = effectiveCrit
       ? 1 + (setBonus?.critDamageBonus || 0) + (buffs.critDamageBonus || 0)
       : 1.0;
     const scaledRawDamage = this.devSettings.superDamage
       ? rawDamage * 10
-      : rawDamage * templarBonus * critSurgeMult * totalCritBonus * buffs.atkMult * petAtkMult;
+      : rawDamage * templarBonus * critSurgeMult * totalCritBonus * buffs.atkMult * petAtkMult * guildPassives.atkMult;
 
     const pierceRatio = setBonus?.armorPierceBonus ? Math.max(0, 1 - setBonus.armorPierceBonus) : 1.0;
     const defense = enemy.data.defense * pierceRatio;
@@ -16773,14 +16608,16 @@ export class GameEngine {
       soundManager.playEnemyDeath();
     }
 
-    // Reward EXP and Gold using Lv. 1-100 progression curve + Arcane Owl EXP passive
+    // Reward EXP & Gold scaled by Arcane Owl & Adventurer's Guild Rank Passives
     this.callbacks.onUpdateStats((stats) => {
       const petExpMult = this.mountPetSystem?.getActivePetBonuses().expMult ?? 1.0;
-      const scaledExp = Math.round(enemy.data.expReward * petExpMult);
+      const gBonus = computeGuildRankBonuses(stats.guildRank);
+      const scaledExp = Math.round(enemy.data.expReward * petExpMult * gBonus.expMult);
+      const scaledGold = Math.round(enemy.data.goldReward * gBonus.goldMult);
       const { nextStats, levelsGained, newLevel } = grantPlayerExp(
         stats,
         scaledExp,
-        enemy.data.goldReward
+        scaledGold
       );
       if (levelsGained > 0) {
         soundManager.playLevelUp();
@@ -16788,6 +16625,7 @@ export class GameEngine {
       }
       return nextStats;
     });
+    this.callbacks.onGuildProgressEvent?.(isBoss ? `boss:${enemy.data.id}` : enemy.data.type, 1);
 
     // Corpse persistence: stays collapsed on ground for ~3.6s, then gently sinks into ground and dissolves
     enemy.isReturning = false;
@@ -19685,6 +19523,14 @@ export class GameEngine {
       }
     }
 
+    if (this.guildOutpostSystem) {
+      const guildHit = this.guildOutpostSystem.getNearestInteractable(this.playerPos, false, Boolean(this.boatSystem?.isSailing));
+      if (guildHit) {
+        this.setNearbyPrompt(guildHit.prompt, guildHit.action);
+        return;
+      }
+    }
+
     if (this.mountPetSystem) {
       const stableHit = this.mountPetSystem.getNearestInteractable(this.playerPos, false, Boolean(this.boatSystem?.isSailing));
       if (stableHit) {
@@ -21626,12 +21472,21 @@ export class GameEngine {
         this.world.oceanMesh.position.y = -0.25 + Math.sin(elapsed * 1.5) * 0.08;
       }
 
-      // Pooled Biome-Locked Weather (snow only in northern snow biome, clean Desa Utama day, fireflies at dusk/night, desert dust)
-      this.updateBiomeWeather(delta, elapsed);
-
       // Update Wildlife Ecosystem (distance culled >125u, throttled 65-125u, full 60FPS <65u)
       this.animalSystem?.update(delta, elapsed, this.playerPos, this.camera.quaternion, Boolean(this.boatSystem?.isSailing));
     }
+    this.guildOutpostSystem?.update(elapsed, this.playerPos, isInInterior);
+    this.weatherSystem?.update({
+      delta,
+      elapsed,
+      focusPos: this.isSpectatorMode ? this.spectatorPos : this.playerPos,
+      settings: this.graphicsSettings,
+      isInGameplay: this.menuMode === 'gameplay',
+      isInInterior,
+      isCalderaStormActive: (this.bossManager?.extremeWeatherFactor || 0) > 0.01,
+      baseFogNear: this.baseFogNear,
+      baseFogFar: this.baseFogFar,
+    });
     this.lastMountBobY = this.mountPetSystem
       ? this.mountPetSystem.update(delta, elapsed, this.playerPos, this.playerRotationY, this.isMoving, this.isSprinting, this.isGrounded, {
           isInInterior,
@@ -21808,6 +21663,9 @@ export class GameEngine {
       if (this.boatSystem) {
         markers.push(this.boatSystem.getMapMarker());
       }
+      if (this.guildOutpostSystem) {
+        markers.push(...this.guildOutpostSystem.getMapMarkers());
+      }
       if (this.mountPetSystem) {
         markers.push({
           id: 'npc_stable_raka',
@@ -21974,14 +21832,13 @@ export class GameEngine {
       this.calderaStormMat = null;
     }
 
-    if (this.biomeWeatherPoints) {
-      this.scene.remove(this.biomeWeatherPoints);
-      this.biomeWeatherPoints.geometry.dispose();
-      this.biomeWeatherMat?.dispose();
-      this.biomeWeatherTex?.dispose();
-      this.biomeWeatherPoints = null;
-      this.biomeWeatherMat = null;
-      this.biomeWeatherTex = null;
+    if (this.weatherSystem) {
+      this.weatherSystem.dispose();
+      this.weatherSystem = null;
+    }
+    if (this.guildOutpostSystem) {
+      this.guildOutpostSystem.dispose();
+      this.guildOutpostSystem = null;
     }
 
     if (this.ignisAuraPoints) {

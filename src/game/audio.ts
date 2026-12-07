@@ -3476,6 +3476,43 @@ export class SoundManager {
       osc.stop(now + 0.06);
     }
   }
+
+  /** Subtle filtered rain shower ambiance pulse (very quiet & heavily throttled) */
+  public playSoftRainDrop() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    this.playNoiseBurst({
+      duration: 0.45,
+      gain: 0.018,
+      filterType: 'bandpass',
+      freqStart: 1350,
+      freqEnd: 920,
+    });
+  }
+
+  /** Ceremonial Adventurer's Guild contract claim / Rank-Up chime */
+  public playGuildFanfare(isRankUp = false) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+
+    const now = this.ctx.currentTime;
+    const notes = isRankUp ? [523.25, 659.25, 783.99, 1046.5] : [587.33, 739.99, 880.0];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const t = now + idx * 0.065;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(isRankUp ? 0.11 : 0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + 0.30);
+    });
+  }
 }
 
 export const soundManager = new SoundManager();

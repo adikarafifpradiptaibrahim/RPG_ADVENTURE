@@ -1,5 +1,17 @@
 import * as THREE from 'three';
-import { CharacterClass, GenderType, Item, MountId, PetId, PlayerStats, SkillLevels, SkillSlotKey, SubclassId } from '../types/game';
+import {
+  ActiveGuildContract,
+  CharacterClass,
+  GenderType,
+  GuildRank,
+  Item,
+  MountId,
+  PetId,
+  PlayerStats,
+  SkillLevels,
+  SkillSlotKey,
+  SubclassId,
+} from '../types/game';
 import {
   STARTER_BLUEPRINTS,
   doesWeaponMatchClass,
@@ -7,6 +19,7 @@ import {
   inferWeaponClassAndSlot,
 } from './craftingSystem';
 import { sharedConsumableBuffManager } from './consumableSystem';
+import { computeGuildRankBonuses } from './guildSystem';
 
 export const MAX_LEVEL = 100;
 export const MAX_SKILL_LEVEL = 10;
@@ -264,6 +277,9 @@ export function createInitialPlayerStats(cls: CharacterClass = 'warrior', gender
     activeMountId: null,
     ownedPets: [],
     activePetId: null,
+    guildRank: 'F',
+    guildPoints: 0,
+    activeGuildContracts: [],
   };
 }
 
@@ -347,6 +363,16 @@ export function sanitizePlayerStats(
       ? (raw.activePetId as PetId)
       : null;
 
+  const validRanks: GuildRank[] = ['F', 'E', 'D', 'C', 'B', 'A', 'S'];
+  const guildPoints =
+    typeof raw?.guildPoints === 'number' && Number.isFinite(raw.guildPoints) ? Math.max(0, Math.floor(raw.guildPoints)) : 0;
+  const guildRank: GuildRank = validRanks.includes(raw?.guildRank as GuildRank)
+    ? (raw?.guildRank as GuildRank)
+    : 'F';
+  const activeGuildContracts: ActiveGuildContract[] = Array.isArray(raw?.activeGuildContracts)
+    ? raw.activeGuildContracts.filter((c): c is ActiveGuildContract => Boolean(c && typeof c.id === 'string'))
+    : [];
+
   return {
     level,
     exp: level >= MAX_LEVEL ? Math.min(exp, maxExp) : exp,
@@ -383,6 +409,9 @@ export function sanitizePlayerStats(
     activeMountId,
     ownedPets,
     activePetId,
+    guildRank,
+    guildPoints,
+    activeGuildContracts,
   };
 }
 
@@ -561,12 +590,13 @@ export function recalculateStatsForLevel(
   const spentSkills = getSpentSkillPoints(skillLevels);
 
   const gear = computeEquippedGearBonuses(equippedItems, cls, rogueActiveMode);
+  const guildPassives = computeGuildRankBonuses(prev.guildRank);
 
   const vanguardMult = prev.subclass === 'vanguard' && targetLevel >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
   const nextMaxHp = Math.round(
-    Math.max(80, nextBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult * Math.max(1, maxHpBuffMult)
+    Math.max(80, nextBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult * Math.max(1, maxHpBuffMult) * guildPassives.maxHpMult
   );
-  const nextMaxMp = Math.max(40, nextBase.maxMp + spentInt * 8 + gear.mp);
+  const nextMaxMp = Math.round(Math.max(40, nextBase.maxMp + spentInt * 8 + gear.mp) * guildPassives.maxMpMult);
 
   return {
     ...prev,
@@ -580,8 +610,8 @@ export function recalculateStatsForLevel(
     strength: nextBase.strength + spentStr,
     agility: nextBase.agility + spentAgi,
     intelligence: nextBase.intelligence + spentInt,
-    baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * 10) / 10,
-    baseDefense: Math.round((nextBase.baseDefense + gear.defense) * vanguardMult * Math.max(1, defBuffMult) * 10) / 10,
+    baseAttack: Math.round((nextBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * guildPassives.atkMult * 10) / 10,
+    baseDefense: Math.round((nextBase.baseDefense + gear.defense) * vanguardMult * Math.max(1, defBuffMult) * guildPassives.defMult * 10) / 10,
     maxHp: nextMaxHp,
     hp: nextMaxHp,
     maxMp: nextMaxMp,
@@ -605,17 +635,18 @@ export function computeGearRecalculatedStats(
   const spentInt = Math.max(0, prev.intelligence - roleBase.intelligence);
 
   const gear = computeEquippedGearBonuses(items, cls, rogueActiveMode);
+  const guildPassives = computeGuildRankBonuses(prev.guildRank);
 
   const vanguardMult = prev.subclass === 'vanguard' && (prev.level || 1) >= SUBCLASS_UNLOCK_LEVEL ? 1.25 : 1.0;
   const nextMaxHp = Math.round(
-    Math.max(80, roleBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult * Math.max(1, maxHpBuffMult)
+    Math.max(80, roleBase.maxHp + spentStr * 5 + gear.hp) * vanguardMult * Math.max(1, maxHpBuffMult) * guildPassives.maxHpMult
   );
-  const nextMaxMp = Math.max(40, roleBase.maxMp + spentInt * 8 + gear.mp);
+  const nextMaxMp = Math.round(Math.max(40, roleBase.maxMp + spentInt * 8 + gear.mp) * guildPassives.maxMpMult);
 
   return {
     ...prev,
-    baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * 10) / 10,
-    baseDefense: Math.round((roleBase.baseDefense + gear.defense) * vanguardMult * Math.max(1, defBuffMult) * 10) / 10,
+    baseAttack: Math.round((roleBase.baseAttack + spentStr * 1.5 + gear.attack) * gear.setAtkMult * guildPassives.atkMult * 10) / 10,
+    baseDefense: Math.round((roleBase.baseDefense + gear.defense) * vanguardMult * Math.max(1, defBuffMult) * guildPassives.defMult * 10) / 10,
     maxHp: nextMaxHp,
     hp: Math.min(prev.hp, nextMaxHp),
     maxMp: nextMaxMp,

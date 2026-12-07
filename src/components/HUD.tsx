@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  ActiveGuildContract,
   BoatHudState,
   MountHudState,
   PlayerStats,
   Quest,
+  WeatherHudState,
   FloatingText,
   MapMarker,
   RegionInfo,
@@ -143,6 +145,9 @@ interface HUDProps {
   onDismountBoat?: () => void;
   mountHudState?: MountHudState | null;
   onToggleMount?: () => void;
+  weatherState?: WeatherHudState | null;
+  activeGuildContracts?: ActiveGuildContract[];
+  onOpenGuild?: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -222,6 +227,9 @@ export const HUD: React.FC<HUDProps> = ({
   onDismountBoat,
   mountHudState = null,
   onToggleMount,
+  weatherState = null,
+  activeGuildContracts = [],
+  onOpenGuild,
 }) => {
   const { isMobileUi } = useMobileViewport();
   const [dayNight, setDayNight] = useState(() => getSharedDayNightSystem().getState());
@@ -593,6 +601,9 @@ export const HUD: React.FC<HUDProps> = ({
         >
           <span>{clockIcon}</span>
           <span>{dayNight.timeString}</span>
+          {weatherState && !interiorRoomInfo && (
+            <span title={weatherState.labelId}>{weatherState.icon}</span>
+          )}
         </div>
       )}
 
@@ -726,6 +737,7 @@ export const HUD: React.FC<HUDProps> = ({
             markers={mapMarkers}
             onOpenFullMap={onOpenMap}
             compactMobile={true}
+            weatherState={weatherState}
             interiorRoomInfo={interiorRoomInfo}
           />
         </div>
@@ -870,21 +882,32 @@ export const HUD: React.FC<HUDProps> = ({
             markers={mapMarkers}
             onOpenFullMap={onOpenMap}
             compactMobile={false}
+            weatherState={weatherState}
             interiorRoomInfo={interiorRoomInfo}
           />
 
-          {/* Desktop In-Game Time Pill directly under MiniMap */}
+          {/* Desktop In-Game Time & Weather Pill directly under MiniMap */}
           <div className="pointer-events-none flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-stone-950/85 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 shadow-lg backdrop-blur-md">
             <span>{clockIcon}</span>
             <span>{dayNight.timeString}</span>
             <span className="text-[10px] text-stone-400 font-sans font-semibold">• {dayNight.phaseNameId}</span>
+            {weatherState && !interiorRoomInfo && (
+              <span className="text-[10px] text-sky-300 font-sans font-semibold">
+                • {weatherState.icon} {weatherState.labelId}
+              </span>
+            )}
           </div>
         </div>
       )}
 
-      {/* Independent Quest Tracker */}
+      {/* Independent Quest & Guild Contract Tracker */}
       {!isSpectatorMode && (
-        <QuestTracker activeQuest={activeQuest} onOpenQuests={onOpenQuests} />
+        <QuestTracker
+          activeQuest={activeQuest}
+          onOpenQuests={onOpenQuests}
+          activeGuildContracts={activeGuildContracts}
+          onOpenGuild={onOpenGuild}
+        />
       )}
 
       {/* Persistent Interior Active Room & Floor Banner Pill + Quick Exit Button (PC & Mobile) */}

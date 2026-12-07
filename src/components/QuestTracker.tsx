@@ -1,14 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { Compass, Gift, ChevronUp, ChevronRight } from 'lucide-react';
-import { Quest } from '../types/game';
+import { Compass, Gift, ChevronUp, ChevronRight, ScrollText } from 'lucide-react';
+import { ActiveGuildContract, Quest } from '../types/game';
 import { useMobileViewport } from '../game/utils/mobileViewport';
 
 export interface QuestTrackerProps {
   activeQuest?: Quest | null;
   onOpenQuests: () => void;
+  activeGuildContracts?: ActiveGuildContract[];
+  onOpenGuild?: () => void;
 }
 
-export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQuests }) => {
+export const QuestTracker: React.FC<QuestTrackerProps> = ({
+  activeQuest,
+  onOpenQuests,
+  activeGuildContracts = [],
+  onOpenGuild,
+}) => {
   const { isMobileUi } = useMobileViewport();
   // Mobile starts collapsed to keep left-top extra clean, expandable up to 2 lines
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -22,10 +29,12 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
     }
   }, [isMobileUi]);
 
-  if (!activeQuest) return null;
+  if (!activeQuest && activeGuildContracts.filter((c) => !c.claimed).length === 0) return null;
 
-  const isCompleted = activeQuest.completed;
-  const isClaimed = activeQuest.claimed;
+  const unclaimedGuild = activeGuildContracts.filter((c) => !c.claimed);
+  const topGuild = unclaimedGuild[0] ?? null;
+  const isCompleted = activeQuest?.completed ?? false;
+  const isClaimed = activeQuest?.claimed ?? true;
 
   return (
     <div
@@ -63,7 +72,7 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
         >
           <Compass className="w-3 h-3 text-amber-400 animate-pulse flex-shrink-0" />
           <span className="truncate font-semibold text-stone-200">
-            {isMobileUi ? activeQuest.titleId : 'Misi Petualangan'}
+            {isMobileUi ? (activeQuest?.titleId || topGuild?.titleId || 'Misi') : 'Misi Petualangan'}
           </span>
           <span
             className={`text-[9px] font-mono px-1 py-0.2 rounded font-bold flex-shrink-0 ${
@@ -72,7 +81,13 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
                 : 'bg-stone-800 text-stone-300'
             }`}
           >
-            {isCompleted ? '✓' : `${activeQuest.currentCount}/${activeQuest.targetCount}`}
+            {activeQuest
+              ? isCompleted
+                ? '✓'
+                : `${activeQuest.currentCount}/${activeQuest.targetCount}`
+              : topGuild
+                ? `${topGuild.currentCount}/${topGuild.targetCount}`
+                : '0'}
           </span>
           <button
             type="button"
@@ -113,20 +128,22 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
             >
               <Compass className="w-3 h-3 text-amber-400 flex-shrink-0" />
               <span className="text-[9.5px] sm:text-[10.5px] uppercase tracking-wide font-bold text-amber-400 truncate">
-                {isMobileUi ? activeQuest.titleId : 'Misi Petualangan'}
+                {isMobileUi ? (activeQuest?.titleId || topGuild?.titleId || 'Kontrak') : 'Misi Petualangan'}
               </span>
             </div>
 
             <div className="flex items-center gap-1 flex-shrink-0">
-              <span
-                className={`text-[9px] font-mono px-1 py-0.2 rounded font-bold ${
-                  isCompleted
-                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
-                    : 'bg-stone-800 text-stone-300'
-                }`}
-              >
-                {isCompleted ? 'Selesai!' : `${activeQuest.currentCount}/${activeQuest.targetCount}`}
-              </span>
+              {activeQuest && (
+                <span
+                  className={`text-[9px] font-mono px-1 py-0.2 rounded font-bold ${
+                    isCompleted
+                      ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40'
+                      : 'bg-stone-800 text-stone-300'
+                  }`}
+                >
+                  {isCompleted ? 'Selesai!' : `${activeQuest.currentCount}/${activeQuest.targetCount}`}
+                </span>
+              )}
 
               <button
                 type="button"
@@ -144,28 +161,50 @@ export const QuestTracker: React.FC<QuestTrackerProps> = ({ activeQuest, onOpenQ
           </div>
 
           {/* Line 2: Objective */}
-          <div
-            onClick={onOpenQuests}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onOpenQuests();
-              }
-            }}
-            className="cursor-pointer pt-1"
-            title="Klik untuk membuka Buku Misi Lengkap (L)"
-          >
-            {!isMobileUi && (
-              <h4 className="text-xs font-bold text-stone-100 group-hover:text-amber-200 transition-colors line-clamp-1">
-                {activeQuest.titleId}
-              </h4>
-            )}
-            <p className={`text-stone-300 leading-tight ${isMobileUi ? 'text-[9.5px] line-clamp-1' : 'text-[11px] text-stone-400 line-clamp-2 mt-0.5'}`}>
-              {activeQuest.descriptionId}
-            </p>
-          </div>
+          {activeQuest && (
+            <div
+              onClick={onOpenQuests}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onOpenQuests();
+                }
+              }}
+              className="cursor-pointer pt-1"
+              title="Klik untuk membuka Buku Misi Lengkap (L)"
+            >
+              {!isMobileUi && (
+                <h4 className="text-xs font-bold text-stone-100 group-hover:text-amber-200 transition-colors line-clamp-1">
+                  {activeQuest.titleId}
+                </h4>
+              )}
+              <p className={`text-stone-300 leading-tight ${isMobileUi ? 'text-[9.5px] line-clamp-1' : 'text-[11px] text-stone-400 line-clamp-2 mt-0.5'}`}>
+                {activeQuest.descriptionId}
+              </p>
+            </div>
+          )}
+
+          {topGuild && (
+            <div
+              onClick={() => (onOpenGuild ? onOpenGuild() : onOpenQuests())}
+              role="button"
+              tabIndex={0}
+              className="mt-1.5 pt-1.5 border-t border-stone-800/80 cursor-pointer flex items-center justify-between gap-1.5"
+              title="Kontrak Adventurer's Guild Aktif"
+            >
+              <div className="flex items-center gap-1 min-w-0">
+                <ScrollText className="w-3 h-3 text-cyan-400 shrink-0" />
+                <span className={`truncate font-semibold ${topGuild.completed ? 'text-emerald-300' : 'text-cyan-200'} ${isMobileUi ? 'text-[9px]' : 'text-[10.5px]'}`}>
+                  {topGuild.titleId}
+                </span>
+              </div>
+              <span className={`shrink-0 font-mono text-[9px] px-1 rounded font-bold ${topGuild.completed ? 'bg-emerald-950/90 text-emerald-300' : 'bg-stone-800 text-cyan-300'}`}>
+                {topGuild.completed ? 'Klaim!' : `${topGuild.currentCount}/${topGuild.targetCount}`}
+              </span>
+            </div>
+          )}
 
           {isCompleted && !isClaimed && (
             <div

@@ -20,6 +20,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
+import { WeatherCondition } from '../types/game';
 import {
   DevTestingSettings,
   getDefaultDevTestingSettings,
@@ -42,6 +43,7 @@ export interface DeveloperSettingsSectionProps {
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
+  onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
 interface ToggleRowProps {
@@ -109,6 +111,7 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
   onSetCharacterLevel,
   onGrantCraftingPack,
   onUnlockMountsPets,
+  onSetWeatherOverride,
 }) => {
   const [settings, setSettings] = useState<DevTestingSettings>(() => getDevTestingSettings());
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -474,6 +477,37 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
           >
             <span>🐎 Buka Semua Mount & Pet (Testing)</span>
           </button>
+
+          {onSetWeatherOverride && (
+            <div className="pt-1 space-y-1.5">
+              <div className="text-[11px] font-semibold text-sky-300">Kontrol Cuaca Regional (1-Draw-Call Weather)</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { mode: null, label: '🔄 Auto' },
+                    { mode: 'clear', label: '☀️ Cerah' },
+                    { mode: 'rain', label: '🌧️ Hujan' },
+                    { mode: 'snow', label: '❄️ Salju' },
+                    { mode: 'sandstorm', label: '🌪️ Pasir' },
+                    { mode: 'mist', label: '🌫️ Kabut' },
+                  ] as const
+                ).map((w) => (
+                  <button
+                    key={w.label}
+                    type="button"
+                    disabled={actionsDisabled}
+                    onClick={() => {
+                      const res = onSetWeatherOverride(w.mode);
+                      if (res) showTempFeedback(res.ok, res.message);
+                    }}
+                    className="rounded-lg border border-sky-500/40 bg-sky-950/45 hover:bg-sky-900/65 disabled:opacity-40 px-2 py-1.5 text-[11px] font-bold text-sky-200 transition cursor-pointer"
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

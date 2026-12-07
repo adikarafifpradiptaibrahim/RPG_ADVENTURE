@@ -13,6 +13,7 @@ export interface GraphicsSettings {
   enableGrass?: boolean;
   grassDensity?: number; // 0..1 (rumput & bunga)
   enableParticles?: boolean;
+  enableWeather?: boolean;
   enableFog?: boolean;
   enableBloomGlow?: boolean;
   skyQuality?: SkyQuality;
@@ -41,6 +42,7 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableGrass: false,
     grassDensity: 0,
     enableParticles: false,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: false,
     skyQuality: 'low',
@@ -59,6 +61,7 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableGrass: true,
     grassDensity: 0.4,
     enableParticles: true,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: false, // EffectComposer disabled on Medium for 50-60 FPS on Intel UHD 620
     skyQuality: 'medium',
@@ -77,6 +80,7 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableGrass: true,
     grassDensity: 0.8,
     enableParticles: true,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: true,
     skyQuality: 'high',
@@ -95,6 +99,7 @@ export const PC_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high' | 'ultra', Gr
     enableGrass: true,
     grassDensity: 1.0,
     enableParticles: true,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: true,
     skyQuality: 'high',
@@ -120,6 +125,7 @@ export const MOBILE_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high', Graphics
     enableGrass: false,
     grassDensity: 0,
     enableParticles: false,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: false,
     skyQuality: 'low',
@@ -138,6 +144,7 @@ export const MOBILE_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high', Graphics
     enableGrass: true,
     grassDensity: 0.35,
     enableParticles: true,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: false,
     skyQuality: 'medium',
@@ -156,6 +163,7 @@ export const MOBILE_GRAPHICS_PRESETS: Record<'low' | 'medium' | 'high', Graphics
     enableGrass: true,
     grassDensity: 0.75,
     enableParticles: true,
+    enableWeather: true,
     enableFog: true,
     enableBloomGlow: true,
     skyQuality: 'high',

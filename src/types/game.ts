@@ -3,6 +3,9 @@ export type GenderType = 'male' | 'female';
 export type BoatTier = 'sloop' | 'caravel';
 export type MountId = 'meadow_steed' | 'royal_warhorse' | 'frost_direwolf';
 export type PetId = 'ember_fox' | 'arcane_owl' | 'ember_drake';
+export type GuildRank = 'F' | 'E' | 'D' | 'C' | 'B' | 'A' | 'S';
+export type GuildContractCategory = 'hunt_animal' | 'slay_monster' | 'collect_material' | 'boss_expedition';
+export type WeatherCondition = 'clear' | 'rain' | 'mist' | 'snow' | 'sandstorm';
 export type SubclassId =
   | 'pyromancer'
   | 'cryomancer'
@@ -45,6 +48,9 @@ export interface PlayerStats {
   activeMountId?: MountId | null;
   ownedPets?: PetId[];
   activePetId?: PetId | null;
+  guildRank?: GuildRank;
+  guildPoints?: number;
+  activeGuildContracts?: ActiveGuildContract[];
 }
 
 export type WeaponClass = 'knight' | 'mage' | 'rogue';
@@ -317,5 +323,33 @@ export interface MountHudState {
   activePetId: PetId | null;
   activePetName: string;
   canMountNow: boolean;
+}
+
+export interface GuildContractDef {
+  id: string;
+  minRank: GuildRank;
+  category: GuildContractCategory;
+  titleId: string;
+  descriptionId: string;
+  targetType: string; // e.g. 'animal:deer', 'slime', 'material:mat_iron_ore', 'boss:boss_titan'
+  targetLabelId: string;
+  targetCount: number;
+  rewardGuildPoints: number;
+  rewardGold: number;
+  rewardExp: number;
+  rewardEnhanceStones: number;
+}
+
+export interface ActiveGuildContract extends GuildContractDef {
+  currentCount: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface WeatherHudState {
+  condition: WeatherCondition;
+  icon: string;
+  labelId: string;
+  isOverride: boolean;
 }
 

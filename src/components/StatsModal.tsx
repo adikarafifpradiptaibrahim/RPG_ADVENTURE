@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { GenderType, MountId, PetId, PlayerStats, SkillSlotKey, SubclassId } from '../types/game';
 import { MOUNT_LIST, PET_LIST } from '../game/3d/mountPetSystem';
+import { GUILD_RANKS } from '../game/guildSystem';
 import { X, Plus, Sparkles, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { soundManager } from '../game/audio';
 import {
@@ -209,6 +210,35 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Adventurer's Guild Rank & Permanent Passives */}
+              {(() => {
+                const gRank = GUILD_RANKS[stats.guildRank || 'F'];
+                return (
+                  <div className="p-3.5 rounded-2xl bg-stone-900/75 border border-amber-500/35 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 shrink-0 rounded-xl border-2 flex items-center justify-center font-black text-lg"
+                        style={{ borderColor: gRank.badgeColor, color: gRank.badgeColor }}
+                      >
+                        {gRank.rank}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-stone-100 truncate">
+                          Guild Rank {gRank.rank} — <span style={{ color: gRank.badgeColor }}>{gRank.titleId}</span>
+                        </div>
+                        <div className="text-[11px] text-emerald-300 font-medium truncate">
+                          {gRank.bonusSummaryId}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-[10px] text-stone-400">Guild Pts</div>
+                      <div className="text-sm font-mono font-bold text-amber-300">{stats.guildPoints ?? 0}</div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Core Attributes */}
               <div className="space-y-3">

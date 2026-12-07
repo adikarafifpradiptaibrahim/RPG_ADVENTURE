@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { Map, Navigation } from 'lucide-react';
 import { MapVectorIcon, resolveMapIconKind } from './MapVectorIcon';
-import { MapMarker, RegionInfo } from '../types/game';
+import { MapMarker, RegionInfo, WeatherHudState } from '../types/game';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
 import {
   getBiomeAt,
@@ -21,6 +21,7 @@ interface MiniMapProps {
   markers: MapMarker[];
   onOpenFullMap: () => void;
   compactMobile?: boolean;
+  weatherState?: WeatherHudState | null;
   interiorRoomInfo?: {
     id: string;
     roomName: string;
@@ -45,6 +46,7 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   markers,
   onOpenFullMap,
   compactMobile = false,
+  weatherState = null,
   interiorRoomInfo = null,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -456,6 +458,14 @@ export const MiniMap: React.FC<MiniMapProps> = ({
           <span className="text-[10px] sm:text-xs font-bold tracking-wide text-amber-200 group-hover:text-amber-300 truncate">
             {interiorRoomInfo ? interiorRoomInfo.roomName : currentRegion.nameId}
           </span>
+          {!interiorRoomInfo && weatherState && (
+            <span
+              className="text-xs leading-none shrink-0"
+              title={`Cuaca: ${weatherState.labelId}`}
+            >
+              {weatherState.icon}
+            </span>
+          )}
           {interiorRoomInfo ? (
             <span className="text-[9px] sm:text-[10px] px-1.5 py-0.2 bg-sky-950/90 text-sky-300 border border-sky-600/60 rounded font-bold flex-shrink-0">
               {interiorRoomInfo.floorLabel.split(':')[0].trim()}

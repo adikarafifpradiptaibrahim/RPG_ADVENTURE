@@ -33,6 +33,7 @@ import {
   loadGraphicsSettings,
   saveGraphicsSettings,
 } from '../game/graphicsSettings';
+import { WeatherCondition } from '../types/game';
 import { soundManager } from '../game/audio';
 import {
   TouchControlMode,
@@ -80,6 +81,7 @@ interface GraphicsSettingsModalProps {
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
+  onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
 export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
@@ -99,6 +101,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
   onSetCharacterLevel,
   onGrantCraftingPack,
   onUnlockMountsPets,
+  onSetWeatherOverride,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -741,6 +744,20 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                       {settings.enableFog && <Check className="w-3 h-3 stroke-[3]" />}
                     </div>
                   </button>
+
+                  <button
+                    onClick={() => handleUpdateGraphics({ enableWeather: settings.enableWeather === false })}
+                    className={`col-span-2 p-2.5 rounded-xl border text-left flex items-center justify-between transition cursor-pointer ${
+                      settings.enableWeather !== false
+                        ? 'border-sky-500/50 bg-sky-950/30 text-sky-200'
+                        : 'border-stone-800 bg-stone-950/60 text-stone-400'
+                    }`}
+                  >
+                    <span>Efek Cuaca Dinamis (Hujan / Salju / Pasir)</span>
+                    <div className={`w-4 h-4 rounded flex items-center justify-center ${settings.enableWeather !== false ? 'bg-sky-500 text-black' : 'bg-stone-800'}`}>
+                      {settings.enableWeather !== false && <Check className="w-3 h-3 stroke-[3]" />}
+                    </div>
+                  </button>
                 </div>
               </div>
 
@@ -1268,6 +1285,7 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                 onSetCharacterLevel={onSetCharacterLevel}
                 onGrantCraftingPack={onGrantCraftingPack}
                 onUnlockMountsPets={onUnlockMountsPets}
+                onSetWeatherOverride={onSetWeatherOverride}
               />
             </div>
           )}

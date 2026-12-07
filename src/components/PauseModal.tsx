@@ -33,6 +33,7 @@ import {
   loadGraphicsSettings,
   saveGraphicsSettings,
 } from '../game/graphicsSettings';
+import { WeatherCondition } from '../types/game';
 import { getGuestSaveData, updateDeviceSettings } from '../game/storage/guestSaveManager';
 import {
   TouchControlMode,
@@ -73,6 +74,7 @@ interface PauseModalProps {
   onSetCharacterLevel?: (level: number) => { ok: boolean; message: string } | void;
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
+  onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -97,6 +99,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onSetCharacterLevel,
   onGrantCraftingPack,
   onUnlockMountsPets,
+  onSetWeatherOverride,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
   const isMobileProfile = isMobileLandscape || isMobileRenderDevice();
@@ -707,6 +710,20 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     {settings.enableFog ? 'ON' : 'OFF'}
                   </button>
                 </div>
+
+                <div className="col-span-2 flex items-center justify-between rounded-xl border border-stone-800 bg-stone-950/70 p-3">
+                  <span className="text-stone-300">Efek Cuaca Dinamis</span>
+                  <button
+                    onClick={() => handleUpdateGraphics({ enableWeather: settings.enableWeather === false })}
+                    className={`px-3 py-1 rounded-lg font-bold transition cursor-pointer ${
+                      settings.enableWeather !== false
+                        ? 'bg-sky-600/30 text-sky-300 border border-sky-500/60'
+                        : 'bg-stone-800 text-stone-500'
+                    }`}
+                  >
+                    {settings.enableWeather !== false ? 'ON' : 'OFF'}
+                  </button>
+                </div>
               </div>
 
               {/* Bagian Performa & Cache Browser (Lokal Per Perangkat) */}
@@ -908,6 +925,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 onSetCharacterLevel={onSetCharacterLevel}
                 onGrantCraftingPack={onGrantCraftingPack}
                 onUnlockMountsPets={onUnlockMountsPets}
+                onSetWeatherOverride={onSetWeatherOverride}
               />
             </div>
           )}

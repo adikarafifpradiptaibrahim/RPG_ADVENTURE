@@ -23,6 +23,7 @@ export type AnimalCategory = 'livestock' | 'huntable' | 'marine' | 'sky' | 'exot
 
 export interface HuntingRewardPayload {
   animalNameId: string;
+  species: AnimalSpecies;
   exp: number;
   gold: number;
   items: Item[];
@@ -1432,6 +1433,7 @@ export class AnimalSystem {
       const drops = this.rollHuntingDrops(animal);
       this.callbacks.onHuntingReward({
         animalNameId: animal.nameId,
+        species: animal.species,
         exp: drops.exp,
         gold: drops.gold,
         items: drops.items,

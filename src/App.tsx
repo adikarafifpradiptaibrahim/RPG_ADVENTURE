@@ -8,6 +8,7 @@ import { StatsModal } from './components/StatsModal';
 import { QuestModal } from './components/QuestModal';
 import { DialogueModal } from './components/DialogueModal';
 import { HelpModal } from './components/HelpModal';
+import { GuildModal } from './components/GuildModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import { ShopModal } from './components/ShopModal';
 import { MainMenu, MultiplayerStartOptions, SaveSlotData } from './components/MainMenu';
@@ -23,12 +24,14 @@ import { multiplayerClient, RemotePlayerData, ChatMessage } from './game/multipl
 import { GraphicsSettings, loadGraphicsSettings } from './game/graphicsSettings';
 import { getSavedControlMode } from './components/VirtualJoystick';
 import {
+  ActiveGuildContract,
   BoatHudState,
   CharacterClass,
   DialogueNode,
   DockShopState,
   FloatingText,
   GenderType,
+  GuildContractDef,
   Item,
   MapMarker,
   MountHudState,
@@ -40,8 +43,17 @@ import {
   RegionInfo,
   SkillSlotKey,
   SubclassId,
+  WeatherCondition,
+  WeatherHudState,
 } from './types/game';
 import { MOUNT_CATALOG, PET_CATALOG } from './game/3d/mountPetSystem';
+import {
+  GUILD_RANKS,
+  advanceGuildContractProgress,
+  createActiveContract,
+  rankFromGuildPoints,
+  rollBoardContracts,
+} from './game/guildSystem';
 import {
   MAX_LEVEL,
   SUBCLASS_DEFINITIONS,
@@ -397,6 +409,11 @@ export default function App() {
   const [boatState, setBoatState] = useState<BoatHudState | null>(null);
   const [dockShopState, setDockShopState] = useState<DockShopState | null>(null);
   const [mountHudState, setMountHudState] = useState<MountHudState | null>(null);
+  const [isGuildModalOpen, setIsGuildModalOpen] = useState(false);
+  const [guildBoardContracts, setGuildBoardContracts] = useState<GuildContractDef[]>(() =>
+    rollBoardContracts('F', [], 4)
+  );
+  const [weatherState, setWeatherState] = useState<WeatherHudState | null>(null);
 
   const isAnyModalOpen =
     !hasStarted ||
@@ -409,7 +426,8 @@ export default function App() {
     isMapOpen ||
     dialogueState.isOpen ||
     shopState.isOpen ||
-    Boolean(dockShopState?.isOpen);
+    Boolean(dockShopState?.isOpen) ||
+    isGuildModalOpen;
 
   useEffect(() => {
     engineRef.current?.setControlsLocked(isAnyModalOpen);
@@ -599,6 +617,9 @@ export default function App() {
         activeMountId: currentStats.activeMountId ?? null,
         ownedPets: currentStats.ownedPets || [],
         activePetId: currentStats.activePetId ?? null,
+        guildRank: currentStats.guildRank || 'F',
+        guildPoints: currentStats.guildPoints ?? 0,
+        activeGuildContracts: currentStats.activeGuildContracts || [],
       };
 
       const success = saveRoleProgress(role, roleData);
@@ -671,8 +692,18 @@ export default function App() {
           activeMountId: savedRole.activeMountId !== undefined ? savedRole.activeMountId : savedRole.stats.activeMountId,
           ownedPets: savedRole.ownedPets ?? savedRole.stats.ownedPets,
           activePetId: savedRole.activePetId !== undefined ? savedRole.activePetId : savedRole.stats.activePetId,
+          guildRank: savedRole.guildRank ?? savedRole.stats.guildRank,
+          guildPoints: savedRole.guildPoints ?? savedRole.stats.guildPoints,
+          activeGuildContracts: savedRole.activeGuildContracts ?? savedRole.stats.activeGuildContracts,
         },
         selectedClass
+      );
+      setGuildBoardContracts(
+        rollBoardContracts(
+          sanitizedStats.guildRank || 'F',
+          (sanitizedStats.activeGuildContracts || []).map((c) => c.id),
+          4
+        )
       );
       const cleanStats = computeGearRecalculatedStats(
         { ...sanitizedStats, gender: resolvedGender },
@@ -782,6 +813,8 @@ export default function App() {
         setBoatState(null);
         setDockShopState(null);
         setMountHudState(null);
+        setIsGuildModalOpen(false);
+        setGuildBoardContracts(rollBoardContracts('F', [], 4));
         engineRef.current.resetBoatToStarter();
       }
 
@@ -886,6 +919,7 @@ export default function App() {
     setBoatState(null);
     setDockShopState(null);
     setMountHudState(null);
+    setIsGuildModalOpen(false);
     setMultiplayerPlayers({});
     setIsChatOpen(false);
     setFloatingTexts([]);
@@ -909,6 +943,7 @@ export default function App() {
     setBoatState(null);
     setDockShopState(null);
     setMountHudState(null);
+    setIsGuildModalOpen(false);
     setMultiplayerPlayers({});
     setIsChatOpen(false);
     setFloatingTexts([]);
@@ -1156,6 +1191,131 @@ export default function App() {
     };
   }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
 
+  const applyGuildProgressEvent = useCallback(
+    (eventTag: string, amount = 1) => {
+      const curContracts = statsRef.current.activeGuildContracts || [];
+      if (!curContracts.length) return;
+      const res = advanceGuildContractProgress(curContracts, eventTag, amount);
+      if (!res.changed) return;
+
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        activeGuildContracts: res.nextContracts,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      res.newlyCompleted.forEach((c) => {
+        soundManager.playGuildFanfare(false);
+        addFloatingText(`📜 Kontrak Guild Selesai: ${c.titleId}! (Klaim di Papan Guild)`, '#34d399', 'crit');
+      });
+      setTimeout(() => handleSaveRoleProgress(false, 'guild_contract_progress'), 50);
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleAcceptGuildContract = useCallback(
+    (def: GuildContractDef): { ok: boolean; message: string } => {
+      const existing = (statsRef.current.activeGuildContracts || []).filter((c) => !c.claimed);
+      if (existing.length >= 3) {
+        return { ok: false, message: 'Maksimal 3 kontrak aktif bersamaan! Selesaikan atau klaim dulu.' };
+      }
+      if (existing.some((c) => c.id === def.id)) {
+        return { ok: false, message: 'Kontrak ini sudah sedang diambil.' };
+      }
+      const nextContracts: ActiveGuildContract[] = [...existing, createActiveContract(def)];
+      const nextStats: PlayerStats = { ...statsRef.current, activeGuildContracts: nextContracts };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      addFloatingText(`📜 Kontrak Diterima: ${def.titleId}`, '#fbbf24', 'info');
+      setTimeout(() => handleSaveRoleProgress(false, 'guild_accept'), 50);
+      return { ok: true, message: `Kontrak "${def.titleId}" aktif! Progres tercatat otomatis.` };
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleRefreshGuildBoard = useCallback((): { ok: boolean; message: string } => {
+    const activeIds = (statsRef.current.activeGuildContracts || []).map((c) => c.id);
+    const nextBoard = rollBoardContracts(statsRef.current.guildRank || 'F', activeIds, 4);
+    setGuildBoardContracts(nextBoard);
+    return { ok: true, message: 'Daftar kontrak Papan Misi Guild berhasil diperbarui!' };
+  }, []);
+
+  const handleClaimGuildContract = useCallback(
+    (contractId: string): { ok: boolean; message: string } => {
+      const list = statsRef.current.activeGuildContracts || [];
+      const target = list.find((c) => c.id === contractId && c.completed && !c.claimed);
+      if (!target) {
+        return { ok: false, message: 'Kontrak belum selesai atau sudah diklaim.' };
+      }
+
+      const prevRank = statsRef.current.guildRank || 'F';
+      const nextPoints = (statsRef.current.guildPoints ?? 0) + target.rewardGuildPoints;
+      const nextRank = rankFromGuildPoints(nextPoints);
+      const rankedUp = nextRank !== prevRank;
+
+      const expResult = grantPlayerExp(statsRef.current, target.rewardExp, target.rewardGold);
+      const remainingContracts = list.filter((c) => c.id !== contractId);
+      const rankRecalculated = computeGearRecalculatedStats(
+        {
+          ...expResult.nextStats,
+          guildPoints: nextPoints,
+          guildRank: nextRank,
+          activeGuildContracts: remainingContracts,
+        },
+        inventoryRef.current
+      );
+
+      setStats(rankRecalculated);
+      statsRef.current = rankRecalculated;
+      engineRef.current?.syncPlayerStats(rankRecalculated);
+
+      if (target.rewardEnhanceStones > 0) {
+        setInventory((prevInv) => {
+          const updatedInv = addItemToInventory(prevInv, MATERIAL_CATALOG.mat_enhance_stone, target.rewardEnhanceStones);
+          inventoryRef.current = updatedInv;
+          return updatedInv;
+        });
+      }
+
+      soundManager.playGuildFanfare(rankedUp);
+      if (rankedUp) {
+        const rankDef = GUILD_RANKS[nextRank];
+        addFloatingText(
+          `🏆 NAIK RANK GUILD ${prevRank} → ${nextRank}: ${rankDef.titleId}!`,
+          rankDef.badgeColor,
+          'crit'
+        );
+      } else {
+        addFloatingText(
+          `🎁 Kontrak Klaim: +${target.rewardGuildPoints} GP, +${target.rewardGold} Gold`,
+          '#34d399',
+          'crit'
+        );
+      }
+
+      setTimeout(() => handleSaveRoleProgress(false, rankedUp ? 'guild_rank_up' : 'guild_claim'), 50);
+      return {
+        ok: true,
+        message: rankedUp
+          ? `Selamat! Rank Guild naik ke ${nextRank} (${GUILD_RANKS[nextRank].titleId})!`
+          : `Hadiah kontrak "${target.titleId}" diklaim! (+${target.rewardGuildPoints} GP, +${target.rewardGold} Gold, +${target.rewardEnhanceStones} Batu Tempa)`,
+      };
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
+  const handleDevSetWeatherOverride = useCallback(
+    (mode: WeatherCondition | null): { ok: boolean; message: string } => {
+      if (!hasStarted || !engineRef.current) {
+        return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+      }
+      engineRef.current.setWeatherOverride(mode);
+      const label = mode === null ? 'Otomatis Bioma' : mode.toUpperCase();
+      return { ok: true, message: `Cuaca diatur ke: ${label}` };
+    },
+    [hasStarted]
+  );
+
   const getDevDebugTelemetry = useCallback(() => {
     return engineRef.current?.getDevDebugTelemetry() ?? null;
   }, []);
@@ -1222,6 +1382,9 @@ export default function App() {
             const autoSlots = autoAssignQuickSlots(quickSlotsRef.current, next);
             setQuickSlots(autoSlots);
             quickSlotsRef.current = autoSlots;
+          }
+          if (item.type === 'material') {
+            applyGuildProgressEvent(`material:${item.templateId || item.id}`, item.quantity || 1);
           }
           setTimeout(() => handleSaveRoleProgress(false, 'item_added'), 50);
           return next;
@@ -1336,6 +1499,18 @@ export default function App() {
         if (document.pointerLockElement) {
           document.exitPointerLock?.();
         }
+      },
+      onOpenGuildModal: () => {
+        setIsGuildModalOpen(true);
+        if (document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+      },
+      onGuildProgressEvent: (eventTag, amount) => {
+        applyGuildProgressEvent(eventTag, amount ?? 1);
+      },
+      onWeatherChange: (w) => {
+        setWeatherState(w);
       },
       onInteriorFadeChange: (fadingOut) => {
         setInteriorFading(fadingOut);
@@ -2206,6 +2381,7 @@ export default function App() {
           isMapOpen ||
           shopState.isOpen ||
           dockShopState?.isOpen ||
+          isGuildModalOpen ||
           dialogueState.isOpen
         ) {
           setIsInventoryOpen(false);
@@ -2215,6 +2391,7 @@ export default function App() {
           setIsMapOpen(false);
           setShopState((prev) => ({ ...prev, isOpen: false }));
           setDockShopState(null);
+          setIsGuildModalOpen(false);
           setDialogueState({ isOpen: false, node: null });
           return;
         }
@@ -2239,7 +2416,7 @@ export default function App() {
       }
 
       const key = e.key.toLowerCase();
-      if (!isInventoryOpen && !isStatsOpen && !isQuestsOpen && !isHelpOpen && !isMapOpen && !shopState.isOpen && !dockShopState?.isOpen && !isChatOpen) {
+      if (!isInventoryOpen && !isStatsOpen && !isQuestsOpen && !isHelpOpen && !isMapOpen && !shopState.isOpen && !dockShopState?.isOpen && !isGuildModalOpen && !isChatOpen) {
         if (e.code === 'Digit1' || key === '1') {
           e.preventDefault();
           handleTriggerQuickSlot(0);
@@ -2294,6 +2471,7 @@ export default function App() {
     isMapOpen,
     shopState.isOpen,
     dockShopState?.isOpen,
+    isGuildModalOpen,
     dialogueState.isOpen,
     showTouchControls,
     isSpectatorMode,
@@ -2316,6 +2494,7 @@ export default function App() {
     dialogueState.isOpen ||
     shopState.isOpen ||
     Boolean(dockShopState?.isOpen) ||
+    isGuildModalOpen ||
     isAuthModalOpen;
   const isGameplayHudVisible = hasStarted && !isLoadingScreenActive && !isPortraitBlocking;
   const isGameplayTouchControlsActive =
@@ -2539,6 +2718,9 @@ export default function App() {
             onDismountBoat={() => engineRef.current?.dismountBoat()}
             mountHudState={mountHudState}
             onToggleMount={() => engineRef.current?.togglePlayerMount()}
+            weatherState={weatherState}
+            activeGuildContracts={stats.activeGuildContracts || []}
+            onOpenGuild={() => setIsGuildModalOpen(true)}
           />
 
           {/* Spectator Freecam HUD & Speed Controls Overlay */}
@@ -2793,6 +2975,18 @@ export default function App() {
 
       <HelpModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
 
+      <GuildModal
+        isOpen={isGuildModalOpen}
+        onClose={() => setIsGuildModalOpen(false)}
+        guildRank={stats.guildRank || 'F'}
+        guildPoints={stats.guildPoints ?? 0}
+        boardContracts={guildBoardContracts}
+        activeContracts={stats.activeGuildContracts || []}
+        onAcceptContract={handleAcceptGuildContract}
+        onRefreshBoard={handleRefreshGuildBoard}
+        onClaimContract={handleClaimGuildContract}
+      />
+
       {/* Pause Menu Modal (Triggered by Esc or Top Menu Button) */}
       <PauseModal
         isOpen={hasStarted && isPauseMenuOpen}
@@ -2821,6 +3015,7 @@ export default function App() {
         onSetCharacterLevel={handleDevSetCharacterLevel}
         onGrantCraftingPack={handleDevGrantCraftingPack}
         onUnlockMountsPets={handleDevUnlockMountsPets}
+        onSetWeatherOverride={handleDevSetWeatherOverride}
       />
 
       {/* Graphics & Performance Settings Modal (Optimization for Low-End PCs) */}
@@ -2848,6 +3043,7 @@ export default function App() {
         onSetCharacterLevel={handleDevSetCharacterLevel}
         onGrantCraftingPack={handleDevGrantCraftingPack}
         onUnlockMountsPets={handleDevUnlockMountsPets}
+        onSetWeatherOverride={handleDevSetWeatherOverride}
       />
 
       <DevDebugOverlay

@@ -1,6 +1,8 @@
 import {
+  ActiveGuildContract,
   BoatTier,
   CharacterClass,
+  GuildRank,
   Item,
   MountId,
   PersistedActiveBuffs,
@@ -73,6 +75,9 @@ export interface RoleSaveData {
   activeMountId?: MountId | null;
   ownedPets?: PetId[];
   activePetId?: PetId | null;
+  guildRank?: GuildRank;
+  guildPoints?: number;
+  activeGuildContracts?: ActiveGuildContract[];
 }
 
 export interface EldoriaGuestSaveData {
@@ -279,6 +284,18 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
               rData.activePetId !== undefined
                 ? rData.activePetId
                 : rData.stats?.activePetId ?? null,
+            guildRank: rData.guildRank ?? rData.stats?.guildRank ?? 'F',
+            guildPoints:
+              typeof rData.guildPoints === 'number'
+                ? rData.guildPoints
+                : typeof rData.stats?.guildPoints === 'number'
+                  ? rData.stats.guildPoints
+                  : 0,
+            activeGuildContracts: Array.isArray(rData.activeGuildContracts)
+              ? rData.activeGuildContracts
+              : Array.isArray(rData.stats?.activeGuildContracts)
+                ? rData.stats.activeGuildContracts
+                : [],
           };
         }
       }
