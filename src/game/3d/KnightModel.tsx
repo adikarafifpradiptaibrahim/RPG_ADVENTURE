@@ -1949,6 +1949,10 @@ export function animateKnightCombatPose(
       break;
     }
   }
+  if (playerMesh.skinSignatureWeapon && playerMesh.skinSignatureWeapon.visible && playerMesh.weapon) {
+    playerMesh.skinSignatureWeapon.position.copy(playerMesh.weapon.position);
+    playerMesh.skinSignatureWeapon.rotation.copy(playerMesh.weapon.rotation);
+  }
 }
 
 const KNIGHT_SWIM_PROFILE: SwimProfileConfig = {
@@ -2001,4 +2005,9 @@ export function swapKnightWeapon(
   playerMesh.weapon.clear();
   const nextSword = createWeaponMesh(visualStyle || 'knight_iron', enhancementLevel);
   playerMesh.weapon.add(nextSword);
+  const showInvSword = !playerMesh.skinId || Boolean(playerMesh.showWeaponOnSkin);
+  playerMesh.weapon.visible = showInvSword;
+  if (playerMesh.skinSignatureWeapon) {
+    playerMesh.skinSignatureWeapon.visible = Boolean(playerMesh.skinId) && !showInvSword;
+  }
 }

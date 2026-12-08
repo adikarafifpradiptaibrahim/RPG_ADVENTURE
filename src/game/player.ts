@@ -283,6 +283,7 @@ export function createInitialPlayerStats(cls: CharacterClass = 'warrior', gender
     activeGuildContracts: [],
     equippedSkin: null,
     unlockedSkins: [],
+    showWeaponOnSkin: false,
   };
 }
 
@@ -385,6 +386,7 @@ export function sanitizePlayerStats(
     : [];
   const equippedSkin =
     typeof raw?.equippedSkin === 'string' && getSkinById(raw.equippedSkin) ? raw.equippedSkin : null;
+  const showWeaponOnSkin = typeof raw?.showWeaponOnSkin === 'boolean' ? raw.showWeaponOnSkin : false;
 
   return {
     level,
@@ -427,6 +429,7 @@ export function sanitizePlayerStats(
     activeGuildContracts,
     equippedSkin,
     unlockedSkins,
+    showWeaponOnSkin,
   };
 }
 

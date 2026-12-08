@@ -425,6 +425,7 @@ function buildCoastalPierMesh(pal: BoatSharedPalette, length = 11.5, width = 3.8
     const pz = -length * 0.45 + i * 1.4;
     const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.12, 0.08, 0.16), pal.darkOak);
     beam.position.set(0, -0.12, pz);
+    beam.userData.nonWalkable = true;
     g.add(beam);
   }
 
@@ -432,8 +433,9 @@ function buildCoastalPierMesh(pal: BoatSharedPalette, length = 11.5, width = 3.8
   for (let row = 0; row <= 3; row++) {
     const pz = -length * 0.44 + (row / 3) * (length * 0.88);
     [-width * 0.44, width * 0.44].forEach((px) => {
-      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 4.6, 6), pal.darkOak);
-      piling.position.set(px, -2.0, pz);
+      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 6.4, 6), pal.darkOak);
+      piling.position.set(px, -2.9, pz);
+      piling.userData.nonWalkable = true;
       g.add(piling);
     });
   }
@@ -443,12 +445,16 @@ function buildCoastalPierMesh(pal: BoatSharedPalette, length = 11.5, width = 3.8
   const postZ = length * 0.42;
   const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 2.75, 6), pal.darkOak);
   lanternPost.position.set(postX, 1.45, postZ);
+  lanternPost.userData.nonWalkable = true;
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.10, 0.10), pal.darkOak);
   arm.position.set(postX + 0.30, 2.72, postZ);
+  arm.userData.nonWalkable = true;
   const lampGlow = new THREE.Mesh(new THREE.SphereGeometry(0.20, 7, 6), pal.lanternGlow);
   lampGlow.position.set(postX + 0.56, 2.48, postZ);
+  lampGlow.userData.nonWalkable = true;
   const bollardR = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.52, 6), pal.iron);
   bollardR.position.set(width * 0.42, 0.35, postZ);
+  bollardR.userData.nonWalkable = true;
   g.add(lanternPost, arm, lampGlow, bollardR);
 
   return g;
@@ -649,21 +655,44 @@ export class BoatSystem {
 
       const rotY = Math.atan2(dx, dz);
       const dockLen = 12.0;
-      const dockCenterX = shoreX + dx * (dockLen * 0.38);
-      const dockCenterZ = shoreZ + dz * (dockLen * 0.38);
+      const dockWidth = 3.8;
+      const dockCenterX = shoreX + dx * (dockLen * 0.5 - 0.5);
+      const dockCenterZ = shoreZ + dz * (dockLen * 0.5 - 0.5);
+      const beachX = shoreX - dx * 2.4;
+      const beachZ = shoreZ - dz * 2.4;
+      const beachGroundY = this.getTerrainHeight(beachX, beachZ);
       const landGroundY = this.getTerrainHeight(shoreX, shoreZ);
-      const deckY = Math.max(WATER_LEVEL + 0.85, Math.min(landGroundY + 0.18, WATER_LEVEL + 1.45));
+      const deckY = THREE.MathUtils.clamp(
+        Math.max(WATER_LEVEL + 0.88, Math.max(landGroundY, beachGroundY) + 0.14),
+        WATER_LEVEL + 0.85,
+        WATER_LEVEL + 1.50
+      );
 
-      const dockMesh = buildCoastalPierMesh(this.palette, dockLen, 3.8);
+      const dockMesh = buildCoastalPierMesh(this.palette, dockLen, dockWidth);
       dockMesh.position.set(dockCenterX, deckY, dockCenterZ);
       dockMesh.rotation.y = rotY;
+      dockMesh.userData.dockBounds = {
+        cx: dockCenterX,
+        cz: dockCenterZ,
+        dx,
+        dz,
+        halfW: dockWidth * 0.5,
+        halfL: dockLen * 0.5,
+      };
       this.parentGroup.add(dockMesh);
       registerWalkableSurface(dockMesh, { label: `Dermaga ${cfg.nameId}` });
 
-      // Connect land end cleanly with gentle timber step ramp if terrain sits higher/lower
-      const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.32, 4.2), this.palette.deckWood);
-      rampMesh.position.set(shoreX - dx * 0.8, (deckY + landGroundY) * 0.5, shoreZ - dz * 0.8);
+      // Connect land end cleanly with a sloped timber ramp + ground sill (zero floating step!)
+      const landEndX = shoreX - dx * 0.5;
+      const landEndZ = shoreZ - dz * 0.5;
+      const rampSpan = 2.6;
+      const rampDeltaY = (deckY + 0.06) - beachGroundY;
+      const rampSlopeLen = Math.hypot(rampSpan, rampDeltaY) + 0.45;
+      const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.28, rampSlopeLen), this.palette.deckWood);
+      rampMesh.position.set((landEndX + beachX) * 0.5, (deckY + 0.06 + beachGroundY) * 0.5 - 0.06, (landEndZ + beachZ) * 0.5);
+      rampMesh.rotation.order = 'YXZ';
       rampMesh.rotation.y = rotY;
+      rampMesh.rotation.x = -Math.atan2(rampDeltaY, rampSpan);
       rampMesh.userData.walkableSurface = true;
       this.parentGroup.add(rampMesh);
       registerWalkableSurface(rampMesh, { label: `Tangga Dermaga ${cfg.nameId}` });
@@ -676,11 +705,27 @@ export class BoatSystem {
       npc.rotation.y = rotY + Math.PI * 0.65;
       this.parentGroup.add(npc);
 
-      // Moor point right beside dock head in guaranteed deep navigable water
+      // Find guaranteed navigable deep-water berth beside the seaward half of the dock
       const sideX = -dz;
       const sideZ = dx;
-      const moorX = dockCenterX + dx * (dockLen * 0.42) + sideX * 3.4;
-      const moorZ = dockCenterZ + dz * (dockLen * 0.42) + sideZ * 3.4;
+      const berthBaseX = dockCenterX + dx * (dockLen * 0.25);
+      const berthBaseZ = dockCenterZ + dz * (dockLen * 0.25);
+      let moorX = berthBaseX + sideX * 3.7;
+      let moorZ = berthBaseZ + sideZ * 3.7;
+      const candidates: [number, number][] = [
+        [berthBaseX + sideX * 3.7, berthBaseZ + sideZ * 3.7],
+        [berthBaseX - sideX * 3.7, berthBaseZ - sideZ * 3.7],
+        [berthBaseX + dx * 3.5 + sideX * 3.9, berthBaseZ + dz * 3.5 + sideZ * 3.9],
+        [berthBaseX + dx * 3.5 - sideX * 3.9, berthBaseZ + dz * 3.5 - sideZ * 3.9],
+        [dockCenterX + dx * (dockLen * 0.5 + 4.8), dockCenterZ + dz * (dockLen * 0.5 + 4.8)],
+      ];
+      for (const [cx, cz] of candidates) {
+        if (this.isNavigableWater(cx, cz, 0.8)) {
+          moorX = cx;
+          moorZ = cz;
+          break;
+        }
+      }
 
       this.docks.push({
         id: cfg.id,
@@ -731,15 +776,34 @@ export class BoatSystem {
       npcName: 'Bran (Penjaga Dermaga Val-Kragor)',
     });
 
-    // 5. Dermaga Pulau Mercusuar (Archipelago Waystation)
-    placeShorelineDock({
+    // 5. Dermaga Pulau Mercusuar (gunakan dermaga timur [-188, 460] yang sudah dibangun di world.ts agar tidak ganda)
+    const lhNpc = buildHarborMasterNpcMesh(this.palette);
+    lhNpc.position.set(-185.5, 1.88, 458.9);
+    lhNpc.rotation.y = Math.PI * 0.15;
+    this.parentGroup.add(lhNpc);
+    const lhStub = new THREE.Group();
+    lhStub.position.set(-181.0, -0.35, 460.0);
+    lhStub.userData.dockBounds = {
+      cx: -181.0,
+      cz: 460.0,
+      dx: 1,
+      dz: 0,
+      halfW: 2.1,
+      halfL: 7.0,
+    };
+    this.docks.push({
       id: 'dock_lighthouse',
       nameId: 'Dermaga Pulau Mercusuar',
-      startX: -220,
-      startZ: 428,
-      dirX: 0.0,
-      dirZ: -1.0,
+      landX: -185.5,
+      landZ: 458.9,
+      moorX: -175.5,
+      moorZ: 464.5,
+      moorRotY: Math.PI / 2,
+      npcPos: [-185.5, 1.88, 458.9],
+      npcRotY: Math.PI * 0.15,
       npcName: 'Milo (Penjaga Mercusuar)',
+      group: lhStub,
+      npcGroup: lhNpc,
     });
   }
 
@@ -799,13 +863,26 @@ export class BoatSystem {
       return false;
     }
 
-    // Check coastal dock plank footprints (avoid sailing directly through dock pilings)
+    // Check coastal dock plank footprints (oriented OBB check so hull never clips pilings)
     for (let i = 1; i < this.docks.length; i++) {
       const dock = this.docks[i];
-      const dx = x - dock.group.position.x;
-      const dz = z - dock.group.position.z;
-      if (dx * dx + dz * dz < (2.5 + extraMargin) * (2.5 + extraMargin)) {
-        return false;
+      const b = dock.group.userData?.dockBounds as
+        | { cx: number; cz: number; dx: number; dz: number; halfW: number; halfL: number }
+        | undefined;
+      if (b) {
+        const relX = x - b.cx;
+        const relZ = z - b.cz;
+        const along = relX * b.dx + relZ * b.dz;
+        const side = relX * -b.dz + relZ * b.dx;
+        if (Math.abs(along) < b.halfL + extraMargin + 0.6 && Math.abs(side) < b.halfW + extraMargin + 0.5) {
+          return false;
+        }
+      } else {
+        const dx = x - dock.group.position.x;
+        const dz = z - dock.group.position.z;
+        if (dx * dx + dz * dz < (2.5 + extraMargin) * (2.5 + extraMargin)) {
+          return false;
+        }
       }
     }
 

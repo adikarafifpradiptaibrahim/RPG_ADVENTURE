@@ -646,6 +646,7 @@ export class GameEngine {
   public playerGender: GenderType = 'male';
   public previewGender: GenderType = 'male';
   public playerSkinId: string | null = null;
+  public showWeaponOnSkin = false;
   private previewSkins: Partial<Record<CharacterClass, string | null>> = {};
   public isMoving = false;
 
@@ -703,6 +704,7 @@ export class GameEngine {
       daggerEnhance: dagger?.enhancementLevel || 0,
       bowStyle: bow?.visualStyle,
       bowEnhance: bow?.enhancementLevel || 0,
+      showWeaponOnSkin: this.showWeaponOnSkin,
     });
     if (this.charClass === 'rogue') {
       this.syncHunterWeaponModel();
@@ -724,12 +726,16 @@ export class GameEngine {
   public syncPlayerStats(stats: Partial<PlayerStats>) {
     const prevGender = this.playerGender;
     const prevEffectiveSkin = resolveCompatibleSkinId(this.playerSkinId, this.charClass, this.playerGender);
+    const prevShowWeapon = this.showWeaponOnSkin;
     Object.assign(this.currentStats, stats);
     if (typeof stats.level === 'number') {
       this.playerLevel = stats.level;
     }
     if (stats.equippedSkin !== undefined) {
       this.playerSkinId = stats.equippedSkin ?? null;
+    }
+    if (stats.showWeaponOnSkin !== undefined) {
+      this.showWeaponOnSkin = Boolean(stats.showWeaponOnSkin);
     }
     if (
       stats.ownedMounts !== undefined ||
@@ -752,6 +758,8 @@ export class GameEngine {
     }
     if ((genderChanged || prevEffectiveSkin !== nextEffectiveSkin) && this.playerMesh) {
       this.rebuildPlayerMesh();
+    } else if (prevShowWeapon !== this.showWeaponOnSkin && this.playerMesh) {
+      this.applyWeaponModelsToCurrentMesh();
     }
   }
 
@@ -991,6 +999,11 @@ export class GameEngine {
   private readonly _scratchToEnemy = new THREE.Vector3();
   private readonly _scratchClosestPoint = new THREE.Vector3();
   private readonly _scratchHitPos = new THREE.Vector3();
+  private readonly _scratchCamTarget = new THREE.Vector3();
+  private readonly _scratchCamLook = new THREE.Vector3();
+  private readonly _scratchCamFwd = new THREE.Vector3();
+  private readonly _scratchCamRight = new THREE.Vector3();
+  private readonly _scratchCamSelect = new THREE.Vector3(0, 1.55, 4.8);
 
   // Static Ring Buffer Particle Pool for Sparks & Mage VFX (Zero Dynamic Allocations)
   private sparkInstancedMesh!: THREE.InstancedMesh;
@@ -1635,6 +1648,12 @@ export class GameEngine {
     if (prevEffective !== nextEffective || (this.playerMesh && this.playerMesh.skinId !== nextEffective)) {
       this.rebuildPlayerMesh();
     }
+  }
+
+  public setShowWeaponOnSkin(show: boolean) {
+    this.showWeaponOnSkin = Boolean(show);
+    this.currentStats.showWeaponOnSkin = this.showWeaponOnSkin;
+    this.applyWeaponModelsToCurrentMesh();
   }
 
   public triggerSkillVfxLight(pos: THREE.Vector3, color: number, intensity: number, distance: number) {
@@ -2536,12 +2555,27 @@ export class GameEngine {
     // Pre-decode audio buffers
     await soundManager.preloadMageAudioBuffers();
 
-    // Pre-allocate Skill Resource Pools
+    // Pre-allocate Skill Resource Pools & Interactive World Entities BEFORE Shader Warm-Up
     StarfallResourcePool.get();
     ArcaneBeamResourcePool.get();
     CelestialHealResourcePool.get();
     MageBlinkResourcePool.get();
     GlacialBarrageResourcePool.get();
+    this.initFanOfKnivesPool();
+    this.initJudgmentEclipsePool();
+
+    if (this.world?.exteriorWorldGroup && this.world?.npcs) {
+      this.npcSystem = new NpcRuntimeController(this.world.exteriorWorldGroup, this.world.npcs);
+      this.npcSystem.syncQuestIndicators(
+        this.cachedNpcQuests,
+        this.cachedPlayerLevel,
+        this.world?.interiorManager?.rooms?.values()
+      );
+    }
+    this.initWeatherSystem();
+    this.initBoatSystem();
+    this.initAnimalSystem();
+    this.initMountPetSystem();
 
     // Apply shadow & distance culling settings
     this.applyGraphicsSettings(this.graphicsSettings);
@@ -2602,17 +2636,6 @@ export class GameEngine {
     await cooperativeYield(6);
 
     this.isWorldLoaded = true;
-    if (this.world?.exteriorWorldGroup && this.world?.npcs) {
-      this.npcSystem = new NpcRuntimeController(this.world.exteriorWorldGroup, this.world.npcs);
-      this.npcSystem.syncQuestIndicators(
-        this.cachedNpcQuests,
-        this.cachedPlayerLevel,
-        this.world?.interiorManager?.rooms?.values()
-      );
-    }
-    this.initBoatSystem();
-    this.initAnimalSystem();
-    this.initMountPetSystem();
 
     // Daftarkan provider snapshot aktif agar toggle "Simpan Cache Dunia" di Pengaturan langsung menyimpan instan!
     registerActiveWorldSnapshotProvider(() => this.captureCurrentWorldSnapshot(terrainGridSpec));
@@ -3075,12 +3098,13 @@ export class GameEngine {
     if (!this.playerMesh) return;
     if (this.playerMesh.group) {
       this.playerMesh.group.position.copy(this.playerPos);
+      this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
     }
     if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(0, 0, 0);
     if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(0, 0, 0);
-    if (this.playerMesh.leftKnee) this.playerMesh.leftKnee.rotation.x = 0;
-    if (this.playerMesh.rightKnee) this.playerMesh.rightKnee.rotation.x = 0;
-    if (this.playerMesh.body) this.playerMesh.body.rotation.x = 0;
+    if (this.playerMesh.leftKnee) this.playerMesh.leftKnee.rotation.set(0, 0, 0);
+    if (this.playerMesh.rightKnee) this.playerMesh.rightKnee.rotation.set(0, 0, 0);
+    if (this.playerMesh.body) this.playerMesh.body.rotation.set(0, 0, 0);
     if (this.playerMesh.leftArm) this.playerMesh.leftArm.rotation.set(0, 0, 0);
     if (this.playerMesh.rightArm) this.playerMesh.rightArm.rotation.set(0, 0, 0);
   }
@@ -3429,7 +3453,8 @@ export class GameEngine {
       this.charClass,
       this.playerTier,
       this.playerGender,
-      resolveCompatibleSkinId(this.playerSkinId, this.charClass, this.playerGender)
+      resolveCompatibleSkinId(this.playerSkinId, this.charClass, this.playerGender),
+      this.showWeaponOnSkin
     );
     this.capturePlayerMaterialSnapshots();
     this.playerMesh.group.position.copy(this.playerPos);
@@ -10419,7 +10444,24 @@ export class GameEngine {
       sampleRainImpact.group.position.copy(this.camera.position).addScaledVector(fwd, 4.5);
       sampleRainImpact.group.visible = true;
     }
+    this.initFanOfKnivesPool();
+    this.initJudgmentEclipsePool();
+    const sampleKnife = this.fanKnifePool[0];
+    if (sampleKnife) {
+      sampleKnife.root.position.copy(this.camera.position).addScaledVector(fwd, 4.0);
+      sampleKnife.root.visible = true;
+    }
+    if (this.eclipseDomeGroup) {
+      this.eclipseDomeGroup.position.copy(this.camera.position).addScaledVector(fwd, 5.5);
+      this.eclipseDomeGroup.scale.setScalar(0.35);
+      this.eclipseDomeGroup.visible = true;
+    }
     await compileFrustum('Assassin combat VFX pools');
+    if (sampleKnife) sampleKnife.root.visible = false;
+    if (this.eclipseDomeGroup) {
+      this.eclipseDomeGroup.visible = false;
+      this.eclipseDomeGroup.scale.setScalar(1);
+    }
     if (sampleCrescent) sampleCrescent.group.visible = false;
     if (sampleSpin) sampleSpin.group.visible = false;
     if (sampleStep) sampleStep.group.visible = false;
@@ -19004,23 +19046,37 @@ export class GameEngine {
 
     // Mounted Rider Seating Pose (keeps ground playerPos.y steady & prevents stuck sit pose on dismount)
     if (this.mountPetSystem?.isMounted && !this.isSwimming && this.playerMesh) {
-      const saddleY = this.mountPetSystem.getSaddleOffsetY();
+      const isAliaSkin = this.playerMesh.skinId === 'alia_mage_female';
+      const saddleY = this.mountPetSystem.getSaddleOffsetY() + (isAliaSkin ? 0.06 : 0);
+      const saddleZ = this.mountPetSystem.getSaddleOffsetZ();
+      const sinRot = Math.sin(this.playerRotationY);
+      const cosRot = Math.cos(this.playerRotationY);
       this.playerMesh.group.position.set(
-        this.playerPos.x,
-        this.playerPos.y + saddleY + this.lastMountBobY,
-        this.playerPos.z
+        this.playerPos.x + sinRot * saddleZ,
+        this.playerPos.y + saddleY + this.lastMountBobY * 0.78,
+        this.playerPos.z + cosRot * saddleZ
       );
       this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
-      if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(-0.82, 0, -0.34);
-      if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(-0.82, 0, 0.34);
-      if (this.playerMesh.leftKnee) this.playerMesh.leftKnee.rotation.x = 0.62;
-      if (this.playerMesh.rightKnee) this.playerMesh.rightKnee.rotation.x = 0.62;
+      const splayRad = isAliaSkin ? 0.64 : 0.56;
+      const hipForwardRad = isAliaSkin ? -0.80 : -0.78;
+      if (this.playerMesh.leftLeg) {
+        const leftSign = this.playerMesh.leftLeg.position.x >= 0 ? 1 : -1;
+        this.playerMesh.leftLeg.rotation.set(hipForwardRad, 0, leftSign * splayRad);
+      }
+      if (this.playerMesh.rightLeg) {
+        const rightSign = this.playerMesh.rightLeg.position.x >= 0 ? 1 : -1;
+        this.playerMesh.rightLeg.rotation.set(hipForwardRad, 0, rightSign * splayRad);
+      }
+      if (this.playerMesh.leftKnee) this.playerMesh.leftKnee.rotation.x = 0.92;
+      if (this.playerMesh.rightKnee) this.playerMesh.rightKnee.rotation.x = 0.92;
       if (!this.isAttacking && this.playerMesh.leftArm && this.playerMesh.rightArm) {
-        this.playerMesh.leftArm.rotation.set(-0.62, 0.16, 0.14);
-        this.playerMesh.rightArm.rotation.set(-0.62, -0.16, -0.14);
+        const leftArmSign = this.playerMesh.leftArm.position.x >= 0 ? 1 : -1;
+        const rightArmSign = this.playerMesh.rightArm.position.x >= 0 ? 1 : -1;
+        this.playerMesh.leftArm.rotation.set(-0.68, leftArmSign * 0.14, -leftArmSign * 0.10);
+        this.playerMesh.rightArm.rotation.set(-0.68, rightArmSign * 0.14, -rightArmSign * 0.10);
       }
       if (this.playerMesh.body) {
-        this.playerMesh.body.rotation.x = this.isSprinting && isMoving ? 0.14 : 0;
+        this.playerMesh.body.rotation.x = this.isSprinting && isMoving ? 0.12 : 0.03;
       }
     }
 
@@ -19452,6 +19508,18 @@ export class GameEngine {
       });
     }
 
+    if (this.playerMesh) {
+      if (
+        this.charClass !== 'rogue' &&
+        this.playerMesh.skinSignatureWeapon?.visible &&
+        this.playerMesh.weapon
+      ) {
+        this.playerMesh.skinSignatureWeapon.position.copy(this.playerMesh.weapon.position);
+        this.playerMesh.skinSignatureWeapon.rotation.copy(this.playerMesh.weapon.rotation);
+      }
+      animateSkinVisuals(this.playerMesh, this.clock.getElapsedTime(), this.isSwimming);
+    }
+
     // Check nearby prompts (NPC / Chest)
     this.updateNearbyPrompts();
   }
@@ -19487,7 +19555,11 @@ export class GameEngine {
     if (activeRoom) {
       for (const npc of activeRoom.npcs) {
         if (npc.interactable === false) continue;
-        const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
+        const dist = Math.hypot(
+          this.playerPos.x - npc.position[0],
+          this.playerPos.y - npc.position[1],
+          this.playerPos.z - npc.position[2]
+        );
         if (dist < 4.2) {
           this.setNearbyPrompt(`Tekan [F] / Sentuh: ${npc.nameId} (${npc.role})`, () => {
             this.npcSystem?.notifyInteractionStart(npc.id, npc.group, this.playerPos);
@@ -19498,7 +19570,11 @@ export class GameEngine {
       }
       for (const chest of activeRoom.chests) {
         if (!chest.opened) {
-          const dist = this.playerPos.distanceTo(new THREE.Vector3(...chest.position));
+          const dist = Math.hypot(
+            this.playerPos.x - chest.position[0],
+            this.playerPos.y - chest.position[1],
+            this.playerPos.z - chest.position[2]
+          );
           if (dist < 3.4) {
             this.setNearbyPrompt('Tekan [F] / Sentuh untuk Buka Peti Harta Karun', () => {
               this.openChest(chest);
@@ -19544,7 +19620,11 @@ export class GameEngine {
     if (this.world.npcs && this.world.npcs.length > 0) {
       for (const npc of this.world.npcs) {
         if (npc.interactable === false) continue;
-        const dist = this.playerPos.distanceTo(new THREE.Vector3(...npc.position));
+        const dist = Math.hypot(
+          this.playerPos.x - npc.position[0],
+          this.playerPos.y - npc.position[1],
+          this.playerPos.z - npc.position[2]
+        );
         if (dist < 3.8) {
           let prompt = `Tekan [F] / Sentuh untuk Bicara dengan ${npc.nameId} (${npc.role})`;
           if (npc.id === 'blacksmith_torvald') {
@@ -19579,7 +19659,11 @@ export class GameEngine {
         }
       }
     } else if (this.world.npc) {
-      const distToNpc = this.playerPos.distanceTo(new THREE.Vector3(...this.world.npc.position));
+      const distToNpc = Math.hypot(
+        this.playerPos.x - this.world.npc.position[0],
+        this.playerPos.y - this.world.npc.position[1],
+        this.playerPos.z - this.world.npc.position[2]
+      );
       if (distToNpc < 3.8) {
         this.setNearbyPrompt('Tekan [F] / Sentuh untuk Bicara dengan Tetua Vaelen', () => {
           this.callbacks.onInteractNPC(this.world.npc.id);
@@ -19590,7 +19674,11 @@ export class GameEngine {
 
     for (const chest of this.world.chests) {
       if (!chest.opened) {
-        const dist = this.playerPos.distanceTo(new THREE.Vector3(...chest.position));
+        const dist = Math.hypot(
+          this.playerPos.x - chest.position[0],
+          this.playerPos.y - chest.position[1],
+          this.playerPos.z - chest.position[2]
+        );
         if (dist < 3.0) {
           this.setNearbyPrompt('Tekan [F] / Sentuh untuk Buka Peti Harta Karun', () => {
             this.openChest(chest);
@@ -20508,7 +20596,7 @@ export class GameEngine {
 
     // 3D Character Selection Framing Camera (Isolated Mini-Stage Platform at 0, 0, 0)
     if (this.menuMode === 'character_select') {
-      this.camera.position.lerp(new THREE.Vector3(0, 1.55, 4.8), 0.1);
+      this.camera.position.lerp(this._scratchCamSelect, 0.1);
       this.camera.lookAt(0, 1.1, 0);
       return;
     }
@@ -20530,14 +20618,15 @@ export class GameEngine {
       // 2. Hitung posisi kamera berdasarkan rotasi yaw horizontal karakter terlebih dahulu
       const camFwdX = -Math.sin(this.cameraAngleH);
       const camFwdZ = -Math.cos(this.cameraAngleH);
-      const horizForward = new THREE.Vector3(camFwdX, 0, camFwdZ).normalize();
-      const right = new THREE.Vector3(Math.cos(this.cameraAngleH), 0, -Math.sin(this.cameraAngleH)).normalize();
+      const horizForward = this._scratchCamFwd.set(camFwdX, 0, camFwdZ).normalize();
+      const right = this._scratchCamRight.set(Math.cos(this.cameraAngleH), 0, -Math.sin(this.cameraAngleH)).normalize();
 
       // Jarak mundur horizontal minimal 2.8 unit di belakang bahu kanan (right: +1.15, back: -2.85, up: 1.95)
-      const shoulderCamPos = this.playerPos.clone()
+      const shoulderCamPos = this._scratchCamTarget
+        .copy(this.playerPos)
         .addScaledVector(right, 1.15)
-        .add(new THREE.Vector3(0, 1.95, 0))
         .addScaledVector(horizForward, -2.85);
+      shoulderCamPos.y += 1.95;
 
       // Menjaga tinggi minimal kamera: camera.position.y >= player.position.y + 1.45
       shoulderCamPos.y = Math.max(shoulderCamPos.y, this.playerPos.y + 1.45);
@@ -20545,9 +20634,9 @@ export class GameEngine {
       // 3. Terapkan pitch hanya pada arah pandangan (camera.lookAt)
       const camDirY = -Math.sin(this.cameraAngleV);
       const camDirXZ = Math.cos(this.cameraAngleV);
-      const cameraForward = new THREE.Vector3(camFwdX * camDirXZ, camDirY, camFwdZ * camDirXZ).normalize();
+      const cameraForward = this._scratchCamLook.set(camFwdX * camDirXZ, camDirY, camFwdZ * camDirXZ).normalize();
 
-      const targetCamLookAt = shoulderCamPos.clone().addScaledVector(cameraForward, 35.0);
+      const targetCamLookAt = this._scratchCamFwd.copy(shoulderCamPos).addScaledVector(cameraForward, 35.0);
 
       const lerpSpeed = Math.min(1.0, delta * 14.0); // Cepat 0.15s
       this.camera.position.lerp(shoulderCamPos, lerpSpeed);
@@ -20575,7 +20664,7 @@ export class GameEngine {
     const offsetZ = Math.cos(this.cameraAngleH) * Math.cos(this.cameraAngleV) * effectiveDist;
     const offsetY = Math.sin(this.cameraAngleV) * effectiveDist + 1.2;
 
-    const targetPos = new THREE.Vector3(
+    const targetPos = this._scratchCamTarget.set(
       this.playerPos.x + offsetX,
       this.playerPos.y + offsetY,
       this.playerPos.z + offsetZ
@@ -20618,7 +20707,7 @@ export class GameEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    const normalLookAt = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 1.4 + this.cameraTargetOffsetY, this.playerPos.z);
+    const normalLookAt = this._scratchCamLook.set(this.playerPos.x, this.playerPos.y + 1.4 + this.cameraTargetOffsetY, this.playerPos.z);
     this.cameraCurrentLookAt.lerp(normalLookAt, Math.min(1.0, delta * 12.0));
     this.camera.position.lerp(targetPos, 0.15);
     if (activeCamRoom) {
@@ -20790,6 +20879,7 @@ export class GameEngine {
         if (this.knightPreview.hairGroup) {
           this.knightPreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.1) * 0.035;
         }
+        animateSkinVisuals(this.knightPreview, t, false);
       }
       if (this.magePreview?.body) {
         const magePreviewBodyY =
@@ -20804,6 +20894,9 @@ export class GameEngine {
         if (this.magePreview.weapon) {
           const weaponDefaultRotZ = typeof this.magePreview.weapon.userData?.defaultRotZ === 'number' ? this.magePreview.weapon.userData.defaultRotZ : 0.05;
           this.magePreview.weapon.rotation.set(0.30, 0.08, weaponDefaultRotZ);
+          if (this.magePreview.skinSignatureWeapon?.visible) {
+            this.magePreview.skinSignatureWeapon.rotation.copy(this.magePreview.weapon.rotation);
+          }
         }
         if (this.magePreview.hairGroup) {
           this.magePreview.hairGroup.rotation.x = 0.04 + Math.sin(t * 2.0 + 0.8) * 0.035;
@@ -20842,6 +20935,7 @@ export class GameEngine {
         if (this.assassinPreview.cape) {
           this.assassinPreview.cape.rotation.x = 0.10 + Math.sin(t * 2.0) * 0.025;
         }
+        animateSkinVisuals(this.assassinPreview, t, false);
       }
     }
   }

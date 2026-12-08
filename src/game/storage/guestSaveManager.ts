@@ -80,6 +80,7 @@ export interface RoleSaveData {
   activeGuildContracts?: ActiveGuildContract[];
   equippedSkin?: string | null;
   unlockedSkins?: string[];
+  showWeaponOnSkin?: boolean;
 }
 
 export interface EldoriaGuestSaveData {
@@ -307,6 +308,12 @@ export function getGuestSaveData(): EldoriaGuestSaveData {
               : Array.isArray(rData.stats?.unlockedSkins)
                 ? rData.stats.unlockedSkins
                 : [],
+            showWeaponOnSkin:
+              typeof rData.showWeaponOnSkin === 'boolean'
+                ? rData.showWeaponOnSkin
+                : typeof rData.stats?.showWeaponOnSkin === 'boolean'
+                  ? rData.stats.showWeaponOnSkin
+                  : false,
           };
         }
       }

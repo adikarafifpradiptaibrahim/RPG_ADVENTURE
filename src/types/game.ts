@@ -53,6 +53,7 @@ export interface PlayerStats {
   activeGuildContracts?: ActiveGuildContract[];
   equippedSkin?: string | null;
   unlockedSkins?: string[];
+  showWeaponOnSkin?: boolean;
 }
 
 export interface CharacterSkinDef {
@@ -64,6 +65,7 @@ export interface CharacterSkinDef {
   description: string;
   previewAccentHex?: string;
   badgeLabel?: string;
+  hasSignatureWeapon?: boolean;
 }
 
 export type WeaponClass = 'knight' | 'mage' | 'rogue';

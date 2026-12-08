@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { CharacterClass, GenderType, PlayerStats } from '../types/game';
 import { soundManager } from '../game/audio';
-import { CHARACTER_SKINS, isSkinCompatibleWith } from '../game/skinData';
+import { CHARACTER_SKINS, getSkinById, isSkinCompatibleWith } from '../game/skinData';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
 import {
     getGuestProfile,
@@ -1270,15 +1270,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     };
 
                                     return (
-                                        <div className="flex flex-col items-end gap-1">
-                                            <div className="flex items-center gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl p-1 shadow-xl">
-                                                <span className={`px-1.5 font-extrabold text-pink-300 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'}`}>
+                                        <div className="flex flex-col items-end gap-1 max-w-[62vw] sm:max-w-[400px]">
+                                            <div className="flex flex-wrap items-center justify-end gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl p-1 shadow-xl">
+                                                <span className={`px-1.5 font-extrabold text-pink-300 whitespace-nowrap ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'}`}>
                                                     ✨ Skin {roleShortLabel}:
                                                 </span>
                                                 <button
                                                     type="button"
                                                     onClick={() => handlePickPreviewSkin(null)}
-                                                    className={`px-2 py-0.5 rounded-lg font-bold transition cursor-pointer ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${!activeSkinPreview
+                                                    className={`px-2 py-0.5 rounded-lg font-bold transition cursor-pointer whitespace-nowrap ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${!activeSkinPreview
                                                             ? 'bg-stone-200 text-stone-950 shadow'
                                                             : 'text-stone-300 hover:text-white hover:bg-stone-800'
                                                         }`}
@@ -1294,7 +1294,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                                             key={sk.id}
                                                             type="button"
                                                             onClick={() => handlePickPreviewSkin(sk.id)}
-                                                            className={`px-2 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${isSelected
+                                                            className={`px-2 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${isSelected
                                                                     ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
                                                                     : 'text-emerald-200 hover:text-white hover:bg-stone-800'
                                                                 }`}
@@ -1310,7 +1310,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                                 })}
                                             </div>
                                             {activeSkinPreview && !unlockedList.includes(activeSkinPreview) && (
-                                                <div className="px-2 py-0.5 rounded-md bg-stone-950/90 border border-amber-500/40 text-[9.5px] font-semibold text-amber-200 shadow">
+                                                <div className="px-2 py-0.5 rounded-md bg-stone-950/90 border border-amber-500/40 text-[9.5px] font-semibold text-amber-200 shadow text-right">
                                                     👁️ Pratinjau 360° — Buka skin lewat menu [C] atau Mode Developer
                                                 </div>
                                             )}
@@ -1484,8 +1484,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                         {roleSaves.warrior ? (
                                             <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
                                                 <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-amber-500/50 text-center shadow">
-                                                    <div className="text-[11px] font-black text-amber-300">
-                                                        Knight • Lv. {roleSaves.warrior.stats.level} • 💰 {roleSaves.warrior.stats.gold}
+                                                    <div className="text-[11px] font-black text-amber-300 flex items-center justify-center gap-1 flex-wrap">
+                                                        <span>Knight • Lv. {roleSaves.warrior.stats.level} • 💰 {roleSaves.warrior.stats.gold}</span>
+                                                        {isSkinCompatibleWith(previewSkinByClass.warrior, 'warrior', selectedGender) && (
+                                                            <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
+                                                                ✨ {getSkinById(previewSkinByClass.warrior)?.name.split(' — ')[0]}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     <div className="text-[10px] text-stone-300 truncate">
                                                         📍 {roleSaves.warrior.lastRegion || 'Desa Sanctuary'}
@@ -1569,9 +1574,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                                 <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-purple-500/50 text-center shadow">
                                                     <div className="text-[11px] font-black text-purple-300 flex items-center justify-center gap-1 flex-wrap">
                                                         <span>Mage • Lv. {roleSaves.mage.stats.level} • 💰 {roleSaves.mage.stats.gold}</span>
-                                                        {selectedGender === 'female' && previewSkinByClass.mage === 'alia_mage_female' && (
+                                                        {isSkinCompatibleWith(previewSkinByClass.mage, 'mage', selectedGender) && (
                                                             <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
-                                                                ✨ Alia
+                                                                ✨ {getSkinById(previewSkinByClass.mage)?.name.split(' — ')[0]}
                                                             </span>
                                                         )}
                                                     </div>
@@ -1655,8 +1660,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                         {roleSaves.rogue ? (
                                             <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
                                                 <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-emerald-500/50 text-center shadow">
-                                                    <div className="text-[11px] font-black text-emerald-300">
-                                                        Assassin • Lv. {roleSaves.rogue.stats.level} • 💰 {roleSaves.rogue.stats.gold}
+                                                    <div className="text-[11px] font-black text-emerald-300 flex items-center justify-center gap-1 flex-wrap">
+                                                        <span>Assassin • Lv. {roleSaves.rogue.stats.level} • 💰 {roleSaves.rogue.stats.gold}</span>
+                                                        {isSkinCompatibleWith(previewSkinByClass.rogue, 'rogue', selectedGender) && (
+                                                            <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
+                                                                ✨ {getSkinById(previewSkinByClass.rogue)?.name.split(' — ')[0]}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     <div className="text-[10px] text-stone-300 truncate">
                                                         📍 {roleSaves.rogue.lastRegion || 'Desa Sanctuary'}

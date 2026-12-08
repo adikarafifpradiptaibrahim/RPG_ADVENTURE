@@ -36,7 +36,7 @@ import {
   swapHunterWeapons,
 } from './playerModel';
 import { animateWeaponEnhanceAuras } from './weaponModels';
-import { buildAliaSkinModel } from './skinModels';
+import { buildSkinModelById } from './skinModels';
 import { resolveCompatibleSkinId } from '../skinData';
 
 export {
@@ -70,6 +70,49 @@ export {
   animateWeaponEnhanceAuras,
 };
 
+export function syncSkinWeaponVisibility(
+  playerMesh: PlayerMeshObjects | null | undefined,
+  hidden: boolean = false
+): void {
+  if (!playerMesh) return;
+  const hasSkin = Boolean(playerMesh.skinId);
+  const showInventoryWeapon = !hasSkin || Boolean(playerMesh.showWeaponOnSkin);
+  const showSignatureWeapon = hasSkin && !showInventoryWeapon;
+
+  if (playerMesh.group) {
+    playerMesh.group.userData.hideInventoryDaggers = showSignatureWeapon;
+    if (playerMesh.skinSignatureWeapon) {
+      playerMesh.group.userData.skinSignatureWeaponRef = playerMesh.skinSignatureWeapon;
+    }
+  }
+
+  if (playerMesh.charClass === 'rogue') {
+    // IMPORTANT: On Rogue, `playerMesh.weapon` falls back to `rightArm` — never hide `rightArm`.
+    if (playerMesh.weapon && playerMesh.weapon !== playerMesh.rightArm) {
+      playerMesh.weapon.visible = !hidden && showInventoryWeapon;
+    }
+    const leftDagger = playerMesh.group?.getObjectByName('LeftArm')?.getObjectByName('HandDagger');
+    const rightDagger = playerMesh.group?.getObjectByName('RightArm')?.getObjectByName('HandDagger');
+    const handBow = playerMesh.group?.getObjectByName('HandBow');
+    const isBowActive = playerMesh.hunterWeaponMode === 'bow' && Boolean(handBow?.visible);
+    if (!showInventoryWeapon || hidden) {
+      if (leftDagger) leftDagger.visible = false;
+      if (rightDagger) rightDagger.visible = false;
+    }
+    if (playerMesh.skinSignatureWeapon) {
+      playerMesh.skinSignatureWeapon.visible = !hidden && showSignatureWeapon && !isBowActive;
+    }
+    return;
+  }
+
+  if (playerMesh.weapon) {
+    playerMesh.weapon.visible = !hidden && showInventoryWeapon;
+  }
+  if (playerMesh.skinSignatureWeapon) {
+    playerMesh.skinSignatureWeapon.visible = !hidden && showSignatureWeapon;
+  }
+}
+
 export function applyEquippedWeaponsToPlayerMesh(
   playerMesh: PlayerMeshObjects | undefined | null,
   opts: {
@@ -79,13 +122,17 @@ export function applyEquippedWeaponsToPlayerMesh(
     daggerEnhance?: number;
     bowStyle?: string;
     bowEnhance?: number;
+    showWeaponOnSkin?: boolean;
   }
 ): void {
   if (!playerMesh) return;
+  if (opts.showWeaponOnSkin !== undefined) {
+    playerMesh.showWeaponOnSkin = opts.showWeaponOnSkin;
+  }
   if (playerMesh.charClass === 'warrior') {
     swapKnightWeapon(playerMesh, opts.mainStyle || 'knight_iron', opts.mainEnhance || 0);
   } else if (playerMesh.charClass === 'mage') {
-    swapMageStaff(playerMesh, opts.mainStyle || 'mage_scholar_wood', opts.mainEnhance || 0);
+    swapMageStaff(playerMesh, opts.mainStyle || 'mage_scholar_wood', opts.mainEnhance || 0, opts.showWeaponOnSkin);
   } else if (playerMesh.charClass === 'rogue') {
     swapHunterWeapons(playerMesh, {
       daggerStyle: opts.daggerStyle || 'rogue_iron_dagger',
@@ -94,6 +141,7 @@ export function applyEquippedWeaponsToPlayerMesh(
       bowEnhance: opts.bowEnhance || 0,
     });
   }
+  syncSkinWeaponVisibility(playerMesh, false);
 }
 
 // Materials cache to optimize performance and prevent memory duplication
@@ -164,6 +212,8 @@ export interface PlayerMeshObjects {
   charClass: CharacterClass;
   gender?: GenderType;
   skinId?: string | null;
+  showWeaponOnSkin?: boolean;
+  skinSignatureWeapon?: THREE.Object3D;
   skinParticles?: THREE.Points;
   tier: number;
   hairGroup?: THREE.Group;
@@ -194,13 +244,15 @@ export function createPlayerMesh(
   charClass: CharacterClass = 'warrior',
   tier: number = 1,
   gender: GenderType = 'male',
-  skinId: string | null = null
+  skinId: string | null = null,
+  showWeaponOnSkin: boolean = false
 ): PlayerMeshObjects {
   let mesh: PlayerMeshObjects;
   const resolvedSkinId = resolveCompatibleSkinId(skinId, charClass, gender);
 
-  if (resolvedSkinId === 'alia_mage_female' && (charClass as string) === 'mage' && gender === 'female') {
-    mesh = buildAliaSkinModel(tier);
+  const skinMesh = resolvedSkinId ? buildSkinModelById(resolvedSkinId, tier) : null;
+  if (skinMesh) {
+    mesh = skinMesh;
   } else if ((charClass as string) === 'warrior') {
     mesh = USE_LEGACY_KNIGHT ? createLegacyKnightMesh(tier) : createHeroicKnightMesh(tier, gender);
   } else if ((charClass as string) === 'mage') {
@@ -212,6 +264,8 @@ export function createPlayerMesh(
   }
   mesh.gender = gender;
   mesh.skinId = resolvedSkinId;
+  mesh.showWeaponOnSkin = showWeaponOnSkin;
+  syncSkinWeaponVisibility(mesh, false);
   mesh.rotation = mesh.group.rotation;
   return mesh;
 
@@ -350,8 +404,8 @@ export function createPlayerMesh(
   const eyeMat = charClass === 'rogue'
     ? new THREE.MeshBasicMaterial({ color: 0x34d399 }) // Glowing green assassin eyes
     : (charClass as CharacterClass) === 'mage'
-    ? new THREE.MeshBasicMaterial({ color: 0x38bdf8 }) // Glowing celestial cyan eyes
-    : new THREE.MeshBasicMaterial({ color: 0x111111 });
+      ? new THREE.MeshBasicMaterial({ color: 0x38bdf8 }) // Glowing celestial cyan eyes
+      : new THREE.MeshBasicMaterial({ color: 0x111111 });
   const eyeGeo = new THREE.BoxGeometry(0.08, 0.06, 0.05);
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
   leftEye.position.set(0.14, 2.06, 0.24);
@@ -687,17 +741,17 @@ export function createPlayerMesh(
 
     const wingMat = (charClass as CharacterClass) === 'mage'
       ? new THREE.MeshStandardMaterial({
-          color: tier >= 6 ? 0xe0e7ff : 0x818cf8,
-          emissive: tier >= 6 ? 0xa5b4fc : 0x4f46e5,
-          emissiveIntensity: tier >= 6 ? 1.4 : tier >= 5 ? 1.1 : 0.8,
-          side: THREE.DoubleSide,
-        })
+        color: tier >= 6 ? 0xe0e7ff : 0x818cf8,
+        emissive: tier >= 6 ? 0xa5b4fc : 0x4f46e5,
+        emissiveIntensity: tier >= 6 ? 1.4 : tier >= 5 ? 1.1 : 0.8,
+        side: THREE.DoubleSide,
+      })
       : new THREE.MeshStandardMaterial({
-          color: tier >= 6 ? 0xd1fae5 : 0x059669,
-          emissive: tier >= 6 ? 0x34d399 : 0x064e3b,
-          emissiveIntensity: tier >= 6 ? 1.4 : tier >= 5 ? 1.1 : 0.8,
-          side: THREE.DoubleSide,
-        });
+        color: tier >= 6 ? 0xd1fae5 : 0x059669,
+        emissive: tier >= 6 ? 0x34d399 : 0x064e3b,
+        emissiveIntensity: tier >= 6 ? 1.4 : tier >= 5 ? 1.1 : 0.8,
+        side: THREE.DoubleSide,
+      });
 
     const featherCount = tier >= 6 ? 8 : tier >= 5 ? 6 : 4;
     const wingSpanScale = tier >= 6 ? 1.55 : tier >= 5 ? 1.3 : 1.0;
@@ -2994,11 +3048,13 @@ export function createPierDockMesh(options?: PierDockOptions): THREE.Group {
     leftPile.position.set(-pileX, pileY, z);
     leftPile.castShadow = true;
     leftPile.receiveShadow = true;
+    leftPile.userData.nonWalkable = true;
 
     const rightPile = new THREE.Mesh(pileGeo, darkTimberMat);
     rightPile.position.set(pileX, pileY, z);
     rightPile.castShadow = true;
     rightPile.receiveShadow = true;
+    rightPile.userData.nonWalkable = true;
 
     pier.add(leftPile, rightPile);
 
@@ -3006,6 +3062,7 @@ export function createPierDockMesh(options?: PierDockOptions): THREE.Group {
     if (width >= 5.0) {
       const centerPile = new THREE.Mesh(pileGeo, darkTimberMat);
       centerPile.position.set(0, pileY, z);
+      centerPile.userData.nonWalkable = true;
       pier.add(centerPile);
     }
 
@@ -3013,6 +3070,7 @@ export function createPierDockMesh(options?: PierDockOptions): THREE.Group {
     const capBeam = new THREE.Mesh(capBeamGeo, woodMat);
     capBeam.position.set(0, 1.96, z);
     capBeam.castShadow = true;
+    capBeam.userData.nonWalkable = true;
     pier.add(capBeam);
 
     // Diagonal X-bracing between piles in water
@@ -3023,10 +3081,12 @@ export function createPierDockMesh(options?: PierDockOptions): THREE.Group {
       const brace1 = new THREE.Mesh(braceGeo, woodMat);
       brace1.position.set(0, 0.8, z);
       brace1.rotation.z = Math.atan2(pileX * 2, 1.4);
+      brace1.userData.nonWalkable = true;
 
       const brace2 = new THREE.Mesh(braceGeo, woodMat);
       brace2.position.set(0, 0.8, z);
       brace2.rotation.z = -Math.atan2(pileX * 2, 1.4);
+      brace2.userData.nonWalkable = true;
 
       pier.add(brace1, brace2);
     }
@@ -3083,21 +3143,25 @@ export function createPierDockMesh(options?: PierDockOptions): THREE.Group {
     const addLantern = (sideX: number) => {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 1.6, 6), woodMat);
       post.position.set(sideX, 2.9, length - 0.6);
+      post.userData.nonWalkable = true;
 
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.08, 0.08), woodMat);
       arm.position.set(sideX > 0 ? sideX - 0.12 : sideX + 0.12, 3.65, length - 0.6);
+      arm.userData.nonWalkable = true;
 
       const lampHousing = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.32, 0.24),
         new THREE.MeshLambertMaterial({ color: 0x1a1a1a })
       );
       lampHousing.position.set(sideX > 0 ? sideX - 0.22 : sideX + 0.22, 3.48, length - 0.6);
+      lampHousing.userData.nonWalkable = true;
 
       const glow = new THREE.Mesh(
         new THREE.BoxGeometry(0.18, 0.22, 0.18),
         new THREE.MeshBasicMaterial({ color: 0xffb74d })
       );
       glow.position.copy(lampHousing.position);
+      glow.userData.nonWalkable = true;
 
       pier.add(post, arm, lampHousing, glow);
     };
@@ -4410,7 +4474,7 @@ export function createImperialPalaceMesh(): THREE.Group {
     palace.add(carpetRiser);
   }
 
-    // Marble Balustrades & Handrails flanking stairs (non-walkable)
+  // Marble Balustrades & Handrails flanking stairs (non-walkable)
   for (const bx of [-stairWidth / 2 - 0.4, stairWidth / 2 + 0.4]) {
     const balustrade = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, stepCount * stepRun + 0.6), whiteMarble);
     balustrade.position.set(bx, 1.4, 9.0 + (stepCount * stepRun) / 2);
@@ -5900,6 +5964,7 @@ export function createDockShorelineBoardwalkMesh(width: number = 14.0, length: n
   const sills = new THREE.Mesh(sillsGeo, darkTimberMat);
   sills.position.set(0, -0.15, length / 2);
   sills.receiveShadow = true;
+  sills.userData.nonWalkable = true;
   group.add(sills);
 
   // Surface timber planks
@@ -5907,12 +5972,14 @@ export function createDockShorelineBoardwalkMesh(width: number = 14.0, length: n
   const deck = new THREE.Mesh(deckGeo, plankMat);
   deck.position.set(0, 0.08, length / 2);
   deck.receiveShadow = true;
+  deck.userData.walkableSurface = true;
   group.add(deck);
 
   // Side curbs
   for (const bx of [-width / 2 + 0.1, width / 2 - 0.1]) {
     const curb = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, length), timberMat);
     curb.position.set(bx, 0.16, length / 2);
+    curb.userData.nonWalkable = true;
     group.add(curb);
   }
 
@@ -5920,6 +5987,7 @@ export function createDockShorelineBoardwalkMesh(width: number = 14.0, length: n
   for (const bx of [-width / 2 + 0.3, width / 2 - 0.3]) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.8, 6), timberMat);
     post.position.set(bx, 0.4, 0.3);
+    post.userData.nonWalkable = true;
     group.add(post);
   }
 
@@ -6889,7 +6957,7 @@ export function createDesertTentMesh(stripeColor: number = 0x991b1b): THREE.Grou
   const stripeRidge = new THREE.Mesh(new THREE.ConeGeometry(3.62, 2.62, 6, 1, true, 0, Math.PI / 3), stripeClothMat);
   stripeRidge.position.y = 1.3 + 1.3;
   tent.add(stripeRidge);
-  const stripeRidge2 = new THREE.Mesh(new THREE.ConeGeometry(3.62, 2.62, 6, 1, true, Math.PI * (2/3), Math.PI / 3), stripeClothMat);
+  const stripeRidge2 = new THREE.Mesh(new THREE.ConeGeometry(3.62, 2.62, 6, 1, true, Math.PI * (2 / 3), Math.PI / 3), stripeClothMat);
   stripeRidge2.position.y = 1.3 + 1.3;
   tent.add(stripeRidge2);
 
@@ -7796,7 +7864,7 @@ export function createSandwormBossMesh(): {
   const toothRings = [
     { count: 16, rad: 1.62, size: 0.48, len: 0.85 }, // Lapis 1 Luar
     { count: 12, rad: 1.18, size: 0.38, len: 0.72 }, // Lapis 2 Tengah
-    { count: 8,  rad: 0.72, size: 0.28, len: 0.58 }, // Lapis 3 Dalam
+    { count: 8, rad: 0.72, size: 0.28, len: 0.58 }, // Lapis 3 Dalam
   ];
 
   const teethGroup = new THREE.Group();

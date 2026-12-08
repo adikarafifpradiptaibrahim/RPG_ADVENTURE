@@ -13,6 +13,7 @@ export interface MountSpec {
   jumpMultiplier: number;
   sprintStaminaMult: number;
   saddleOffsetY: number;
+  saddleOffsetZ: number;
   isWolf: boolean;
   dustColor: number;
   descId: string;
@@ -46,7 +47,8 @@ export const MOUNT_CATALOG: Record<MountId, MountSpec> = {
     moveSpeedBonus: 0.65,
     jumpMultiplier: 1.25,
     sprintStaminaMult: 0.85,
-    saddleOffsetY: 1.44,
+    saddleOffsetY: 0.68,
+    saddleOffsetZ: -0.04,
     isWolf: false,
     dustColor: 0xe7d3b0,
     descId: 'Kuda jelajah cokelat tangkas pilihan pengembara Desa Utama Eldoria.',
@@ -61,7 +63,8 @@ export const MOUNT_CATALOG: Record<MountId, MountSpec> = {
     moveSpeedBonus: 0.85,
     jumpMultiplier: 1.30,
     sprintStaminaMult: 0.50,
-    saddleOffsetY: 1.52,
+    saddleOffsetY: 0.69,
+    saddleOffsetZ: -0.04,
     isWolf: false,
     dustColor: 0xfef3c7,
     descId: 'Kuda perang bangsawan berzirah pelana perak-emas kebanggaan kesatria Astraea.',
@@ -76,7 +79,8 @@ export const MOUNT_CATALOG: Record<MountId, MountSpec> = {
     moveSpeedBonus: 0.95,
     jumpMultiplier: 1.36,
     sprintStaminaMult: 0.65,
-    saddleOffsetY: 1.32,
+    saddleOffsetY: 0.55,
+    saddleOffsetZ: -0.08,
     isWolf: true,
     dustColor: 0xbae6fd,
     descId: 'Serigala alfa berbulu putih-biru es dari Puncak Utara, sangat gesit di tanjakan pegunungan.',
@@ -700,6 +704,11 @@ export class MountPetSystem {
   public getSaddleOffsetY(): number {
     if (!this.isMounted || !this.activeMountId) return 0;
     return MOUNT_CATALOG[this.activeMountId].saddleOffsetY;
+  }
+
+  public getSaddleOffsetZ(): number {
+    if (!this.isMounted || !this.activeMountId) return 0;
+    return MOUNT_CATALOG[this.activeMountId].saddleOffsetZ;
   }
 
   public getHudState(): MountHudState {

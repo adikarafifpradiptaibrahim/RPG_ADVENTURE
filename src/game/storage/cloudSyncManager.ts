@@ -374,6 +374,7 @@ class CloudSyncManager {
             const roleData = sanitized.roleSaves[key];
             if (roleData && roleData.stats) {
               roleData.stats = sanitizePlayerStats(roleData.stats, key);
+              roleData.showWeaponOnSkin = roleData.stats.showWeaponOnSkin ?? false;
               if (Array.isArray(roleData.inventory)) {
                 roleData.inventory = migrateLegacyInventory(roleData.inventory, key);
               }

@@ -33,6 +33,7 @@ interface StatsModalProps {
   onSelectPet?: (petId: PetId | null) => void;
   onPurchaseSkin?: (skinId: string) => { ok: boolean; message: string } | void;
   onEquipSkin?: (skinId: string | null) => void;
+  onToggleSkinWeapon?: (show: boolean) => void;
 }
 
 export const StatsModal: React.FC<StatsModalProps> = ({
@@ -47,6 +48,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
   onSelectPet,
   onPurchaseSkin,
   onEquipSkin,
+  onToggleSkinWeapon,
 }) => {
   const [activeTab, setActiveTab] = useState<'stats' | 'skills' | 'subclass' | 'collection' | 'skins'>('stats');
 
@@ -874,19 +876,46 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                             </button>
                           </>
                         ) : isEquipped ? (
-                          <>
-                            <span className="text-xs font-bold text-emerald-300">✨ Sedang digunakan di dunia 3D</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                soundManager.playMenuClick();
-                                onEquipSkin?.(null);
-                              }}
-                              className="px-4 py-2 rounded-xl text-xs font-black bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border border-rose-400/50 cursor-pointer transition"
-                            >
-                              Lepas
-                            </button>
-                          </>
+                          <div className="w-full flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-emerald-300">✨ Sedang digunakan di dunia 3D</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundManager.playMenuClick();
+                                  onEquipSkin?.(null);
+                                }}
+                                className="px-4 py-1.5 rounded-xl text-xs font-black bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border border-rose-400/50 cursor-pointer transition"
+                              >
+                                Lepas
+                              </button>
+                            </div>
+                            {onToggleSkinWeapon && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  soundManager.playMenuClick();
+                                  onToggleSkinWeapon(!(stats.showWeaponOnSkin ?? false));
+                                }}
+                                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                                  stats.showWeaponOnSkin
+                                    ? 'bg-emerald-950/60 border-emerald-400/60 text-emerald-200 hover:bg-emerald-900/70'
+                                    : 'bg-stone-950/80 border-stone-700 text-stone-300 hover:border-stone-500'
+                                }`}
+                              >
+                                <span>🪄 Gaya Senjata</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                    stats.showWeaponOnSkin
+                                      ? 'bg-emerald-400 text-stone-950'
+                                      : 'bg-stone-800 text-amber-200 border border-amber-500/40'
+                                  }`}
+                                >
+                                  {stats.showWeaponOnSkin ? 'Senjata Inventaris' : 'Bawaan Skin'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         ) : (
                           <>
                             <span className="text-xs text-stone-400">

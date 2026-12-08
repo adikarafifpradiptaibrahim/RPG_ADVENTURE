@@ -1497,6 +1497,8 @@ export function updateHunterWeaponStance(
 
   const leftArmPose = model.getObjectByName('LeftArmPose');
   const rightArmPose = model.getObjectByName('RightArmPose');
+  const suppressInventoryDaggers = Boolean(model.userData?.hideInventoryDaggers);
+  const sigWeaponRef = model.userData?.skinSignatureWeaponRef as THREE.Object3D | undefined;
 
   if (bowArrow) {
     bowArrow.visible = false;
@@ -1511,6 +1513,7 @@ export function updateHunterWeaponStance(
     if (handBow) handBow.visible = false;
     if (leftDagger) leftDagger.visible = false;
     if (rightDagger) rightDagger.visible = false;
+    if (sigWeaponRef) sigWeaponRef.visible = suppressInventoryDaggers;
     if (backBow) backBow.visible = true;
     if (leftHipDagger) leftHipDagger.visible = true;
     if (rightHipDagger) rightHipDagger.visible = true;
@@ -1525,6 +1528,7 @@ export function updateHunterWeaponStance(
     // Busur langsung dipegang VERTIKAL di tangan kiri, BackBow tersembunyi, belati tetap tersarung
     if (leftDagger) leftDagger.visible = false;
     if (rightDagger) rightDagger.visible = false;
+    if (sigWeaponRef) sigWeaponRef.visible = false;
     if (leftHipDagger) leftHipDagger.visible = true;
     if (rightHipDagger) rightHipDagger.visible = true;
     if (backBow) backBow.visible = false;
@@ -1546,13 +1550,14 @@ export function updateHunterWeaponStance(
     }
   } else {
     // MODE SIAGA BELATI (isWeaponDrawn === true):
-    // Belati kembar aktif dalam reverse-grip, gagang di sarung pinggang disembunyikan, busur tetap di punggung
+    // Belati kembar aktif dalam reverse-grip (atau senjata khas skin), busur tetap di punggung
     if (backBow) backBow.visible = true;
     if (handBow) handBow.visible = false;
-    if (leftDagger) leftDagger.visible = true;
-    if (rightDagger) rightDagger.visible = true;
-    if (leftHipDagger) leftHipDagger.visible = false;
-    if (rightHipDagger) rightHipDagger.visible = false;
+    if (leftDagger) leftDagger.visible = !suppressInventoryDaggers;
+    if (rightDagger) rightDagger.visible = !suppressInventoryDaggers;
+    if (sigWeaponRef) sigWeaponRef.visible = suppressInventoryDaggers;
+    if (leftHipDagger) leftHipDagger.visible = suppressInventoryDaggers;
+    if (rightHipDagger) rightHipDagger.visible = suppressInventoryDaggers;
 
     if (leftArmPose) {
       leftArmPose.rotation.set(-0.16, 0.16, -0.08);
@@ -2181,7 +2186,7 @@ export function swapHunterWeapons(
       nextLeft.name = 'HandDagger';
       nextLeft.position.set(-0.022, -0.435, 0.01);
       nextLeft.rotation.set(Math.PI * 0.78, 0.16, 0);
-      nextLeft.visible = wasVisible;
+      nextLeft.visible = wasVisible && !model.userData?.hideInventoryDaggers;
       leftArmPose.add(nextLeft);
     }
 
@@ -2193,7 +2198,7 @@ export function swapHunterWeapons(
       nextRight.name = 'HandDagger';
       nextRight.position.set(0.022, -0.435, 0.01);
       nextRight.rotation.set(Math.PI * 0.72, -0.16, 0);
-      nextRight.visible = wasVisible;
+      nextRight.visible = wasVisible && !model.userData?.hideInventoryDaggers;
       rightArmPose.add(nextRight);
     }
   }

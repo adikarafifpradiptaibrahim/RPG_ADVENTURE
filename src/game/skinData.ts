@@ -15,6 +15,55 @@ export const CHARACTER_SKINS: CharacterSkinDef[] = [
       'Skin kosmetik elegan bertema penyihir pengembara dengan topi jerami, ponco rumbai merah, gaun korset klasik, dan grimoire zamrud berkilau.',
     previewAccentHex: '#10b981',
     badgeLabel: 'Khusus Mage Wanita',
+    hasSignatureWeapon: false,
+  },
+  {
+    id: 'merlin_mage_male',
+    name: 'Merlin — Pengelana Ajaib',
+    allowedClass: 'mage',
+    allowedGender: 'male',
+    price: 2800,
+    description:
+      'Skin penyihir pengembara misterius dengan jubah bertudung, tas alkimia, dan tongkat sihir ungu berpermata khas sang pengelana.',
+    previewAccentHex: '#a855f7',
+    badgeLabel: 'Khusus Mage Pria',
+    hasSignatureWeapon: true,
+  },
+  {
+    id: 'asha_mage_male',
+    name: 'Asha — Penjelajah Waktu',
+    allowedClass: 'mage',
+    allowedGender: 'male',
+    price: 3000,
+    description:
+      'Skin kronomanser berbalut jubah penjelajah dimensi dan topi astronot temporal dengan tongkat kristal cyan berkilau.',
+    previewAccentHex: '#06b6d4',
+    badgeLabel: 'Khusus Mage Pria',
+    hasSignatureWeapon: true,
+  },
+  {
+    id: 'bernadette_rogue_female',
+    name: 'Bernadette — Kapten Bintang',
+    allowedClass: 'rogue',
+    allowedGender: 'female',
+    price: 2800,
+    description:
+      'Skin kapten pembela bintang berbalut mantel admiral ramping dengan rapier berpelindung emas berkilau di tangan kanan.',
+    previewAccentHex: '#f59e0b',
+    badgeLabel: 'Khusus Assassin Wanita',
+    hasSignatureWeapon: true,
+  },
+  {
+    id: 'dravon_warrior_male',
+    name: 'Dravon — Panglima Bara',
+    allowedClass: 'warrior',
+    allowedGender: 'male',
+    price: 3200,
+    description:
+      'Skin panglima perang legendaris berzirah bara gelap dengan jubah perang dan pedang besar obsidian-bara khasnya.',
+    previewAccentHex: '#ef4444',
+    badgeLabel: 'Khusus Knight Pria',
+    hasSignatureWeapon: true,
   },
 ];
 

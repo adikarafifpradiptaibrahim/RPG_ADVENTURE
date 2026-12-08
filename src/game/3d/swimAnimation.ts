@@ -30,11 +30,21 @@ export function setPlayerSwimWeaponsHidden(
   if (!playerMesh) return;
 
   if (charClass === 'warrior') {
-    if (playerMesh.weapon) playerMesh.weapon.visible = !hidden;
+    const showInv = !playerMesh.skinId || Boolean(playerMesh.showWeaponOnSkin);
+    if (playerMesh.weapon) {
+      playerMesh.weapon.visible = !hidden && showInv;
+    }
+    if (playerMesh.skinSignatureWeapon) {
+      playerMesh.skinSignatureWeapon.visible = !hidden && !showInv;
+    }
     if (playerMesh.shieldGroup) playerMesh.shieldGroup.visible = !hidden;
   } else if (charClass === 'mage') {
+    const showInv = !playerMesh.skinId || Boolean(playerMesh.showWeaponOnSkin);
     if (playerMesh.weapon) {
-      playerMesh.weapon.visible = !hidden && playerMesh.skinId !== 'alia_mage_female';
+      playerMesh.weapon.visible = !hidden && showInv;
+    }
+    if (playerMesh.skinSignatureWeapon) {
+      playerMesh.skinSignatureWeapon.visible = !hidden && !showInv;
     }
     if (playerMesh.grimoire) playerMesh.grimoire.visible = !hidden;
     if (playerMesh.skinParticles) playerMesh.skinParticles.visible = !hidden;
@@ -43,6 +53,11 @@ export function setPlayerSwimWeaponsHidden(
       playerMesh.setHunterWeaponDrawn?.(false);
     } else {
       playerMesh.setHunterWeaponDrawn?.(hunterWasDrawn);
+    }
+    if (playerMesh.skinSignatureWeapon) {
+      const showSig = Boolean(playerMesh.skinId) && !playerMesh.showWeaponOnSkin;
+      const isBowOut = playerMesh.hunterWeaponMode === 'bow' && Boolean(playerMesh.group?.getObjectByName('HandBow')?.visible);
+      playerMesh.skinSignatureWeapon.visible = !hidden && showSig && !isBowOut;
     }
   }
 }

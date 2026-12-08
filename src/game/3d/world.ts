@@ -683,13 +683,16 @@ export async function buildHarbor(
   const harborZ = 20;
 
   // 1. Shoreline Boardwalk & Gentle Sand-to-Dock Ramp + Harbor Wooden Welcome Gate
-  const shorelineBoardwalk = createDockShorelineBoardwalkMesh(6.2, 7.2);
-  shorelineBoardwalk.position.set(harborX, 0.52, harborZ - 3.6);
+  const shorelineBoardwalkY = Math.max(0.38, getTerrainHeight(harborX, harborZ - 3.6) - 0.04);
+  const shorelineBoardwalk = createDockShorelineBoardwalkMesh(6.2, 5.2);
+  shorelineBoardwalk.position.set(harborX, shorelineBoardwalkY, harborZ - 4.0);
   scene.add(shorelineBoardwalk);
   registerWalkableSurface(shorelineBoardwalk, { label: 'Boardwalk Pantai Pelabuhan' });
 
-  const beachRamp = createDockStairRampMesh(5.2, 5.2, 1.38);
-  beachRamp.position.set(harborX, 0.48, harborZ - 0.8);
+  const rampStartY = shorelineBoardwalkY + 0.14;
+  const rampRise = Math.max(0.45, 1.85 - rampStartY);
+  const beachRamp = createDockStairRampMesh(5.2, 4.6, rampRise);
+  beachRamp.position.set(harborX, rampStartY - 0.02, harborZ - 1.2);
   scene.add(beachRamp);
   registerWalkableSurface(beachRamp, { label: 'Ramp Tangga Pantai Pelabuhan' });
 
@@ -3409,17 +3412,27 @@ export async function buildDragonCaldera(
   scene.add(dockPier);
   registerWalkableSurface(dockPier, { label: 'Dermaga Kayu Hangus Kaldera' });
 
-  const dockPileGeo = new THREE.CylinderGeometry(0.25, 0.25, 3.8, 6);
+  // Tangga miring penghubung halus dari jalan batu kaldera (y=2.52, z=727) turun ke dermaga hangus (y=0.78, z=724.5)
+  const dockRoadBridgeGeo = new THREE.BoxGeometry(5.6, 0.34, 4.4);
+  const dockRoadBridge = new THREE.Mesh(dockRoadBridgeGeo, charredDockMat);
+  dockRoadBridge.position.set(40, 1.56, 725.8);
+  dockRoadBridge.rotation.x = -Math.atan2(1.74, 3.6);
+  dockRoadBridge.userData.walkableSurface = true;
+  scene.add(dockRoadBridge);
+  registerWalkableSurface(dockRoadBridge, { label: 'Tangga Penghubung Dermaga Kaldera' });
+
+  const dockPileGeo = new THREE.CylinderGeometry(0.25, 0.25, 4.2, 6);
   const dockPileMesh = new THREE.InstancedMesh(dockPileGeo, charredDockMat, 8);
+  dockPileMesh.userData.nonWalkable = true;
   let pileIdx = 0;
   const pileDummy = new THREE.Object3D();
   for (let pz = 709; pz <= 723; pz += 4.5) {
     await checkCalderaYield();
-    pileDummy.position.set(36.8, 0.2, pz);
+    pileDummy.position.set(36.8, -1.2, pz);
     pileDummy.updateMatrix();
     dockPileMesh.setMatrixAt(pileIdx++, pileDummy.matrix);
 
-    pileDummy.position.set(43.2, 0.2, pz);
+    pileDummy.position.set(43.2, -1.2, pz);
     pileDummy.updateMatrix();
     dockPileMesh.setMatrixAt(pileIdx++, pileDummy.matrix);
   }
@@ -3493,7 +3506,15 @@ export async function buildDragonCaldera(
   colliders.push({ type: 'circle', x: -220, z: 460, radius: 3.8, label: 'Menara Mercusuar Karang Pelaut' });
 
   // Dermaga Singgah di Sisi Timur Pulau Mercusuar [-188, 460]
-  const lhDock = createPierDockMesh({ length: 14.0, width: 4.2, pileDepth: 6.0, hasMooringBollards: true });
+  const lhShoreY = getTerrainHeight(-193.5, 460);
+  const lhRampRise = Math.max(0.35, 1.88 - lhShoreY);
+  const lhRamp = createDockStairRampMesh(4.0, 6.2, lhRampRise);
+  lhRamp.position.set(-193.8, lhShoreY - 0.04, 460);
+  lhRamp.rotation.y = Math.PI / 2;
+  archTarget.add(lhRamp);
+  registerWalkableSurface(lhRamp, { label: 'Tangga Dermaga Pulau Mercusuar' });
+
+  const lhDock = createPierDockMesh({ length: 14.0, width: 4.2, pileDepth: 7.2, hasMooringBollards: true });
   lhDock.position.set(-188, -0.35, 460);
   lhDock.rotation.y = Math.PI / 2;
   archTarget.add(lhDock);

@@ -628,6 +628,7 @@ export default function App() {
         activeGuildContracts: currentStats.activeGuildContracts || [],
         equippedSkin: currentStats.equippedSkin ?? null,
         unlockedSkins: currentStats.unlockedSkins || [],
+        showWeaponOnSkin: currentStats.showWeaponOnSkin ?? false,
       };
 
       const success = saveRoleProgress(role, roleData);
@@ -706,6 +707,10 @@ export default function App() {
           activeGuildContracts: savedRole.activeGuildContracts ?? savedRole.stats.activeGuildContracts,
           equippedSkin: savedRole.equippedSkin !== undefined ? savedRole.equippedSkin : savedRole.stats.equippedSkin,
           unlockedSkins: savedRole.unlockedSkins ?? savedRole.stats.unlockedSkins,
+          showWeaponOnSkin:
+            savedRole.showWeaponOnSkin !== undefined
+              ? savedRole.showWeaponOnSkin
+              : savedRole.stats.showWeaponOnSkin,
         },
         selectedClass
       );
@@ -747,6 +752,7 @@ export default function App() {
       statsRef.current = cleanStats;
       setPreviewGender(resolvedGender);
       engineRef.current?.setPlayerGender(resolvedGender);
+      engineRef.current?.setShowWeaponOnSkin(Boolean(cleanStats.showWeaponOnSkin));
       engineRef.current?.setPlayerSkin(resolveCompatibleSkinId(cleanStats.equippedSkin, selectedClass, resolvedGender));
       engineRef.current?.syncPlayerStats(cleanStats);
       setInventory(migratedInv);
@@ -1314,6 +1320,27 @@ export default function App() {
     [addFloatingText, handleSaveRoleProgress]
   );
 
+  const handleToggleSkinWeapon = useCallback(
+    (show: boolean) => {
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        showWeaponOnSkin: show,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      engineRef.current?.setShowWeaponOnSkin(show);
+      engineRef.current?.syncPlayerStats(nextStats);
+      engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+      addFloatingText(
+        show ? '🪄 Senjata pada skin ditampilkan (ON).' : '🪄 Senjata pada skin disembunyikan (OFF) — Stat tetap aktif.',
+        '#a7f3d0',
+        'info'
+      );
+      setTimeout(() => handleSaveRoleProgress(false, 'toggle_skin_weapon'), 50);
+    },
+    [addFloatingText, handleSaveRoleProgress]
+  );
+
   const handleSyncPreviewSkins = useCallback(
     (skins: Partial<Record<CharacterClass, string | null>>) => {
       engineRef.current?.setPreviewSkins(skins);
@@ -1327,9 +1354,15 @@ export default function App() {
     }
     const allSkinIds = CHARACTER_SKINS.map((s) => s.id);
     const nextUnlocked = Array.from(new Set([...(statsRef.current.unlockedSkins || []), ...allSkinIds]));
-    const isFemaleMage =
-      statsRef.current.characterClass === 'mage' && statsRef.current.gender === 'female';
-    const autoSkinId = isFemaleMage ? 'alia_mage_female' : statsRef.current.equippedSkin ?? null;
+    const currentCompatible = resolveCompatibleSkinId(
+      statsRef.current.equippedSkin,
+      statsRef.current.characterClass,
+      statsRef.current.gender
+    );
+    const firstCompatibleSkin = CHARACTER_SKINS.find((s) =>
+      isSkinCompatibleWith(s.id, statsRef.current.characterClass, statsRef.current.gender)
+    );
+    const autoSkinId = currentCompatible ?? firstCompatibleSkin?.id ?? statsRef.current.equippedSkin ?? null;
 
     const nextStats: PlayerStats = {
       ...statsRef.current,
@@ -1343,18 +1376,18 @@ export default function App() {
     engineRef.current?.syncEquippedWeapons(inventoryRef.current);
     soundManager.playLevelUp();
     addFloatingText(
-      isFemaleMage
-        ? '✨ Semua Skin Terbuka & Skin Alia langsung dipasang!'
-        : '✨ Semua Skin Terbuka! Cek tab [C] → ✨ Skin Kosmetik (Mage Wanita).',
+      firstCompatibleSkin
+        ? `✨ Semua Skin (${allSkinIds.length}) Terbuka & ${firstCompatibleSkin.name.split(' — ')[0]} dipasang!`
+        : `✨ Semua Skin (${allSkinIds.length}) Terbuka! Cek tab [C] → ✨ Skin Kosmetik.`,
       '#f472b6',
       'crit'
     );
     setTimeout(() => handleSaveRoleProgress(false, 'dev_unlock_skins'), 50);
     return {
       ok: true,
-      message: isFemaleMage
-        ? 'Semua skin kosmetik terbuka & Alia langsung terpasang live! Cek tab [C] → ✨ Skin Kosmetik.'
-        : 'Semua skin kosmetik terbuka di lemari [C] → ✨ Skin Kosmetik! Gunakan Mage Wanita ♀ untuk memakai skin Alia.',
+      message: firstCompatibleSkin
+        ? `Semua skin kosmetik (${allSkinIds.length}) terbuka & ${firstCompatibleSkin.name.split(' — ')[0]} langsung terpasang live! Cek tab [C] → ✨ Skin Kosmetik.`
+        : `Semua skin kosmetik (${allSkinIds.length}) terbuka di lemari [C] → ✨ Skin Kosmetik!`,
     };
   }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
 
@@ -2980,6 +3013,7 @@ export default function App() {
         onSelectPet={handleSelectPet}
         onPurchaseSkin={handlePurchaseSkin}
         onEquipSkin={handleEquipSkin}
+        onToggleSkinWeapon={handleToggleSkinWeapon}
       />
 
       <QuestModal

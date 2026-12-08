@@ -2192,6 +2192,10 @@ export function animateMageWalk(
       );
     }
   }
+  if (playerMesh.skinSignatureWeapon && playerMesh.skinSignatureWeapon.visible && playerMesh.weapon) {
+    playerMesh.skinSignatureWeapon.position.copy(playerMesh.weapon.position);
+    playerMesh.skinSignatureWeapon.rotation.copy(playerMesh.weapon.rotation);
+  }
 }
 
 /**
@@ -2366,6 +2370,10 @@ export function animateMageSkillPose(
 
   // Default Head Angle Recovery
   playerMesh.head.rotation.x = THREE.MathUtils.lerp(playerMesh.head.rotation.x, 0, lerpSpeed);
+  if (playerMesh.skinSignatureWeapon && playerMesh.skinSignatureWeapon.visible && playerMesh.weapon) {
+    playerMesh.skinSignatureWeapon.position.copy(playerMesh.weapon.position);
+    playerMesh.skinSignatureWeapon.rotation.copy(playerMesh.weapon.rotation);
+  }
 }
 
 /**
@@ -2509,13 +2517,21 @@ export function animateMageSwim(
 export function swapMageStaff(
   playerMesh: PlayerMeshObjects | undefined | null,
   visualStyle: string = 'mage_scholar_wood',
-  enhancementLevel: number = 0
+  enhancementLevel: number = 0,
+  showWeaponOnSkin?: boolean
 ): void {
   if (!playerMesh?.weapon) return;
+  if (showWeaponOnSkin !== undefined) {
+    playerMesh.showWeaponOnSkin = showWeaponOnSkin;
+  }
   playerMesh.weapon.clear();
   const nextStaff = createWeaponMesh(visualStyle || 'mage_scholar_wood', enhancementLevel);
   playerMesh.weapon.add(nextStaff);
-  playerMesh.weapon.visible = playerMesh.skinId !== 'alia_mage_female';
+  const showInvStaff = !playerMesh.skinId || Boolean(playerMesh.showWeaponOnSkin);
+  playerMesh.weapon.visible = showInvStaff;
+  if (playerMesh.skinSignatureWeapon) {
+    playerMesh.skinSignatureWeapon.visible = Boolean(playerMesh.skinId) && !showInvStaff;
+  }
   playerMesh.orbMesh = (nextStaff.getObjectByName('StaffFloatingCrystal') as THREE.Mesh) || undefined;
   playerMesh.orbRing = (nextStaff.getObjectByName('StaffFloatingRuneRing') as THREE.Mesh) || undefined;
 }
