@@ -5,79 +5,8 @@ import { PlayerMeshObjects } from './models';
 import { createWeaponMesh } from './weaponModels';
 import { createTaperedLimbGeo, disableMeshShadows } from './femaleAvatarPrimitives';
 
-interface MerlinMaterialPalette {
-    skinMat: THREE.MeshLambertMaterial;
-    headSlotMaterials: THREE.Material[];
-    hairMainMat: THREE.MeshLambertMaterial;
-    hairSoftMat: THREE.MeshLambertMaterial;
-    hairInnerMat: THREE.MeshLambertMaterial;
-    hatCrownMat: THREE.MeshLambertMaterial;
-    hatBrimMat: THREE.MeshLambertMaterial;
-    hatBandMat: THREE.MeshLambertMaterial;
-    featherMat: THREE.MeshLambertMaterial;
-    featherAccentMat: THREE.MeshLambertMaterial;
-    scarfMat: THREE.MeshLambertMaterial;
-    vestFrontMat: THREE.MeshLambertMaterial;
-    vestSolidMat: THREE.MeshLambertMaterial;
-    coatOliveMat: THREE.MeshLambertMaterial;
-    coatOliveTrimMat: THREE.MeshLambertMaterial;
-    coatSkirtMat: THREE.MeshLambertMaterial;
-    capeShoulderMat: THREE.MeshLambertMaterial;
-    capeBackMat: THREE.MeshLambertMaterial;
-    brassGoldMat: THREE.MeshStandardMaterial;
-    gloveWhiteMat: THREE.MeshLambertMaterial;
-    pantsPlaidMat: THREE.MeshLambertMaterial;
-    bootLeatherMat: THREE.MeshLambertMaterial;
-    bootCuffMat: THREE.MeshLambertMaterial;
-    bootSoleMat: THREE.MeshLambertMaterial;
-    wandShaftMat: THREE.MeshStandardMaterial;
-    wandTipMat: THREE.MeshStandardMaterial;
-    sparklePointsMat: THREE.PointsMaterial;
-}
-
-interface MerlinGeometryPalette {
-    headGeo: THREE.BufferGeometry;
-    neckGeo: THREE.CylinderGeometry;
-    hairCrownGeo: THREE.BufferGeometry;
-    hairInnerWrapGeo: THREE.BufferGeometry;
-    hairBangsGeo: THREE.BufferGeometry;
-    hairSideSpikesGeo: THREE.BufferGeometry;
-    hairBackSpikesGeo: THREE.BufferGeometry;
-    hatCrownGeo: THREE.CylinderGeometry;
-    hatBandGeo: THREE.CylinderGeometry;
-    hatBrimGeo: THREE.BufferGeometry;
-    hatFeatherMainGeo: THREE.BufferGeometry;
-    hatFeatherSubGeo: THREE.BufferGeometry;
-    scarfCollarGeo: THREE.CylinderGeometry;
-    scarfMainRingGeo: THREE.TorusGeometry;
-    scarfLowerFoldGeo: THREE.TorusGeometry;
-    torsoVestGeo: THREE.BufferGeometry;
-    vestVPointGeo: THREE.BufferGeometry;
-    pelvisPantsGeo: THREE.BoxGeometry;
-    coatLeftPanelGeo: THREE.BufferGeometry;
-    coatRightPanelGeo: THREE.BufferGeometry;
-    coatBackPanelGeo: THREE.BoxGeometry;
-    coatLapelsGeo: THREE.BufferGeometry;
-    coatLapelGoldTrimGeo: THREE.BufferGeometry;
-    coatButtonsGeo: THREE.BufferGeometry;
-    coatSkirtWrapGeo: THREE.BufferGeometry;
-    coatFrontHemEdgesGeo: THREE.BufferGeometry;
-    capeShoulderGeo: THREE.BufferGeometry;
-    capeBackCloakGeo: THREE.BufferGeometry;
-    shoulderCapGeo: THREE.SphereGeometry;
-    armCapeCapGeo: THREE.BufferGeometry;
-    armUpperGeo: THREE.BufferGeometry;
-    armForearmGeo: THREE.BufferGeometry;
-    cuffGoldDiamondLeftGeo: THREE.BufferGeometry;
-    cuffGoldDiamondRightGeo: THREE.BufferGeometry;
-    gloveHandGeo: THREE.BoxGeometry;
-    thighPantsGeo: THREE.BufferGeometry;
-    shinPantsGeo: THREE.BufferGeometry;
-    bootShaftGeo: THREE.BufferGeometry;
-    bootCuffGeo: THREE.CylinderGeometry;
-    bootFootGeo: THREE.BufferGeometry;
-    bootSoleGeo: THREE.BoxGeometry;
-}
+type MerlinMaterialPalette = ReturnType<typeof createMerlinMaterials>;
+type MerlinGeometryPalette = ReturnType<typeof createMerlinGeometries>;
 
 let cachedMerlinMaterials: MerlinMaterialPalette | null = null;
 let cachedMerlinGeometries: MerlinGeometryPalette | null = null;
@@ -96,143 +25,322 @@ function normalizeAngle(rad: number): number {
     return Math.atan2(Math.sin(rad), Math.cos(rad));
 }
 
+function buildSculpted3DRibbonGeo(opts: {
+    points: [number, number, number][];
+    width: number;
+    thickness: number;
+    outDir: [number, number, number];
+    tubularSegments?: number;
+    rootScale?: number;
+    peakPos?: number;
+    taperExp?: number;
+    minTipScale?: number;
+}): THREE.BufferGeometry {
+    const curve = new THREE.CatmullRomCurve3(
+        opts.points.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+        false,
+        'centripetal',
+        0.5
+    );
+    const rings = opts.tubularSegments ?? 12;
+    const radialSegs = 6;
+    const rootScale = opts.rootScale ?? 0.90;
+    const peakPos = opts.peakPos ?? 0.26;
+    const taperExp = opts.taperExp ?? 1.02;
+    const minTipScale = opts.minTipScale ?? 0.04;
+
+    const refOut = new THREE.Vector3(...opts.outDir).normalize();
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    const tangent = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const binormal = new THREE.Vector3();
+    const pt = new THREE.Vector3();
+    const v = new THREE.Vector3();
+
+    const profile: [number, number][] = [
+        [1.0, 0.0],
+        [0.58, 0.84],
+        [-0.58, 0.84],
+        [-1.0, 0.0],
+        [-0.58, -0.68],
+        [0.58, -0.68],
+    ];
+
+    for (let r = 0; r <= rings; r++) {
+        const t = r / rings;
+        curve.getPoint(t, pt);
+        curve.getTangent(t, tangent).normalize();
+
+        normal.copy(refOut).addScaledVector(tangent, -refOut.dot(tangent));
+        if (normal.lengthSq() < 0.0001) normal.set(0, 0, 1).addScaledVector(tangent, -tangent.z);
+        normal.normalize();
+        binormal.crossVectors(tangent, normal).normalize();
+
+        const scaleW =
+            t < peakPos
+                ? THREE.MathUtils.lerp(rootScale, 1.06, t / peakPos)
+                : Math.max(minTipScale, 1.06 * Math.pow(1.0 - (t - peakPos) / (1.0 - peakPos), taperExp));
+        const scaleT = Math.max(minTipScale, scaleW * (1.0 - 0.20 * t));
+
+        const halfW = opts.width * 0.5 * scaleW;
+        const halfT = opts.thickness * 0.5 * scaleT;
+
+        for (let j = 0; j < radialSegs; j++) {
+            const [px, py] = profile[j];
+            v.copy(pt).addScaledVector(binormal, px * halfW).addScaledVector(normal, py * halfT);
+            positions.push(v.x, v.y, v.z);
+            uvs.push(j / radialSegs, t);
+        }
+    }
+
+    for (let r = 0; r < rings; r++) {
+        const rowA = r * radialSegs;
+        const rowB = (r + 1) * radialSegs;
+        for (let j = 0; j < radialSegs; j++) {
+            const jNext = (j + 1) % radialSegs;
+            indices.push(rowA + j, rowB + j, rowA + jNext, rowB + j, rowB + jNext, rowA + jNext);
+        }
+    }
+
+    const rootCenter = curve.getPoint(0);
+    const rootIdx = positions.length / 3;
+    positions.push(rootCenter.x, rootCenter.y, rootCenter.z);
+    uvs.push(0.5, 0);
+    for (let j = 0; j < radialSegs; j++) indices.push(rootIdx, j, (j + 1) % radialSegs);
+
+    const tipCenter = curve.getPoint(1);
+    const tipIdx = positions.length / 3;
+    positions.push(tipCenter.x, tipCenter.y, tipCenter.z);
+    uvs.push(0.5, 1);
+    const lastRow = rings * radialSegs;
+    for (let j = 0; j < radialSegs; j++) indices.push(tipIdx, lastRow + ((j + 1) % radialSegs), lastRow + j);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function createMerlinSculptedHeadGeo(): THREE.BufferGeometry {
+    const hx = 0.123;
+    const hy = 0.141;
+    const hz = 0.124;
+    const geo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2, 12, 12, 12);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+
+    for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        let z = pos.getZ(i);
+        const nx = x / hx;
+        const ny = y / hy;
+        const nz = z / hz;
+
+        const xzCorner = 1.0 - 0.145 * (nx * nx * nz * nz);
+        x *= xzCorner;
+        z *= xzCorner;
+
+        if (ny > 0.30) {
+            const tTop = (ny - 0.30) / 0.70;
+            const dome = 1.0 - 0.11 * tTop * tTop;
+            x *= dome;
+            z *= dome;
+        }
+
+        if (ny < 0.08) x *= 1.0 - 0.11 * ((0.08 - ny) / 1.08);
+        if (ny < -0.10) {
+            const tJaw = (-0.10 - ny) / 0.90;
+            x *= 1.0 - 0.45 * Math.pow(tJaw, 1.32);
+            if (nz > 0) {
+                const centerW = Math.exp(-Math.pow(nx / 0.46, 2));
+                z *= 1.0 - 0.22 * Math.pow(tJaw, 1.45) * (1.0 - 0.40 * centerW);
+                y -= 0.010 * Math.pow(tJaw, 1.85) * centerW;
+            } else {
+                z *= 1.0 - 0.28 * Math.pow(tJaw, 1.30);
+            }
+            if (ny < -0.74) {
+                const tBot = (-0.74 - ny) / 0.26;
+                const underPull = 1.0 - 0.15 * tBot * tBot;
+                x *= underPull;
+                z *= underPull;
+            }
+        }
+
+        if (nz > 0.55) {
+            const fw = (nz - 0.55) / 0.45;
+            z += 0.011 * (1.0 - nx * nx * 0.85) * (1.0 - ny * ny * 0.40) * fw;
+            const noseX = Math.exp(-Math.pow(nx / 0.13, 2));
+            const noseY = Math.exp(-Math.pow((ny + 0.42) / 0.14, 2));
+            const bridgeY =
+                ny > -0.42 && ny < -0.10 ? Math.exp(-Math.pow(nx / 0.11, 2)) * ((ny + 0.42) / 0.32) * 0.46 : 0;
+            z += (0.013 * noseX * noseY + 0.005 * bridgeY) * fw;
+        }
+
+        pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+}
+
 function createMerlinFaceTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#d9b08a';
+    ctx.fillStyle = '#ebd0ba';
     ctx.fillRect(0, 0, 512, 512);
 
-    const hatShade = ctx.createLinearGradient(0, 0, 0, 238);
-    hatShade.addColorStop(0, 'rgba(42, 26, 18, 0.42)');
-    hatShade.addColorStop(0.55, 'rgba(74, 48, 32, 0.14)');
-    hatShade.addColorStop(1, 'rgba(217, 176, 138, 0)');
+    const hatShade = ctx.createLinearGradient(0, 0, 0, 224);
+    hatShade.addColorStop(0, 'rgba(34, 24, 22, 0.34)');
+    hatShade.addColorStop(0.56, 'rgba(66, 46, 38, 0.10)');
+    hatShade.addColorStop(1, 'rgba(235, 208, 186, 0)');
     ctx.fillStyle = hatShade;
-    ctx.fillRect(0, 0, 512, 238);
+    ctx.fillRect(0, 0, 512, 224);
 
-    const faceGlow = ctx.createRadialGradient(256, 286, 105, 256, 294, 285);
-    faceGlow.addColorStop(0, 'rgba(250, 222, 194, 0.22)');
-    faceGlow.addColorStop(0.72, 'rgba(217, 176, 138, 0)');
-    faceGlow.addColorStop(1, 'rgba(130, 86, 58, 0.28)');
+    const faceGlow = ctx.createRadialGradient(256, 290, 82, 256, 302, 280);
+    faceGlow.addColorStop(0, 'rgba(255, 244, 236, 0.30)');
+    faceGlow.addColorStop(0.60, 'rgba(235, 208, 186, 0)');
+    faceGlow.addColorStop(1, 'rgba(142, 94, 72, 0.36)');
     ctx.fillStyle = faceGlow;
     ctx.fillRect(0, 0, 512, 512);
 
+    const chinShade = ctx.createLinearGradient(0, 456, 0, 512);
+    chinShade.addColorStop(0, 'rgba(130, 82, 60, 0)');
+    chinShade.addColorStop(1, 'rgba(130, 82, 60, 0.30)');
+    ctx.fillStyle = chinShade;
+    ctx.fillRect(0, 456, 512, 56);
+
     const drawMerlinEye = (cx: number, isRight: boolean) => {
         const dir = isRight ? 1 : -1;
-        const cy = 298;
+        const cy = 294;
 
         ctx.save();
         ctx.beginPath();
-        ctx.moveTo(cx - 58 * dir, cy + 5);
-        ctx.bezierCurveTo(cx - 32 * dir, cy - 26, cx + 32 * dir, cy - 26, cx + 62 * dir, cy - 3);
-        ctx.bezierCurveTo(cx + 38 * dir, cy + 22, cx - 26 * dir, cy + 22, cx - 58 * dir, cy + 5);
+        ctx.moveTo(cx - 64 * dir, cy + 6);
+        ctx.bezierCurveTo(cx - 32 * dir, cy - 26, cx + 32 * dir, cy - 26, cx + 70 * dir, cy - 8);
+        ctx.bezierCurveTo(cx + 46 * dir, cy + 24, cx - 26 * dir, cy + 24, cx - 64 * dir, cy + 6);
         ctx.closePath();
 
-        const scleraGrad = ctx.createLinearGradient(cx, cy - 26, cx, cy + 22);
-        scleraGrad.addColorStop(0, '#c4ccd6');
-        scleraGrad.addColorStop(0.34, '#f8faff');
-        scleraGrad.addColorStop(1, '#edf1f6');
+        const scleraGrad = ctx.createLinearGradient(cx, cy - 26, cx, cy + 24);
+        scleraGrad.addColorStop(0, '#bfc7d6');
+        scleraGrad.addColorStop(0.36, '#fafcff');
+        scleraGrad.addColorStop(1, '#eef2f9');
         ctx.fillStyle = scleraGrad;
         ctx.fill();
         ctx.clip();
 
-        const ix = cx + 2 * dir;
+        const ix = cx - 1 * dir;
         const iy = cy + 1;
-        const irisGrad = ctx.createLinearGradient(ix, iy - 29, ix, iy + 29);
-        irisGrad.addColorStop(0, '#160a05');
-        irisGrad.addColorStop(0.40, '#3a1d0f');
-        irisGrad.addColorStop(0.75, '#764120');
-        irisGrad.addColorStop(1, '#c4834c');
+        const irisGrad = ctx.createLinearGradient(ix, iy - 31, ix, iy + 31);
+        irisGrad.addColorStop(0, '#120805');
+        irisGrad.addColorStop(0.38, '#361a0e');
+        irisGrad.addColorStop(0.72, '#6d3a1f');
+        irisGrad.addColorStop(1, '#c6844f');
         ctx.fillStyle = irisGrad;
         ctx.beginPath();
-        ctx.ellipse(ix, iy, 28, 28, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy, 30, 30, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = '#100704';
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#0e0604';
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
-        ctx.ellipse(ix, iy, 28, 28, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy, 30, 30, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = '#0a0503';
+        ctx.fillStyle = '#090403';
         ctx.beginPath();
-        ctx.ellipse(ix, iy + 1, 11.5, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy + 1, 12, 13, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(242, 196, 138, 0.52)';
+        ctx.fillStyle = 'rgba(244, 198, 140, 0.56)';
         ctx.beginPath();
-        ctx.ellipse(ix, iy + 14, 13, 5.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy + 15, 14, 5.2, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(18, 12, 10, 0.30)';
-        ctx.fillRect(cx - 64, cy - 32, 128, 18);
+        ctx.fillStyle = 'rgba(18, 12, 12, 0.34)';
+        ctx.fillRect(cx - 72, cy - 34, 144, 19);
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(ix - 10.5, iy - 7.5, 6.4, 0, Math.PI * 2);
+        ctx.arc(ix - 11, iy - 7.5, 7.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(ix + 9.5, iy + 8.0, 3.0, 0, Math.PI * 2);
+        ctx.arc(ix + 10, iy + 8, 3.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
-        ctx.strokeStyle = '#181517';
-        ctx.lineWidth = 8.8;
+        ctx.strokeStyle = '#141318';
+        ctx.lineWidth = 10.4;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 58 * dir, cy + 5);
-        ctx.bezierCurveTo(cx - 32 * dir, cy - 26, cx + 32 * dir, cy - 26, cx + 64 * dir, cy - 4);
+        ctx.moveTo(cx - 64 * dir, cy + 6);
+        ctx.bezierCurveTo(cx - 32 * dir, cy - 26, cx + 32 * dir, cy - 26, cx + 72 * dir, cy - 9);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(64, 42, 32, 0.50)';
+        ctx.strokeStyle = 'rgba(66, 42, 34, 0.54)';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(cx - 30 * dir, cy + 20);
+        ctx.quadraticCurveTo(cx + 8 * dir, cy + 25, cx + 52 * dir, cy + 11);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(104, 66, 48, 0.56)';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(cx - 28 * dir, cy + 18);
-        ctx.quadraticCurveTo(cx + 6 * dir, cy + 23, cx + 44 * dir, cy + 12);
+        ctx.moveTo(cx - 44 * dir, cy - 19);
+        ctx.quadraticCurveTo(cx, cy - 33, cx + 54 * dir, cy - 19);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(104, 68, 46, 0.52)';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.moveTo(cx - 40 * dir, cy - 19);
-        ctx.quadraticCurveTo(cx, cy - 31, cx + 46 * dir, cy - 18);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#1d1f26';
-        ctx.lineWidth = 7.8;
+        ctx.strokeStyle = '#1b1d24';
+        ctx.lineWidth = 8.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 52 * dir, cy - 38);
-        ctx.quadraticCurveTo(cx + 4 * dir, cy - 49, cx + 58 * dir, cy - 39);
+        ctx.moveTo(cx - 56 * dir, cy - 38);
+        ctx.quadraticCurveTo(cx + 4 * dir, cy - 51, cx + 64 * dir, cy - 41);
         ctx.stroke();
     };
 
-    drawMerlinEye(154, false);
-    drawMerlinEye(358, true);
+    drawMerlinEye(146, false);
+    drawMerlinEye(366, true);
 
-    ctx.fillStyle = 'rgba(132, 86, 56, 0.46)';
+    ctx.fillStyle = 'rgba(136, 88, 62, 0.44)';
     ctx.beginPath();
-    ctx.moveTo(256, 324);
-    ctx.lineTo(250, 368);
-    ctx.lineTo(260, 368);
+    ctx.moveTo(255, 318);
+    ctx.lineTo(247, 368);
+    ctx.lineTo(260, 370);
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = '#7c3e35';
-    ctx.lineWidth = 5.2;
+    ctx.fillStyle = 'rgba(255, 246, 238, 0.50)';
+    ctx.beginPath();
+    ctx.ellipse(259, 360, 3.6, 7.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(176, 98, 92, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(256, 422, 34, 7.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#703834';
+    ctx.lineWidth = 5.0;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(216, 416);
-    ctx.quadraticCurveTo(256, 429, 298, 410);
+    ctx.moveTo(212, 417);
+    ctx.bezierCurveTo(240, 427, 272, 427, 302, 412);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(128, 82, 56, 0.36)';
-    ctx.lineWidth = 3.0;
+    ctx.strokeStyle = 'rgba(128, 82, 60, 0.32)';
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.moveTo(242, 435);
-    ctx.quadraticCurveTo(256, 440, 270, 435);
+    ctx.moveTo(242, 434);
+    ctx.quadraticCurveTo(256, 439, 270, 434);
     ctx.stroke();
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -242,22 +350,24 @@ function createMerlinFaceTexture(): THREE.CanvasTexture {
     return tex;
 }
 
-function createScarfKnitTexture(): THREE.CanvasTexture {
+function createScarfWeaveTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#99363c';
+    ctx.fillStyle = '#6f2f35';
     ctx.fillRect(0, 0, 128, 64);
 
     for (let x = 0; x < 128; x += 8) {
-        ctx.fillStyle = x % 16 === 0 ? '#712228' : '#b64a51';
+        ctx.fillStyle = x % 16 === 0 ? '#501e23' : '#894044';
         ctx.fillRect(x, 0, 4, 64);
     }
     for (let y = 0; y < 64; y += 6) {
-        ctx.fillStyle = 'rgba(38, 12, 15, 0.16)';
+        ctx.fillStyle = 'rgba(28, 10, 12, 0.22)';
         ctx.fillRect(0, y, 128, 2);
     }
+    ctx.fillStyle = 'rgba(216, 174, 96, 0.30)';
+    ctx.fillRect(0, 52, 128, 3);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -274,7 +384,7 @@ function createMerlinVestTexture(): THREE.CanvasTexture {
     canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#973f48';
+    ctx.fillStyle = '#7e3c45';
     ctx.fillRect(0, 0, 128, 128);
 
     const step = 22;
@@ -282,7 +392,7 @@ function createMerlinVestTexture(): THREE.CanvasTexture {
         for (let col = 0; col < 7; col++) {
             const cx = col * step + (row % 2 === 0 ? 0 : step * 0.5);
             const cy = row * step;
-            ctx.fillStyle = (row + col) % 2 === 0 ? '#792b34' : '#be6d66';
+            ctx.fillStyle = (row + col) % 2 === 0 ? '#5c262f' : '#a8676b';
             ctx.beginPath();
             ctx.moveTo(cx, cy - 10);
             ctx.lineTo(cx + 10, cy);
@@ -293,8 +403,8 @@ function createMerlinVestTexture(): THREE.CanvasTexture {
         }
     }
 
-    ctx.strokeStyle = 'rgba(226, 184, 96, 0.40)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(218, 180, 102, 0.38)';
+    ctx.lineWidth = 1.4;
     for (let i = -128; i < 256; i += 22) {
         ctx.beginPath();
         ctx.moveTo(i, 0);
@@ -306,16 +416,16 @@ function createMerlinVestTexture(): THREE.CanvasTexture {
         ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(54, 18, 22, 0.42)';
+    ctx.fillStyle = 'rgba(42, 14, 18, 0.44)';
     ctx.fillRect(61, 14, 6, 114);
     for (let y = 26; y <= 112; y += 20) {
-        ctx.fillStyle = '#e5bc52';
+        ctx.fillStyle = '#dfb554';
         ctx.beginPath();
-        ctx.arc(64, y, 3.8, 0, Math.PI * 2);
+        ctx.arc(64, y, 3.6, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    ctx.fillStyle = '#ece8dc';
+    ctx.fillStyle = '#ede8dc';
     ctx.beginPath();
     ctx.moveTo(45, 0);
     ctx.lineTo(83, 0);
@@ -336,69 +446,80 @@ function createMerlinCoatSkirtTexture(): THREE.CanvasTexture {
     canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#796327';
+    ctx.fillStyle = '#4e4629';
     ctx.fillRect(0, 0, 128, 128);
 
     const shade = ctx.createLinearGradient(0, 0, 0, 128);
-    shade.addColorStop(0, 'rgba(34, 26, 8, 0.14)');
-    shade.addColorStop(0.55, 'rgba(255, 236, 170, 0.04)');
-    shade.addColorStop(1, 'rgba(34, 26, 8, 0.12)');
+    shade.addColorStop(0, 'rgba(20, 16, 8, 0.16)');
+    shade.addColorStop(0.55, 'rgba(255, 236, 175, 0.04)');
+    shade.addColorStop(1, 'rgba(20, 16, 8, 0.22)');
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, 128, 128);
 
-    ctx.strokeStyle = 'rgba(218, 172, 62, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let x = 0; x <= 128; x += 16) {
-        ctx.moveTo(x, 94);
-        ctx.lineTo(x + 8, 84);
-        ctx.lineTo(x + 16, 94);
+    ctx.fillStyle = '#3c2524';
+    ctx.fillRect(0, 86, 128, 24);
+
+    ctx.strokeStyle = 'rgba(208, 166, 74, 0.65)';
+    ctx.lineWidth = 1.8;
+    for (let x = 0; x < 128; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x + 8, 88);
+        ctx.lineTo(x + 15, 98);
+        ctx.lineTo(x + 8, 108);
+        ctx.lineTo(x + 1, 98);
+        ctx.closePath();
+        ctx.stroke();
     }
-    ctx.stroke();
 
-    ctx.fillStyle = '#8d2f33';
-    ctx.fillRect(0, 96, 128, 10);
+    ctx.fillStyle = '#6f2a31';
+    ctx.fillRect(0, 82, 128, 4);
+    ctx.fillRect(0, 110, 128, 4);
 
-    ctx.fillStyle = '#d4a437';
-    ctx.fillRect(0, 114, 128, 14);
+    ctx.fillStyle = '#b48d42';
+    for (let x = 0; x < 128; x += 4) {
+        ctx.fillRect(x, 114, 2, 14);
+    }
+    ctx.fillStyle = '#8b6a2c';
+    ctx.fillRect(0, 114, 128, 3);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
     tex.needsUpdate = true;
     return tex;
 }
 
-function createMerlinCapeTexture(): THREE.CanvasTexture {
+function createMerlinCapeOuterTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
 
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#5e3e26');
-    grad.addColorStop(0.68, '#52341f');
-    grad.addColorStop(1, '#462c1a');
+    grad.addColorStop(0, '#3e424d');
+    grad.addColorStop(0.65, '#343842');
+    grad.addColorStop(1, '#2a2d36');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
 
-    for (let x = 24; x < 256; x += 52) {
-        ctx.fillStyle = 'rgba(22, 12, 6, 0.08)';
-        ctx.fillRect(x, 0, 10, 198);
-        ctx.fillStyle = 'rgba(138, 96, 58, 0.05)';
-        ctx.fillRect(x + 10, 0, 10, 198);
+    for (let x = 18; x < 256; x += 42) {
+        ctx.fillStyle = 'rgba(14, 16, 22, 0.14)';
+        ctx.fillRect(x, 0, 10, 212);
+        ctx.fillStyle = 'rgba(128, 136, 154, 0.06)';
+        ctx.fillRect(x + 10, 0, 8, 212);
     }
 
-    const teeth = 7;
+    const teeth = 8;
     const w = 256 / teeth;
-    const topY = 198;
-    const botY = 242;
+    const topY = 212;
+    const botY = 244;
 
     for (let i = 0; i < teeth; i++) {
         const x0 = i * w;
         const xm = x0 + w * 0.5;
         const x1 = x0 + w;
 
-        ctx.fillStyle = '#dca93a';
+        ctx.fillStyle = '#b89046';
         ctx.beginPath();
         ctx.moveTo(x0, botY);
         ctx.lineTo(xm, topY);
@@ -406,24 +527,81 @@ function createMerlinCapeTexture(): THREE.CanvasTexture {
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = '#962e2e';
+        ctx.fillStyle = '#6d2730';
         ctx.beginPath();
-        ctx.moveTo(x0 + 5, botY - 2);
-        ctx.lineTo(xm, topY + 10);
-        ctx.lineTo(x1 - 5, botY - 2);
+        ctx.moveTo(x0 + 4, botY - 2);
+        ctx.lineTo(xm, topY + 8);
+        ctx.lineTo(x1 - 4, botY - 2);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    ctx.fillStyle = '#65242c';
+    ctx.fillRect(0, 242, 256, 6);
+    ctx.fillStyle = '#b89046';
+    ctx.fillRect(0, 248, 256, 8);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+}
+
+function createMerlinCapeInnerTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#cfc4ad');
+    grad.addColorStop(0.65, '#dcd2bc');
+    grad.addColorStop(1, '#c9bda4');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    for (let x = 20; x < 256; x += 44) {
+        ctx.fillStyle = 'rgba(110, 94, 72, 0.08)';
+        ctx.fillRect(x, 0, 10, 186);
+    }
+
+    const teeth = 8;
+    const w = 256 / teeth;
+    const topY = 186;
+    const botY = 238;
+
+    for (let i = 0; i < teeth; i++) {
+        const x0 = i * w;
+        const xm = x0 + w * 0.5;
+        const x1 = x0 + w;
+
+        ctx.fillStyle = '#782c36';
+        ctx.beginPath();
+        ctx.moveTo(x0, botY);
+        ctx.lineTo(xm, topY);
+        ctx.lineTo(x1, botY);
         ctx.closePath();
         ctx.fill();
 
-        ctx.fillStyle = '#ecc358';
+        ctx.strokeStyle = '#caa252';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 4, botY - 2);
+        ctx.lineTo(xm, topY + 12);
+        ctx.lineTo(x1 - 4, botY - 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#dfb860';
         ctx.beginPath();
         ctx.arc(xm, botY - 12, 2.8, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    ctx.fillStyle = '#d6a536';
-    ctx.fillRect(0, 240, 256, 16);
-    ctx.fillStyle = '#8b2f32';
-    ctx.fillRect(0, 236, 256, 4);
+    ctx.fillStyle = '#6c2630';
+    ctx.fillRect(0, 234, 256, 10);
+    ctx.fillStyle = '#c49b4b';
+    ctx.fillRect(0, 244, 256, 12);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -438,15 +616,15 @@ function createPlaidPantsTexture(): THREE.CanvasTexture {
     canvas.height = 64;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#8c908e';
+    ctx.fillStyle = '#9ca1a6';
     ctx.fillRect(0, 0, 64, 64);
 
-    ctx.fillStyle = '#686c6b';
+    ctx.fillStyle = '#6c727a';
     for (let i = 0; i < 64; i += 16) {
-        ctx.fillRect(i, 0, 3, 64);
-        ctx.fillRect(0, i, 64, 3);
+        ctx.fillRect(i, 0, 2, 64);
+        ctx.fillRect(0, i, 64, 2);
     }
-    ctx.fillStyle = 'rgba(225, 228, 226, 0.24)';
+    ctx.fillStyle = 'rgba(232, 236, 242, 0.28)';
     for (let i = 8; i < 64; i += 16) {
         ctx.fillRect(i, 0, 2, 64);
         ctx.fillRect(0, i, 64, 2);
@@ -480,279 +658,244 @@ function createMerlinSparkTexture(): THREE.CanvasTexture {
     return tex;
 }
 
-function getMerlinMaterials(): MerlinMaterialPalette {
-    if (!cachedMerlinMaterials) {
-        const skinMat = new THREE.MeshLambertMaterial({
-            color: 0xd9b08a,
-            emissive: 0xd9b08a,
-            emissiveIntensity: 0.16,
-        });
-        const faceTex = createMerlinFaceTexture();
-        const faceMat = new THREE.MeshLambertMaterial({
-            color: 0xffffff,
-            map: faceTex,
-            emissive: 0xffffff,
-            emissiveMap: faceTex,
-            emissiveIntensity: 0.14,
-        });
-        const vestTex = createMerlinVestTexture();
+function createMerlinMaterials() {
+    const skinMat = new THREE.MeshLambertMaterial({
+        color: 0xebd0ba,
+        emissive: 0xebd0ba,
+        emissiveIntensity: 0.09,
+    });
+    const neckSkinMat = new THREE.MeshLambertMaterial({
+        color: 0xd4b197,
+        emissive: 0xd4b197,
+        emissiveIntensity: 0.08,
+    });
 
-        cachedMerlinMaterials = {
-            skinMat,
-            headSlotMaterials: [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat],
-            hairMainMat: new THREE.MeshLambertMaterial({
-                color: 0x22252c,
-                emissive: 0x0f1117,
-                emissiveIntensity: 0.24,
-                flatShading: true,
-                side: THREE.DoubleSide,
-            }),
-            hairSoftMat: new THREE.MeshLambertMaterial({
-                color: 0x282b34,
-                emissive: 0x11131a,
-                emissiveIntensity: 0.24,
-                flatShading: false,
-                side: THREE.DoubleSide,
-            }),
-            hairInnerMat: new THREE.MeshLambertMaterial({
-                color: 0x16181e,
-                emissive: 0x090a0e,
-                emissiveIntensity: 0.20,
-                flatShading: true,
-                side: THREE.DoubleSide,
-            }),
-            hatCrownMat: new THREE.MeshLambertMaterial({
-                color: 0x41474c,
-                emissive: 0x171a1d,
-                emissiveIntensity: 0.18,
-                flatShading: true,
-            }),
-            hatBrimMat: new THREE.MeshLambertMaterial({
-                color: 0x34393e,
-                emissive: 0x131619,
-                emissiveIntensity: 0.16,
-                flatShading: true,
-            }),
-            hatBandMat: new THREE.MeshLambertMaterial({
-                color: 0x8f2933,
-                emissive: 0x3b0e14,
-                emissiveIntensity: 0.20,
-                flatShading: true,
-            }),
-            featherMat: new THREE.MeshLambertMaterial({
-                color: 0xe48494,
-                emissive: 0x72313e,
-                emissiveIntensity: 0.26,
-                flatShading: true,
-                side: THREE.DoubleSide,
-            }),
-            featherAccentMat: new THREE.MeshLambertMaterial({
-                color: 0xbc586a,
-                emissive: 0x541f29,
-                emissiveIntensity: 0.20,
-                flatShading: true,
-                side: THREE.DoubleSide,
-            }),
-            scarfMat: new THREE.MeshLambertMaterial({
-                color: 0xffffff,
-                map: createScarfKnitTexture(),
-                emissive: 0x421518,
-                emissiveIntensity: 0.18,
-            }),
-            vestFrontMat: new THREE.MeshLambertMaterial({
-                color: 0xffffff,
-                map: vestTex,
-                emissive: 0x3c161b,
-                emissiveIntensity: 0.18,
-            }),
-            vestSolidMat: new THREE.MeshLambertMaterial({
-                color: 0x88353e,
-                emissive: 0x341216,
-                emissiveIntensity: 0.16,
-                flatShading: true,
-            }),
-            coatOliveMat: new THREE.MeshLambertMaterial({
-                color: 0x796327,
-                emissive: 0x33290e,
-                emissiveIntensity: 0.18,
-                flatShading: false,
-                side: THREE.DoubleSide,
-            }),
-            coatOliveTrimMat: new THREE.MeshLambertMaterial({
-                color: 0x604d1c,
-                emissive: 0x261d0a,
-                emissiveIntensity: 0.16,
-                flatShading: true,
-            }),
-            coatSkirtMat: new THREE.MeshLambertMaterial({
-                color: 0xffffff,
-                map: createMerlinCoatSkirtTexture(),
-                emissive: 0x2f250d,
-                emissiveIntensity: 0.16,
-                side: THREE.DoubleSide,
-            }),
-            capeShoulderMat: new THREE.MeshLambertMaterial({
-                color: 0x634128,
-                emissive: 0x29190d,
-                emissiveIntensity: 0.17,
-                flatShading: true,
-                side: THREE.DoubleSide,
-            }),
-            capeBackMat: new THREE.MeshLambertMaterial({
-                color: 0xffffff,
-                map: createMerlinCapeTexture(),
-                emissive: 0x24160c,
-                emissiveIntensity: 0.18,
-                side: THREE.DoubleSide,
-            }),
-            brassGoldMat: new THREE.MeshStandardMaterial({
-                color: 0xe5bb4e,
-                metalness: 0.72,
-                roughness: 0.26,
-                emissive: 0x745614,
-                emissiveIntensity: 0.30,
-                flatShading: true,
-            }),
-            gloveWhiteMat: new THREE.MeshLambertMaterial({
-                color: 0xeeece4,
-                emissive: 0x5c5b55,
-                emissiveIntensity: 0.18,
-                flatShading: true,
-            }),
-            pantsPlaidMat: new THREE.MeshLambertMaterial({
-                color: 0xffffff,
-                map: createPlaidPantsTexture(),
-                emissive: 0x2a2d2c,
-                emissiveIntensity: 0.15,
-            }),
-            bootLeatherMat: new THREE.MeshLambertMaterial({
-                color: 0x4c3222,
-                emissive: 0x1c110a,
-                emissiveIntensity: 0.15,
-                flatShading: true,
-            }),
-            bootCuffMat: new THREE.MeshLambertMaterial({
-                color: 0x5e3f2b,
-                emissive: 0x24160d,
-                emissiveIntensity: 0.15,
-                flatShading: true,
-            }),
-            bootSoleMat: new THREE.MeshLambertMaterial({
-                color: 0x2b1b12,
-                flatShading: true,
-            }),
-            wandShaftMat: new THREE.MeshStandardMaterial({
-                color: 0x4c2482,
-                metalness: 0.35,
-                roughness: 0.36,
-                emissive: 0x31145c,
-                emissiveIntensity: 0.52,
-                flatShading: true,
-            }),
-            wandTipMat: new THREE.MeshStandardMaterial({
-                color: 0xf4dcff,
-                emissive: 0xc072ff,
-                emissiveIntensity: 1.4,
-                roughness: 0.14,
-                metalness: 0.2,
-            }),
-            sparklePointsMat: new THREE.PointsMaterial({
-                size: 0.088,
-                map: createMerlinSparkTexture(),
-                vertexColors: true,
-                transparent: true,
-                opacity: 0.96,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-            }),
-        };
-    }
+    const faceTex = createMerlinFaceTexture();
+    const faceMat = new THREE.MeshLambertMaterial({
+        color: 0xffffff,
+        map: faceTex,
+        emissive: 0xffffff,
+        emissiveMap: faceTex,
+        emissiveIntensity: 0.10,
+    });
+
+    return {
+        skinMat,
+        neckSkinMat,
+        headSlotMaterials: [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat] as THREE.Material[],
+        hairMainMat: new THREE.MeshStandardMaterial({
+            color: 0x171920,
+            emissive: 0x07080c,
+            emissiveIntensity: 0.22,
+            roughness: 0.74,
+            metalness: 0.03,
+            side: THREE.DoubleSide,
+        }),
+        hairHighlightMat: new THREE.MeshStandardMaterial({
+            color: 0x222530,
+            emissive: 0x0a0c12,
+            emissiveIntensity: 0.22,
+            roughness: 0.68,
+            metalness: 0.04,
+            side: THREE.DoubleSide,
+        }),
+        hairInnerMat: new THREE.MeshStandardMaterial({
+            color: 0x111318,
+            emissive: 0x050608,
+            emissiveIntensity: 0.18,
+            roughness: 0.80,
+            metalness: 0.02,
+            side: THREE.DoubleSide,
+        }),
+        hatCrownMat: new THREE.MeshStandardMaterial({
+            color: 0x262930,
+            emissive: 0x0e1014,
+            emissiveIntensity: 0.18,
+            roughness: 0.56,
+            metalness: 0.08,
+        }),
+        hatBrimMat: new THREE.MeshStandardMaterial({
+            color: 0x1e2127,
+            emissive: 0x0a0c0f,
+            emissiveIntensity: 0.16,
+            roughness: 0.62,
+            metalness: 0.06,
+            side: THREE.DoubleSide,
+        }),
+        hatBandMat: new THREE.MeshLambertMaterial({
+            color: 0x6f1e29,
+            emissive: 0x2c090e,
+            emissiveIntensity: 0.20,
+        }),
+        featherMainMat: new THREE.MeshStandardMaterial({
+            color: 0x9c384e,
+            emissive: 0x42131e,
+            emissiveIntensity: 0.24,
+            roughness: 0.58,
+            metalness: 0.04,
+            side: THREE.DoubleSide,
+        }),
+        featherLightMat: new THREE.MeshStandardMaterial({
+            color: 0xc05c70,
+            emissive: 0x54202b,
+            emissiveIntensity: 0.24,
+            roughness: 0.54,
+            metalness: 0.04,
+            side: THREE.DoubleSide,
+        }),
+        featherDeepMat: new THREE.MeshStandardMaterial({
+            color: 0x6c2132,
+            emissive: 0x2a0a12,
+            emissiveIntensity: 0.20,
+            roughness: 0.64,
+            metalness: 0.03,
+            side: THREE.DoubleSide,
+        }),
+        shirtCollarMat: new THREE.MeshLambertMaterial({
+            color: 0xeee9dd,
+            emissive: 0x58554e,
+            emissiveIntensity: 0.15,
+        }),
+        scarfMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            map: createScarfWeaveTexture(),
+            emissive: 0x2f1014,
+            emissiveIntensity: 0.16,
+            side: THREE.DoubleSide,
+        }),
+        bowCravatMat: new THREE.MeshLambertMaterial({
+            color: 0x7b2b36,
+            emissive: 0x2c0d12,
+            emissiveIntensity: 0.20,
+        }),
+        collarOuterMat: new THREE.MeshLambertMaterial({
+            color: 0x2e323c,
+            emissive: 0x101218,
+            emissiveIntensity: 0.16,
+            side: THREE.DoubleSide,
+        }),
+        vestFrontMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            map: createMerlinVestTexture(),
+            emissive: 0x2e1216,
+            emissiveIntensity: 0.16,
+        }),
+        vestSolidMat: new THREE.MeshLambertMaterial({
+            color: 0x72323b,
+            emissive: 0x2a1014,
+            emissiveIntensity: 0.15,
+        }),
+        coatOliveMat: new THREE.MeshLambertMaterial({
+            color: 0x4e4629,
+            emissive: 0x1e1a0d,
+            emissiveIntensity: 0.16,
+            side: THREE.DoubleSide,
+        }),
+        coatOliveDarkMat: new THREE.MeshLambertMaterial({
+            color: 0x3b341e,
+            emissive: 0x151208,
+            emissiveIntensity: 0.15,
+        }),
+        coatSkirtMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            map: createMerlinCoatSkirtTexture(),
+            emissive: 0x1d190c,
+            emissiveIntensity: 0.16,
+            side: THREE.DoubleSide,
+        }),
+        capeShoulderMat: new THREE.MeshLambertMaterial({
+            color: 0x3c404b,
+            emissive: 0x15171d,
+            emissiveIntensity: 0.16,
+            side: THREE.DoubleSide,
+        }),
+        capeOuterMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            map: createMerlinCapeOuterTexture(),
+            emissive: 0x14161c,
+            emissiveIntensity: 0.16,
+            side: THREE.BackSide,
+        }),
+        capeInnerMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            map: createMerlinCapeInnerTexture(),
+            emissive: 0x443e33,
+            emissiveIntensity: 0.14,
+            side: THREE.FrontSide,
+        }),
+        brassGoldMat: new THREE.MeshStandardMaterial({
+            color: 0xdcb352,
+            metalness: 0.74,
+            roughness: 0.26,
+            emissive: 0x6b5016,
+            emissiveIntensity: 0.28,
+        }),
+        gloveWhiteMat: new THREE.MeshLambertMaterial({
+            color: 0xf1efe8,
+            emissive: 0x5c5b55,
+            emissiveIntensity: 0.16,
+        }),
+        pantsPlaidMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff,
+            map: createPlaidPantsTexture(),
+            emissive: 0x26292d,
+            emissiveIntensity: 0.14,
+        }),
+        bootLeatherMat: new THREE.MeshLambertMaterial({
+            color: 0x3b241a,
+            emissive: 0x160c08,
+            emissiveIntensity: 0.14,
+            flatShading: true,
+        }),
+        bootCuffMat: new THREE.MeshLambertMaterial({
+            color: 0x4a2e21,
+            emissive: 0x1c100b,
+            emissiveIntensity: 0.14,
+            flatShading: true,
+        }),
+        bootSoleMat: new THREE.MeshLambertMaterial({
+            color: 0x1f130d,
+            flatShading: true,
+        }),
+        wandShaftMat: new THREE.MeshStandardMaterial({
+            color: 0x251a38,
+            metalness: 0.42,
+            roughness: 0.30,
+            emissive: 0x1a0e30,
+            emissiveIntensity: 0.42,
+        }),
+        wandTipMat: new THREE.MeshStandardMaterial({
+            color: 0xf5e2ff,
+            emissive: 0xc27cff,
+            emissiveIntensity: 1.35,
+            roughness: 0.14,
+            metalness: 0.20,
+        }),
+        sparklePointsMat: new THREE.PointsMaterial({
+            size: 0.084,
+            map: createMerlinSparkTexture(),
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.94,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+        }),
+    };
+}
+
+function getMerlinMaterials(): MerlinMaterialPalette {
+    if (!cachedMerlinMaterials) cachedMerlinMaterials = createMerlinMaterials();
     return cachedMerlinMaterials;
 }
 
-function createStylizedMaleHeadGeometry(): THREE.BufferGeometry {
-    const geo = new THREE.BoxGeometry(0.304, 0.306, 0.290, 4, 4, 4);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-
-    for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);
-        const y = pos.getY(i);
-        let z = pos.getZ(i);
-
-        const nx = x / 0.152;
-        const ny = y / 0.153;
-        const nz = z / 0.145;
-
-        const cornerRound = 1.0 - 0.068 * (nx * nx * nz * nz);
-        x *= cornerRound;
-        z *= cornerRound;
-
-        if (ny < -0.18) {
-            const tJaw = (-0.18 - ny) / 0.82;
-            x *= 1.0 - 0.25 * tJaw * tJaw;
-            if (nz > 0) z *= 1.0 - 0.10 * tJaw;
-        }
-
-        if (ny > 0.55) {
-            const tTop = (ny - 0.55) / 0.45;
-            x *= 1.0 - 0.04 * tTop;
-            z *= 1.0 - 0.04 * tTop;
-        }
-
-        pos.setXYZ(i, x, y, z);
-    }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-    return geo;
-}
-
-function buildSpikyLockGeo(opts: {
-    width: number;
-    length: number;
-    thickness: number;
-    bendZ?: number;
-    curveX?: number;
-    tipWidth?: number;
-}): THREE.BufferGeometry {
-    const geo = new THREE.BoxGeometry(opts.width, opts.length, opts.thickness, 2, 6, 1);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const halfLen = opts.length * 0.5 || 0.001;
-    const bendZ = opts.bendZ ?? 0;
-    const curveX = opts.curveX ?? 0;
-    const tipWidth = opts.tipWidth ?? 0.06;
-
-    for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);
-        const y = pos.getY(i);
-        let z = pos.getZ(i);
-
-        const tY = THREE.MathUtils.clamp((halfLen - y) / opts.length, 0, 1);
-        const wFac =
-            tY < 0.18
-                ? THREE.MathUtils.lerp(0.84, 1.06, tY / 0.18)
-                : Math.max(tipWidth, THREE.MathUtils.lerp(1.06, tipWidth, Math.pow((tY - 0.18) / 0.82, 1.15)));
-        const tFac = Math.max(0.20, 1.0 - tY * 0.74);
-
-        x = x * wFac + curveX * tY * tY;
-        z = z * tFac + bendZ * Math.pow(tY, 1.32);
-        pos.setXYZ(i, x, y, z);
-    }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-    return geo;
-}
-
 /**
- * Penutup dalam rambut belakang & samping dengan profil kotak membulat (rounded-box)
- * yang membungkus sudut belakang-samping kepala dengan jarak aman (~12mm di luar kepala,
- * tetap di dalam mahkota topi r = 0.214), sehingga tidak ada kulit kepala yang terlihat
- * dari sudut 3/4 belakang maupun samping.
+ * Penutup sisi kepala statis meruncing masuk di bawah rahang (bebas potongan tepi datar dari samping!)
  */
-function buildMerlinInnerHairWrapGeo(): THREE.BufferGeometry {
-    const thetaStart = Math.PI * 0.25;
-    const thetaLength = Math.PI * 1.50;
-    const height = 0.265;
-    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 24, 6, false, thetaStart, thetaLength);
+function buildMerlinSideHeadWrapGeo(): THREE.BufferGeometry {
+    const thetaStart = Math.PI * 0.22;
+    const thetaLength = Math.PI * 1.56;
+    const height = 0.205;
+    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 28, 8, true, thetaStart, thetaLength);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const halfH = height * 0.5;
 
@@ -767,17 +910,16 @@ function buildMerlinInnerHairWrapGeo(): THREE.BufferGeometry {
         const uz = Math.cos(ang);
         const backness = Math.max(0, -uz);
 
-        // Proyeksi lingkaran -> kotak membulat agar sudut belakang-samping kepala tertutup penuh
         const maxAxis = Math.max(Math.abs(ux), Math.abs(uz)) || 1;
         const bx = ux / maxAxis;
         const bz = uz / maxAxis;
-        const cornerRound = 1.0 - 0.055 * (bx * bx * bz * bz);
+        const cornerRound = 1.0 - 0.13 * (bx * bx * bz * bz);
 
-        const jawTaper = tY > 0.52 ? 1.0 - 0.14 * Math.pow((tY - 0.52) / 0.48, 1.4) : 1.0;
-        const halfW = 0.161 * jawTaper;
-        const halfD = 0.154 * (uz < 0 ? 1.0 : jawTaper);
+        const botTaper = tY > 0.62 ? 1.0 - 0.16 * Math.pow((tY - 0.62) / 0.38, 1.4) : 1.0;
+        const halfW = 0.136 * botTaper;
+        const halfD = 0.132 * (uz < 0 ? 1.0 + 0.04 * tY : botTaper);
 
-        y -= backness * 0.028 * tY;
+        y -= backness * 0.056 * tY;
         pos.setXYZ(i, bx * halfW * cornerRound, y, bz * halfD * cornerRound);
     }
     pos.needsUpdate = true;
@@ -785,162 +927,185 @@ function buildMerlinInnerHairWrapGeo(): THREE.BufferGeometry {
     return geo;
 }
 
-function buildMerlinBangsGeo(): THREE.BufferGeometry {
-    const specs = [
-        // Pengisi akar dahi atas di dalam pinggiran topi
-        { w: 0.086, l: 0.052, t: 0.020, x: -0.084, y: 0.088, z: 0.144, rx: 0.03, ry: -0.22, rz: -0.08, bendZ: -0.006, curveX: -0.004, tipWidth: 0.44 },
-        { w: 0.086, l: 0.052, t: 0.020, x: -0.028, y: 0.090, z: 0.148, rx: 0.03, ry: -0.06, rz: -0.04, bendZ: -0.006, curveX: -0.004, tipWidth: 0.44 },
-        { w: 0.086, l: 0.052, t: 0.020, x: 0.028, y: 0.090, z: 0.148, rx: 0.03, ry: 0.06, rz: 0.04, bendZ: -0.006, curveX: 0.004, tipWidth: 0.44 },
-        { w: 0.086, l: 0.052, t: 0.020, x: 0.084, y: 0.088, z: 0.144, rx: 0.03, ry: 0.22, rz: 0.08, bendZ: -0.006, curveX: 0.004, tipWidth: 0.44 },
-
-        // Helai tengah tipis & panjang jatuh lembut di antara kedua alis
-        { w: 0.046, l: 0.126, t: 0.020, x: 0.008, y: 0.042, z: 0.155, rx: 0.04, ry: 0.04, rz: 0.08, bendZ: -0.014, curveX: 0.012, tipWidth: 0.05 },
-        { w: 0.038, l: 0.114, t: 0.018, x: -0.020, y: 0.048, z: 0.154, rx: 0.04, ry: -0.08, rz: -0.10, bendZ: -0.014, curveX: -0.010, tipWidth: 0.05 },
-
-        // Helai menyamping halus tepat menyentuh garis alis kiri & kanan
-        { w: 0.060, l: 0.104, t: 0.022, x: -0.054, y: 0.052, z: 0.152, rx: 0.04, ry: -0.18, rz: -0.20, bendZ: -0.014, curveX: -0.020, tipWidth: 0.06 },
-        { w: 0.060, l: 0.104, t: 0.022, x: 0.056, y: 0.052, z: 0.152, rx: 0.04, ry: 0.18, rz: 0.20, bendZ: -0.014, curveX: 0.020, tipWidth: 0.06 },
-
-        // Helai sudut luar alis
-        { w: 0.068, l: 0.132, t: 0.024, x: -0.094, y: 0.038, z: 0.142, rx: 0.03, ry: -0.36, rz: -0.20, bendZ: -0.016, curveX: -0.020, tipWidth: 0.06 },
-        { w: 0.068, l: 0.132, t: 0.024, x: 0.094, y: 0.038, z: 0.142, rx: 0.03, ry: 0.36, rz: 0.20, bendZ: -0.016, curveX: 0.020, tipWidth: 0.06 },
-
-        // Penutup sudut pelipis + helai bingkai pipi
-        { w: 0.082, l: 0.156, t: 0.026, x: -0.122, y: 0.030, z: 0.118, rx: 0.02, ry: -0.52, rz: -0.12, bendZ: -0.012, curveX: -0.010, tipWidth: 0.07 },
-        { w: 0.082, l: 0.156, t: 0.026, x: 0.122, y: 0.030, z: 0.118, rx: 0.02, ry: 0.52, rz: 0.12, bendZ: -0.012, curveX: 0.010, tipWidth: 0.07 },
-        { w: 0.084, l: 0.215, t: 0.026, x: -0.142, y: 0.002, z: 0.084, rx: 0.02, ry: -0.68, rz: -0.08, bendZ: 0.012, curveX: 0.016, tipWidth: 0.07 },
-        { w: 0.084, l: 0.215, t: 0.026, x: 0.142, y: 0.002, z: 0.084, rx: 0.02, ry: 0.68, rz: 0.08, bendZ: 0.012, curveX: -0.016, tipWidth: 0.07 },
+/**
+ * Rambut hitam halus berlayer V dengan lengkungan S-flick khas Merlin Hermes
+ */
+function buildMerlinCurvedHairGeos() {
+    const bangsMain: THREE.BufferGeometry[] = [
+        buildSculpted3DRibbonGeo({
+            points: [[0.008, 0.096, 0.118], [0.015, 0.048, 0.138], [0.004, 0.004, 0.142], [-0.006, -0.022, 0.138]],
+            width: 0.040, thickness: 0.018, outDir: [0.05, 0.18, 0.98], tubularSegments: 10, rootScale: 1.02,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[-0.024, 0.096, 0.118], [-0.038, 0.048, 0.136], [-0.056, 0.008, 0.134], [-0.068, -0.018, 0.126]],
+            width: 0.052, thickness: 0.020, outDir: [-0.26, 0.18, 0.95], tubularSegments: 10, rootScale: 1.06,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[0.032, 0.096, 0.118], [0.050, 0.048, 0.136], [0.068, 0.006, 0.132], [0.080, -0.020, 0.124]],
+            width: 0.052, thickness: 0.020, outDir: [0.30, 0.18, 0.94], tubularSegments: 10, rootScale: 1.06,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[-0.068, 0.098, 0.106], [-0.094, 0.046, 0.122], [-0.110, -0.014, 0.112], [-0.112, -0.088, 0.096]],
+            width: 0.064, thickness: 0.024, outDir: [-0.56, 0.14, 0.82], tubularSegments: 11, rootScale: 1.08,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[0.068, 0.098, 0.106], [0.094, 0.046, 0.122], [0.110, -0.014, 0.112], [0.112, -0.088, 0.096]],
+            width: 0.064, thickness: 0.024, outDir: [0.56, 0.14, 0.82], tubularSegments: 11, rootScale: 1.08,
+        }),
     ];
 
-    return mergeParts(
-        specs.map((s) => {
-            const g = buildSpikyLockGeo({
-                width: s.w,
-                length: s.l,
-                thickness: s.t,
-                bendZ: s.bendZ,
-                curveX: s.curveX,
-                tipWidth: s.tipWidth,
-            });
-            g.rotateX(s.rx);
-            g.rotateY(s.ry);
-            g.rotateZ(s.rz);
-            g.translate(s.x, s.y, s.z);
-            return g;
-        })
-    );
-}
+    const bangsHighlight: THREE.BufferGeometry[] = [
+        buildSculpted3DRibbonGeo({
+            points: [[-0.008, 0.096, 0.120], [-0.016, 0.050, 0.140], [-0.024, 0.012, 0.140]],
+            width: 0.028, thickness: 0.014, outDir: [-0.10, 0.18, 0.98], tubularSegments: 8, rootScale: 1.00,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[0.052, 0.094, 0.114], [0.082, 0.044, 0.128], [0.102, -0.012, 0.116], [0.108, -0.064, 0.102]],
+            width: 0.046, thickness: 0.020, outDir: [0.52, 0.14, 0.84], tubularSegments: 10, rootScale: 1.04,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[-0.052, 0.094, 0.114], [-0.082, 0.044, 0.128], [-0.102, -0.012, 0.116], [-0.108, -0.064, 0.102]],
+            width: 0.046, thickness: 0.020, outDir: [-0.52, 0.14, 0.84], tubularSegments: 10, rootScale: 1.04,
+        }),
+    ];
 
-/** Helai rambut samping layered/wolf-cut dengan duri jembatan sudut belakang-samping */
-function buildMerlinSideSpikesGeo(): THREE.BufferGeometry {
-    const parts: THREE.BufferGeometry[] = [];
-    for (const side of [-1, 1]) {
-        const cheekCover = buildSpikyLockGeo({
-            width: 0.126,
-            length: 0.24,
-            thickness: 0.034,
-            bendZ: -0.012,
-            curveX: side * 0.034,
-            tipWidth: 0.10,
-        });
-        cheekCover.rotateY(side * 0.92);
-        cheekCover.rotateZ(side * 0.14);
-        cheekCover.translate(side * 0.158, -0.018, 0.024);
-        parts.push(cheekCover);
+    const sideMain: THREE.BufferGeometry[] = [];
+    const sideHighlight: THREE.BufferGeometry[] = [];
 
-        const upperOut = buildSpikyLockGeo({
-            width: 0.104,
-            length: 0.20,
-            thickness: 0.034,
-            bendZ: -0.018,
-            curveX: side * 0.114,
-            tipWidth: 0.06,
-        });
-        upperOut.rotateY(side * 0.64);
-        upperOut.rotateZ(side * 0.50);
-        upperOut.translate(side * 0.160, 0.008, 0.014);
-        parts.push(upperOut);
+    for (const sgn of [-1, 1]) {
+        // Helai bingkai pipi tirus melengkung lembut di tepi rahang lalu flick halus di tepi syal
+        sideHighlight.push(
+            buildSculpted3DRibbonGeo({
+                points: [
+                    [sgn * 0.096, 0.094, 0.086],
+                    [sgn * 0.124, 0.014, 0.090],
+                    [sgn * 0.116, -0.074, 0.084],
+                    [sgn * 0.118, -0.148, 0.082],
+                    [sgn * 0.144, -0.198, 0.074],
+                ],
+                width: 0.056, thickness: 0.024, outDir: [sgn * 0.68, 0.08, 0.72], tubularSegments: 13, taperExp: 0.90,
+            })
+        );
 
-        const midOut = buildSpikyLockGeo({
-            width: 0.110,
-            length: 0.24,
-            thickness: 0.038,
-            bendZ: -0.030,
-            curveX: side * 0.102,
-            tipWidth: 0.07,
-        });
-        midOut.rotateX(0.10);
-        midOut.rotateY(side * 0.88);
-        midOut.rotateZ(side * 0.32);
-        midOut.translate(side * 0.162, -0.042, -0.030);
-        parts.push(midOut);
-
-        // Helai jembatan di sudut samping-belakang (menutup penuh pertemuan sisi & tengkuk)
-        const diagBridge = buildSpikyLockGeo({
-            width: 0.118,
-            length: 0.26,
-            thickness: 0.040,
-            bendZ: -0.056,
-            curveX: side * 0.074,
-            tipWidth: 0.07,
-        });
-        diagBridge.rotateX(0.16);
-        diagBridge.rotateY(side * 1.06);
-        diagBridge.rotateZ(side * 0.28);
-        diagBridge.translate(side * 0.158, -0.048, -0.072);
-        parts.push(diagBridge);
-
-        const rearSide = buildSpikyLockGeo({
-            width: 0.122,
-            length: 0.27,
-            thickness: 0.040,
-            bendZ: -0.076,
-            curveX: side * 0.048,
-            tipWidth: 0.07,
-        });
-        rearSide.rotateX(0.22);
-        rearSide.rotateY(side * 1.26);
-        rearSide.rotateZ(side * 0.20);
-        rearSide.translate(side * 0.140, -0.056, -0.104);
-        parts.push(rearSide);
+        // Lapisan tengah-samping: memeluk sisi kepala lalu melengkung keluar anggun (signature Merlin S-flick)
+        sideMain.push(
+            buildSculpted3DRibbonGeo({
+                points: [
+                    [sgn * 0.120, 0.094, 0.032],
+                    [sgn * 0.144, 0.002, 0.020],
+                    [sgn * 0.132, -0.098, 0.002],
+                    [sgn * 0.168, -0.172, -0.024],
+                    [sgn * 0.214, -0.214, -0.054],
+                ],
+                width: 0.096, thickness: 0.034, outDir: [sgn * 0.94, 0.08, 0.26], tubularSegments: 15, taperExp: 0.84,
+            }),
+            // Lapisan belakang-samping: menyapu tengkuk lalu mengayun lembut ke belakang-luar di atas bahu jubah
+            buildSculpted3DRibbonGeo({
+                points: [
+                    [sgn * 0.122, 0.094, -0.036],
+                    [sgn * 0.148, -0.012, -0.068],
+                    [sgn * 0.136, -0.116, -0.090],
+                    [sgn * 0.174, -0.198, -0.134],
+                    [sgn * 0.204, -0.252, -0.174],
+                ],
+                width: 0.104, thickness: 0.036, outDir: [sgn * 0.76, 0.08, -0.64], tubularSegments: 15, taperExp: 0.84,
+            })
+        );
     }
-    return mergeParts(parts);
-}
 
-function buildMerlinBackSpikesGeo(): THREE.BufferGeometry {
-    const specs = [
-        { x: -0.118, y: 0.012, z: -0.010, w: 0.114, l: 0.20, ry: -0.34, rz: -0.24, bendZ: -0.060 },
-        { x: -0.042, y: 0.016, z: -0.020, w: 0.118, l: 0.21, ry: -0.12, rz: -0.08, bendZ: -0.064 },
-        { x: 0.042, y: 0.016, z: -0.020, w: 0.118, l: 0.21, ry: 0.12, rz: 0.08, bendZ: -0.064 },
-        { x: 0.118, y: 0.012, z: -0.010, w: 0.114, l: 0.20, ry: 0.34, rz: 0.24, bendZ: -0.060 },
-        { x: -0.146, y: -0.068, z: -0.008, w: 0.114, l: 0.24, ry: -0.44, rz: -0.32, bendZ: -0.070 },
-        { x: -0.074, y: -0.080, z: -0.022, w: 0.118, l: 0.26, ry: -0.20, rz: -0.14, bendZ: -0.076 },
-        { x: 0.0, y: -0.086, z: -0.028, w: 0.126, l: 0.27, ry: 0.0, rz: 0.0, bendZ: -0.080 },
-        { x: 0.074, y: -0.080, z: -0.022, w: 0.118, l: 0.26, ry: 0.20, rz: 0.14, bendZ: -0.076 },
-        { x: 0.146, y: -0.068, z: -0.008, w: 0.114, l: 0.24, ry: 0.44, rz: 0.32, bendZ: -0.070 },
+    const backMainSpecs = [
+        { x0: -0.112, x1: -0.132, x2: -0.124, xTip: -0.160, yTip: -0.242, zMid: -0.020, zTip: -0.082, w: 0.104 },
+        { x0: -0.070, x1: -0.082, x2: -0.074, xTip: -0.098, yTip: -0.288, zMid: -0.028, zTip: -0.100, w: 0.108 },
+        { x0: -0.026, x1: -0.030, x2: -0.024, xTip: -0.036, yTip: -0.332, zMid: -0.032, zTip: -0.114, w: 0.112 },
+        { x0: 0.026, x1: 0.030, x2: 0.024, xTip: 0.036, yTip: -0.332, zMid: -0.032, zTip: -0.114, w: 0.112 },
+        { x0: 0.070, x1: 0.082, x2: 0.074, xTip: 0.098, yTip: -0.288, zMid: -0.028, zTip: -0.100, w: 0.108 },
+        { x0: 0.112, x1: 0.132, x2: 0.124, xTip: 0.160, yTip: -0.242, zMid: -0.020, zTip: -0.082, w: 0.104 },
     ];
 
-    return mergeParts(
-        specs.map((s) => {
-            const g = buildSpikyLockGeo({
-                width: s.w,
-                length: s.l,
-                thickness: 0.040,
-                bendZ: s.bendZ,
-                curveX: s.x * 0.26,
-                tipWidth: 0.08,
-            });
-            g.rotateX(0.22);
-            g.rotateY(s.ry);
-            g.rotateZ(s.rz);
-            g.translate(s.x, s.y, s.z);
-            return g;
+    const backMainParts = backMainSpecs.map((s) =>
+        buildSculpted3DRibbonGeo({
+            points: [
+                [s.x0, 0.088, -0.006],
+                [s.x1, -0.018, s.zMid],
+                [s.x2, -0.124, s.zMid - 0.010],
+                [s.xTip * 0.90, s.yTip + 0.056, s.zTip + 0.028],
+                [s.xTip, s.yTip, s.zTip],
+            ],
+            width: s.w, thickness: 0.032, outDir: [s.x0 * 2.0, 0.10, -1.0], tubularSegments: 14, taperExp: 0.80,
         })
     );
+
+    const backHiSpecs = [
+        { x0: -0.090, x1: -0.106, xTip: -0.132, yTip: -0.215, zTip: -0.086, w: 0.082 },
+        { x0: -0.046, x1: -0.056, xTip: -0.070, yTip: -0.262, zTip: -0.104, w: 0.086 },
+        { x0: 0.000, x1: 0.006, xTip: -0.004, yTip: -0.302, zTip: -0.118, w: 0.090 },
+        { x0: 0.046, x1: 0.056, xTip: 0.070, yTip: -0.262, zTip: -0.104, w: 0.086 },
+        { x0: 0.090, x1: 0.106, xTip: 0.132, yTip: -0.215, zTip: -0.086, w: 0.082 },
+    ];
+
+    const backHiParts = backHiSpecs.map((s) =>
+        buildSculpted3DRibbonGeo({
+            points: [
+                [s.x0, 0.084, -0.014],
+                [s.x1, -0.022, -0.032],
+                [s.x1 * 0.94, -0.122, -0.044],
+                [s.xTip, s.yTip, s.zTip],
+            ],
+            width: s.w, thickness: 0.022, outDir: [s.x0 * 1.8, 0.12, -1.0], tubularSegments: 13, taperExp: 0.82,
+        })
+    );
+
+    return {
+        bangsMainGeo: mergeParts(bangsMain),
+        bangsHighlightGeo: mergeParts(bangsHighlight),
+        sideMainGeo: mergeParts(sideMain),
+        sideHighlightGeo: mergeParts(sideHighlight),
+        backMainGeo: mergeParts(backMainParts),
+        backHighlightGeo: mergeParts(backHiParts),
+    };
+}
+
+function buildBellTopHatCrownGeo(): THREE.BufferGeometry {
+    const height = 0.305;
+    const halfH = height * 0.5;
+    const geo = new THREE.CylinderGeometry(0.222, 0.194, height, 24, 8, false);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (Math.hypot(x, z) < 0.0001) continue;
+        const tY = THREE.MathUtils.clamp((halfH - y) / height, 0, 1);
+        const waistPull = 1.0 - 0.048 * Math.sin(tY * Math.PI);
+        pos.setXYZ(i, x * waistPull, y, z * waistPull * 1.05);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function buildTopHatBandGeo(): THREE.BufferGeometry {
+    const height = 0.064;
+    const halfH = height * 0.5;
+    const geo = new THREE.CylinderGeometry(0.205, 0.203, height, 28, 3, true);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const tCrown = THREE.MathUtils.clamp(0.95 - ((y + halfH) / height) * 0.21, 0, 1);
+        const waistPull = 1.0 - 0.044 * Math.sin(tCrown * Math.PI);
+        pos.setXYZ(i, x * waistPull, y, z * waistPull * 1.05);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
 }
 
 function buildCurvedTopHatBrimGeo(): THREE.BufferGeometry {
-    const geo = new THREE.CylinderGeometry(0.342, 0.352, 0.032, 16, 1);
+    const geo = new THREE.CylinderGeometry(0.324, 0.332, 0.024, 28, 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
 
     for (let i = 0; i < pos.count; i++) {
@@ -948,9 +1113,9 @@ function buildCurvedTopHatBrimGeo(): THREE.BufferGeometry {
         let y = pos.getY(i);
         const z = pos.getZ(i);
         const r = Math.hypot(x, z);
-        if (r > 0.205) {
-            const t = (r - 0.205) / 0.147;
-            const sideCurl = Math.pow(Math.abs(x) / (r || 1), 2) * 0.024 * t;
+        if (r > 0.192) {
+            const t = (r - 0.192) / 0.140;
+            const sideCurl = Math.pow(Math.abs(x) / (r || 1), 2) * 0.026 * t * t;
             const frontDip = (z / (r || 1)) * -0.012 * t;
             y += sideCurl + frontDip;
         }
@@ -961,66 +1126,92 @@ function buildCurvedTopHatBrimGeo(): THREE.BufferGeometry {
     return geo;
 }
 
-function buildHatFeatherGeo(scaleW = 1.0, scaleL = 1.0, sweepBack = 0.22): THREE.BufferGeometry {
-    const len = 0.39 * scaleL;
-    const geo = new THREE.BoxGeometry(0.104 * scaleW, len, 0.022, 3, 12, 1);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const halfLen = len * 0.5;
+function buildMerlinHatPlumeGeos() {
+    const mainGeo = mergeParts([
+        buildSculpted3DRibbonGeo({
+            points: [[0.192, 0.048, 0.036], [0.248, 0.145, -0.016], [0.278, 0.192, -0.088], [0.268, 0.148, -0.156]],
+            width: 0.084, thickness: 0.024, outDir: [0.76, 0.48, -0.44], tubularSegments: 12, rootScale: 0.44, peakPos: 0.44, taperExp: 0.72, minTipScale: 0.08,
+        }),
+        buildSculpted3DRibbonGeo({
+            points: [[0.194, 0.046, 0.026], [0.256, 0.122, -0.036], [0.290, 0.146, -0.112], [0.280, 0.092, -0.175]],
+            width: 0.076, thickness: 0.022, outDir: [0.84, 0.34, -0.42], tubularSegments: 11, rootScale: 0.42, peakPos: 0.42, taperExp: 0.74, minTipScale: 0.08,
+        }),
+    ]);
 
-    for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i);
-        let y = pos.getY(i);
-        let z = pos.getZ(i);
+    const lightGeo = buildSculpted3DRibbonGeo({
+        points: [[0.190, 0.050, 0.040], [0.236, 0.165, -0.008], [0.264, 0.218, -0.076], [0.256, 0.178, -0.142]],
+        width: 0.072, thickness: 0.020, outDir: [0.68, 0.56, -0.46], tubularSegments: 11, rootScale: 0.42, peakPos: 0.46, taperExp: 0.72, minTipScale: 0.08,
+    });
 
-        const t = THREE.MathUtils.clamp((y + halfLen) / len, 0, 1);
-        const widthProfile =
-            t < 0.16
-                ? THREE.MathUtils.lerp(0.28, 1.0, t / 0.16)
-                : Math.max(0.06, Math.sin(Math.pow((t - 0.16) / 0.84, 0.82) * Math.PI * 0.88 + 0.12) * 1.18 * (1.0 - Math.pow(t, 2.3) * 0.86));
+    const deepGeo = buildSculpted3DRibbonGeo({
+        points: [[0.196, 0.044, 0.018], [0.252, 0.098, -0.052], [0.284, 0.104, -0.128], [0.270, 0.044, -0.186]],
+        width: 0.070, thickness: 0.020, outDir: [0.82, 0.24, -0.52], tubularSegments: 10, rootScale: 0.42, peakPos: 0.44, taperExp: 0.76, minTipScale: 0.08,
+    });
 
-        x = x * widthProfile + Math.sin(t * Math.PI * 0.72) * 0.115 * scaleW;
-        z = z * (1.0 - t * 0.55) - Math.pow(t, 1.55) * sweepBack;
-        y = y - Math.pow(Math.max(0, t - 0.55) / 0.45, 2.0) * 0.105 * scaleL;
-
-        pos.setXYZ(i, x, y, z);
-    }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-    return geo;
+    return { mainGeo, lightGeo, deepGeo };
 }
 
-function buildMerlinCoatSkirtWrapGeo(): THREE.BufferGeometry {
+/**
+ * Rok mantel dengan transisi super-ellipse (kotak membulat di pinggang -> oval lembut di tepi bawah):
+ * menyambung mulus tanpa undakan dengan jaket atas & 100% bebas clipping pelvis abu-abu maupun tepi rompi merah!
+ */
+function buildMerlinCoatSkirtAndTrimGeos() {
     const gapHalf = 0.44;
     const thetaStart = gapHalf;
     const thetaLength = Math.PI * 2 - gapHalf * 2;
-    const height = 0.56;
-    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 22, 5, true, thetaStart, thetaLength);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const height = 0.58;
     const halfH = height * 0.5;
+    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 30, 8, true, thetaStart, thetaLength);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+
+    const evalPoint = (ang: number, tY: number, extra = 0): THREE.Vector3 => {
+        const rx = THREE.MathUtils.lerp(0.206, 0.312, Math.pow(tY, 0.92)) + extra;
+        const rz = THREE.MathUtils.lerp(0.144, 0.228, Math.pow(tY, 0.92)) + extra;
+        const p = THREE.MathUtils.lerp(3.2, 2.0, Math.min(1, tY * 1.4));
+        const e = 2.0 / p;
+        const s = Math.sin(ang);
+        const c = Math.cos(ang);
+        return new THREE.Vector3(
+            Math.sign(s) * Math.pow(Math.abs(s), e) * rx,
+            halfH - tY * height,
+            Math.sign(c) * Math.pow(Math.abs(c), e) * rz
+        );
+    };
 
     for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
+        const ang = Math.atan2(pos.getX(i), pos.getZ(i));
         const y = pos.getY(i);
-        const z = pos.getZ(i);
-        const ang = Math.atan2(x, z);
         const tY = THREE.MathUtils.clamp((halfH - y) / height, 0, 1);
-
-        const rx = THREE.MathUtils.lerp(0.252, 0.322, Math.pow(tY, 0.92));
-        const rz = THREE.MathUtils.lerp(0.172, 0.236, Math.pow(tY, 0.92));
-
-        pos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz);
+        const pt = evalPoint(ang, tY);
+        pos.setXYZ(i, pt.x, pt.y, pt.z);
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
-    return geo;
+
+    // Lis tepi depan mengikuti kurva super-ellipse & berhenti presisi di tepi rumbai bawah
+    const edgeParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+        const ang = side * gapHalf;
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k <= 8; k++) {
+            const tY = THREE.MathUtils.lerp(0.04, 0.985, k / 8);
+            pts.push(evalPoint(ang, tY, 0.003));
+        }
+        edgeParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.010, 5, false));
+    }
+
+    return {
+        skirtWrapGeo: geo,
+        frontEdgesGeo: mergeParts(edgeParts),
+    };
 }
 
 function buildMerlinShoulderCapeletGeo(): THREE.BufferGeometry {
-    const gapHalf = 0.72;
+    const gapHalf = 0.70;
     const thetaStart = gapHalf;
     const thetaLength = Math.PI * 2 - gapHalf * 2;
-    const height = 0.26;
-    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 24, 5, true, thetaStart, thetaLength);
+    const height = 0.27;
+    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 28, 6, true, thetaStart, thetaLength);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const halfH = height * 0.5;
 
@@ -1034,13 +1225,34 @@ function buildMerlinShoulderCapeletGeo(): THREE.BufferGeometry {
         const sideness = Math.abs(Math.sin(ang));
         const frontness = Math.max(0, Math.cos(ang));
 
-        const curve = Math.pow(tY, 0.42);
-        const rx = THREE.MathUtils.lerp(0.178, 0.388, curve);
-        const rz = THREE.MathUtils.lerp(0.156, 0.280, curve);
+        const curve = Math.pow(tY, 0.38);
+        const rx = THREE.MathUtils.lerp(0.168, 0.376, curve);
+        const rz = THREE.MathUtils.lerp(0.148, 0.276, curve);
 
-        const frontSweep = frontness * tY * 0.036;
-        y -= (0.046 * backness + 0.028 * sideness) * tY;
+        const frontSweep = frontness * tY * 0.032;
+        y -= (0.048 * backness + 0.026 * sideness) * tY;
         pos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz - frontSweep);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function buildMerlinHighCollarGeo(): THREE.BufferGeometry {
+    const height = 0.088;
+    const halfH = height * 0.5;
+    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 18, 3, true, Math.PI * 0.62, Math.PI * 0.76);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        let y = pos.getY(i);
+        const z = pos.getZ(i);
+        const tY = THREE.MathUtils.clamp((y + halfH) / height, 0, 1);
+        const ang = normalizeAngle(Math.atan2(x, z));
+        const r = THREE.MathUtils.lerp(0.132, 0.154, tY);
+        const backLift = Math.max(0, -Math.cos(ang)) * 0.016 * tY;
+        pos.setXYZ(i, Math.sin(ang) * r, y + backLift, Math.cos(ang) * r * 0.90);
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
@@ -1049,7 +1261,7 @@ function buildMerlinShoulderCapeletGeo(): THREE.BufferGeometry {
 
 function buildMerlinBackCloakGeo(): THREE.BufferGeometry {
     const height = 1.24;
-    const geo = new THREE.PlaneGeometry(0.56, height, 8, 8);
+    const geo = new THREE.PlaneGeometry(0.56, height, 10, 10);
     const pos = geo.attributes.position as THREE.BufferAttribute;
 
     for (let i = 0; i < pos.count; i++) {
@@ -1060,12 +1272,12 @@ function buildMerlinBackCloakGeo(): THREE.BufferGeometry {
         y -= height * 0.5;
         const tY = THREE.MathUtils.clamp(-y / height, 0, 1);
 
-        const widthScale = THREE.MathUtils.lerp(1.0, 1.90, Math.pow(tY, 0.90));
+        const widthScale = THREE.MathUtils.lerp(1.0, 1.94, Math.pow(tY, 0.88));
         x *= widthScale;
 
         const halfW = 0.28 * widthScale || 1;
         const nx = x / halfW;
-        const cupZ = -0.125 * (1.0 - nx * nx * 1.25) * (0.45 + 0.55 * tY);
+        const cupZ = -0.128 * (1.0 - nx * nx * 1.25) * (0.45 + 0.55 * tY);
         const slopeBack = -0.105 * tY;
         z = z + cupZ + slopeBack;
 
@@ -1077,7 +1289,7 @@ function buildMerlinBackCloakGeo(): THREE.BufferGeometry {
 }
 
 function buildSleekBootFootGeo(): THREE.BufferGeometry {
-    const geo = new THREE.BoxGeometry(0.184, 0.132, 0.315, 2, 2, 4);
+    const geo = new THREE.BoxGeometry(0.178, 0.128, 0.312, 2, 2, 4);
     const pos = geo.attributes.position as THREE.BufferAttribute;
 
     for (let i = 0; i < pos.count; i++) {
@@ -1086,11 +1298,9 @@ function buildSleekBootFootGeo(): THREE.BufferGeometry {
         const z = pos.getZ(i);
 
         if (z > 0.03) {
-            const tToe = THREE.MathUtils.clamp((z - 0.03) / 0.1275, 0, 1);
-            if (y > -0.02) {
-                y -= tToe * tToe * 0.038;
-            }
-            x *= 1.0 - tToe * 0.10;
+            const tToe = THREE.MathUtils.clamp((z - 0.03) / 0.126, 0, 1);
+            if (y > -0.02) y -= tToe * tToe * 0.042;
+            x *= 1.0 - tToe * 0.14;
         }
         pos.setXYZ(i, x, y, z);
     }
@@ -1099,199 +1309,161 @@ function buildSleekBootFootGeo(): THREE.BufferGeometry {
     return geo;
 }
 
-function getMerlinGeometries(): MerlinGeometryPalette {
-    if (!cachedMerlinGeometries) {
-        const hairCrownGeo = new THREE.SphereGeometry(0.166, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42);
-        hairCrownGeo.scale(1.00, 0.68, 0.94);
+function createMerlinGeometries() {
+    const hairCrownGeo = new THREE.SphereGeometry(0.144, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    hairCrownGeo.scale(0.98, 0.78, 0.98);
 
-        const coatLeftPanelGeo = new THREE.BoxGeometry(0.134, 0.485, 0.278);
-        coatLeftPanelGeo.translate(0.138, 0, 0.008);
-        const coatRightPanelGeo = new THREE.BoxGeometry(0.134, 0.485, 0.278);
-        coatRightPanelGeo.translate(-0.138, 0, 0.008);
-        const coatBackPanelGeo = new THREE.BoxGeometry(0.39, 0.485, 0.072);
-        coatBackPanelGeo.translate(0, 0, -0.098);
+    const hair = buildMerlinCurvedHairGeos();
+    const plumes = buildMerlinHatPlumeGeos();
+    const coatSkirt = buildMerlinCoatSkirtAndTrimGeos();
 
-        const vPointParts: THREE.BufferGeometry[] = [];
-        for (const side of [-1, 1]) {
-            const tab = new THREE.BoxGeometry(0.068, 0.058, 0.022);
-            tab.rotateZ(-side * 0.34);
-            tab.translate(side * 0.034, -0.244, 0.124);
-            vPointParts.push(tab);
-        }
-        const vestVPointGeo = mergeParts(vPointParts);
+    // Panel jaket atas: y = -0.240 sampai +0.222 -> menutup tuntas rompi merah & tidak memotong syal!
+    const coatLeftPanelGeo = new THREE.BoxGeometry(0.132, 0.462, 0.264);
+    coatLeftPanelGeo.translate(0.134, -0.009, 0.005);
+    const coatRightPanelGeo = new THREE.BoxGeometry(0.132, 0.462, 0.264);
+    coatRightPanelGeo.translate(-0.134, -0.009, 0.005);
+    const coatBackPanelGeo = new THREE.BoxGeometry(0.382, 0.462, 0.068);
+    coatBackPanelGeo.translate(0, -0.009, -0.094);
 
-        const lapelParts: THREE.BufferGeometry[] = [];
-        const lapelGoldParts: THREE.BufferGeometry[] = [];
-        for (const side of [-1, 1]) {
-            const lp = new THREE.BoxGeometry(0.038, 0.46, 0.024);
-            lp.rotateZ(side * 0.06);
-            lp.translate(side * 0.086, 0.0, 0.146);
-            lapelParts.push(lp);
-
-            const trim = new THREE.BoxGeometry(0.011, 0.45, 0.014);
-            trim.rotateZ(side * 0.06);
-            trim.translate(side * 0.069, 0.002, 0.155);
-            lapelGoldParts.push(trim);
-        }
-        const coatLapelsGeo = mergeParts(lapelParts);
-        const coatLapelGoldTrimGeo = mergeParts(lapelGoldParts);
-
-        const btnParts: THREE.BufferGeometry[] = [];
-        for (const rowY of [0.10, 0.018, -0.064, -0.146]) {
-            for (const side of [-1, 1]) {
-                const b = new THREE.BoxGeometry(0.024, 0.024, 0.020);
-                b.translate(side * 0.118, rowY, 0.154);
-                btnParts.push(b);
-            }
-        }
-        const coatButtonsGeo = mergeParts(btnParts);
-
-        const hemEdgeParts: THREE.BufferGeometry[] = [];
-        for (const side of [-1, 1]) {
-            const edge = new THREE.BoxGeometry(0.028, 0.555, 0.032);
-            edge.rotateZ(side * 0.09);
-            edge.rotateX(-0.08);
-            edge.translate(side * 0.124, -0.475, 0.184);
-            hemEdgeParts.push(edge);
-        }
-        const coatFrontHemEdgesGeo = mergeParts(hemEdgeParts);
-
-        const buildCuffDiamonds = (side: 1 | -1) => {
-            const parts: THREE.BufferGeometry[] = [];
-            for (const dy of [-0.140, -0.184]) {
-                const d = new THREE.OctahedronGeometry(0.019, 0);
-                d.scale(0.45, 1.30, 1.0);
-                d.translate(side * 0.084, dy, 0.0);
-                parts.push(d);
-            }
-            return mergeParts(parts);
-        };
-
-        cachedMerlinGeometries = {
-            headGeo: createStylizedMaleHeadGeometry(),
-            neckGeo: new THREE.CylinderGeometry(0.068, 0.084, 0.13, 10),
-            hairCrownGeo,
-            hairInnerWrapGeo: buildMerlinInnerHairWrapGeo(),
-            hairBangsGeo: buildMerlinBangsGeo(),
-            hairSideSpikesGeo: buildMerlinSideSpikesGeo(),
-            hairBackSpikesGeo: buildMerlinBackSpikesGeo(),
-            hatCrownGeo: new THREE.CylinderGeometry(0.244, 0.214, 0.34, 12),
-            hatBandGeo: new THREE.CylinderGeometry(0.226, 0.217, 0.074, 12),
-            hatBrimGeo: buildCurvedTopHatBrimGeo(),
-            hatFeatherMainGeo: buildHatFeatherGeo(1.22, 1.08, 0.22),
-            hatFeatherSubGeo: buildHatFeatherGeo(0.88, 0.84, 0.18),
-            scarfCollarGeo: new THREE.CylinderGeometry(0.165, 0.205, 0.105, 12),
-            scarfMainRingGeo: new THREE.TorusGeometry(0.148, 0.050, 8, 16),
-            scarfLowerFoldGeo: new THREE.TorusGeometry(0.164, 0.045, 8, 16),
-            torsoVestGeo: new THREE.BoxGeometry(0.38, 0.48, 0.255),
-            vestVPointGeo,
-            pelvisPantsGeo: new THREE.BoxGeometry(0.37, 0.16, 0.22),
-            coatLeftPanelGeo,
-            coatRightPanelGeo,
-            coatBackPanelGeo,
-            coatLapelsGeo,
-            coatLapelGoldTrimGeo,
-            coatButtonsGeo,
-            coatSkirtWrapGeo: buildMerlinCoatSkirtWrapGeo(),
-            coatFrontHemEdgesGeo,
-            capeShoulderGeo: buildMerlinShoulderCapeletGeo(),
-            capeBackCloakGeo: buildMerlinBackCloakGeo(),
-            shoulderCapGeo: new THREE.SphereGeometry(0.095, 8, 8),
-            armCapeCapGeo: createTaperedLimbGeo({
-                length: 0.162,
-                radiusTop: 0.094,
-                radiusMid: 0.105,
-                radiusBot: 0.112,
-                midFraction: 0.55,
-                segments: 10,
-            }),
-            armUpperGeo: createTaperedLimbGeo({
-                length: 0.23,
-                radiusTop: 0.076,
-                radiusMid: 0.078,
-                radiusBot: 0.080,
-                midFraction: 0.5,
-                segments: 8,
-            }),
-            armForearmGeo: createTaperedLimbGeo({
-                length: 0.23,
-                radiusTop: 0.080,
-                radiusMid: 0.084,
-                radiusBot: 0.090,
-                midFraction: 0.55,
-                segments: 8,
-            }),
-            cuffGoldDiamondLeftGeo: buildCuffDiamonds(1),
-            cuffGoldDiamondRightGeo: buildCuffDiamonds(-1),
-            gloveHandGeo: new THREE.BoxGeometry(0.096, 0.096, 0.096),
-            thighPantsGeo: createTaperedLimbGeo({
-                length: 0.44,
-                radiusTop: 0.096,
-                radiusMid: 0.094,
-                radiusBot: 0.090,
-                midFraction: 0.5,
-                segments: 8,
-            }),
-            shinPantsGeo: createTaperedLimbGeo({
-                length: 0.15,
-                radiusTop: 0.090,
-                radiusMid: 0.089,
-                radiusBot: 0.088,
-                midFraction: 0.5,
-                segments: 8,
-            }),
-            bootShaftGeo: createTaperedLimbGeo({
-                length: 0.27,
-                radiusTop: 0.106,
-                radiusMid: 0.100,
-                radiusBot: 0.094,
-                midFraction: 0.45,
-                segments: 8,
-            }),
-            bootCuffGeo: new THREE.CylinderGeometry(0.116, 0.108, 0.074, 8),
-            bootFootGeo: buildSleekBootFootGeo(),
-            bootSoleGeo: new THREE.BoxGeometry(0.194, 0.054, 0.330),
-        };
+    // Tutup saku menempel tepat di sambungan pinggang jaket -> rok mantel
+    const pocketParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+        const flap = new THREE.BoxGeometry(0.088, 0.032, 0.022);
+        flap.rotateY(side * 0.36);
+        flap.rotateZ(-side * 0.06);
+        flap.translate(side * 0.166, -0.226, 0.104);
+        pocketParts.push(flap);
     }
-    return cachedMerlinGeometries;
+
+    // Pelvis berbentuk silinder pipih membulat (bebas sudut kotak tembus rok mantel!)
+    const pelvisPantsGeo = new THREE.BoxGeometry(0.285, 0.145, 0.185);
+    pelvisPantsGeo.scale(1.02, 1.0, 0.68);
+
+    const vPointParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+        const tab = new THREE.BoxGeometry(0.066, 0.052, 0.020);
+        tab.rotateZ(-side * 0.34);
+        tab.translate(side * 0.033, -0.236, 0.118);
+        vPointParts.push(tab);
+    }
+
+    const lapelParts: THREE.BufferGeometry[] = [];
+    const lapelGoldParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+        const lp = new THREE.BoxGeometry(0.042, 0.440, 0.022);
+        lp.rotateZ(side * 0.07);
+        lp.translate(side * 0.084, -0.008, 0.140);
+        lapelParts.push(lp);
+
+        const trim = new THREE.BoxGeometry(0.011, 0.430, 0.014);
+        trim.rotateZ(side * 0.07);
+        trim.translate(side * 0.065, -0.006, 0.149);
+        lapelGoldParts.push(trim);
+    }
+
+    const btnParts: THREE.BufferGeometry[] = [];
+    for (const rowY of [0.095, 0.015, -0.065, -0.145]) {
+        for (const side of [-1, 1]) {
+            const b = new THREE.BoxGeometry(0.022, 0.022, 0.018);
+            b.translate(side * 0.116, rowY, 0.146);
+            btnParts.push(b);
+        }
+    }
+
+    // Rumbai syal tersampir bersih di depan dada atas (bebas terpotong jaket)
+    const scarfFringeParts: THREE.BufferGeometry[] = [];
+    for (let i = -4; i <= 4; i++) {
+        const fr = new THREE.BoxGeometry(0.014, 0.042, 0.010);
+        fr.rotateZ(-i * 0.08);
+        fr.translate(i * 0.021, 0.194, 0.152 - Math.abs(i) * 0.006);
+        scarfFringeParts.push(fr);
+    }
+
+    const bowParts: THREE.BufferGeometry[] = [new THREE.BoxGeometry(0.022, 0.018, 0.016)];
+    for (const side of [-1, 1]) {
+        const w = new THREE.BoxGeometry(0.042, 0.024, 0.012);
+        w.rotateZ(side * 0.16);
+        w.translate(side * 0.026, 0, 0);
+        bowParts.push(w);
+    }
+
+    const buildCuffDiamonds = (side: 1 | -1) => {
+        const parts: THREE.BufferGeometry[] = [];
+        for (const dy of [-0.140, -0.184]) {
+            const d = new THREE.OctahedronGeometry(0.018, 0);
+            d.scale(0.45, 1.30, 1.0);
+            d.translate(side * 0.082, dy, 0.0);
+            parts.push(d);
+        }
+        return mergeParts(parts);
+    };
+
+    return {
+        headGeo: createMerlinSculptedHeadGeo(),
+        neckGeo: new THREE.CylinderGeometry(0.052, 0.068, 0.145, 12),
+        hairCrownGeo,
+        hairSideHeadWrapGeo: buildMerlinSideHeadWrapGeo(),
+        hairBangsMainGeo: hair.bangsMainGeo,
+        hairBangsHighlightGeo: hair.bangsHighlightGeo,
+        hairSideMainGeo: hair.sideMainGeo,
+        hairSideHighlightGeo: hair.sideHighlightGeo,
+        hairBackMainGeo: hair.backMainGeo,
+        hairBackHighlightGeo: hair.backHighlightGeo,
+        hatCrownGeo: buildBellTopHatCrownGeo(),
+        hatBandGeo: buildTopHatBandGeo(),
+        hatBrimGeo: buildCurvedTopHatBrimGeo(),
+        hatPlumeMainGeo: plumes.mainGeo,
+        hatPlumeLightGeo: plumes.lightGeo,
+        hatPlumeDeepGeo: plumes.deepGeo,
+        shirtCollarRingGeo: new THREE.CylinderGeometry(0.068, 0.082, 0.056, 14),
+        highCollarGeo: buildMerlinHighCollarGeo(),
+        scarfMainRingGeo: new THREE.TorusGeometry(0.130, 0.024, 8, 20),
+        scarfLowerFoldGeo: new THREE.TorusGeometry(0.144, 0.022, 8, 20),
+        scarfFringesGeo: mergeParts(scarfFringeParts),
+        bowCravatGeo: mergeParts(bowParts),
+        // Rompi tinggi 0.448 (y: -0.224 sampai +0.224) -> selalu tertutup rapi oleh tepi bawah jaket (-0.240)
+        torsoVestGeo: new THREE.BoxGeometry(0.360, 0.448, 0.236),
+        vestVPointGeo: mergeParts(vPointParts),
+        pelvisPantsGeo,
+        coatLeftPanelGeo,
+        coatRightPanelGeo,
+        coatBackPanelGeo,
+        coatPocketFlapsGeo: mergeParts(pocketParts),
+        coatLapelsGeo: mergeParts(lapelParts),
+        coatLapelGoldTrimGeo: mergeParts(lapelGoldParts),
+        coatButtonsGeo: mergeParts(btnParts),
+        coatSkirtWrapGeo: coatSkirt.skirtWrapGeo,
+        coatFrontHemEdgesGeo: coatSkirt.frontEdgesGeo,
+        capeShoulderGeo: buildMerlinShoulderCapeletGeo(),
+        capeBackCloakGeo: buildMerlinBackCloakGeo(),
+        shoulderCapGeo: new THREE.SphereGeometry(0.062, 10, 8),
+        armUpperGeo: createTaperedLimbGeo({
+            length: 0.23, radiusTop: 0.068, radiusMid: 0.074, radiusBot: 0.078, midFraction: 0.5, segments: 10,
+        }),
+        armForearmGeo: createTaperedLimbGeo({
+            length: 0.23, radiusTop: 0.078, radiusMid: 0.082, radiusBot: 0.088, midFraction: 0.55, segments: 10,
+        }),
+        cuffGoldDiamondLeftGeo: buildCuffDiamonds(1),
+        cuffGoldDiamondRightGeo: buildCuffDiamonds(-1),
+        gloveHandGeo: new THREE.BoxGeometry(0.092, 0.094, 0.092),
+        thighPantsGeo: createTaperedLimbGeo({
+            length: 0.44, radiusTop: 0.094, radiusMid: 0.092, radiusBot: 0.088, midFraction: 0.5, segments: 8,
+        }),
+        shinPantsGeo: createTaperedLimbGeo({
+            length: 0.15, radiusTop: 0.088, radiusMid: 0.087, radiusBot: 0.086, midFraction: 0.5, segments: 8,
+        }),
+        bootShaftGeo: createTaperedLimbGeo({
+            length: 0.27, radiusTop: 0.104, radiusMid: 0.098, radiusBot: 0.092, midFraction: 0.45, segments: 8,
+        }),
+        bootCuffGeo: new THREE.CylinderGeometry(0.112, 0.104, 0.068, 8),
+        bootFootGeo: buildSleekBootFootGeo(),
+        bootSoleGeo: new THREE.BoxGeometry(0.188, 0.052, 0.326),
+    };
 }
 
-function buildMerlinSignatureWand(mats: MerlinMaterialPalette): {
-    root: THREE.Group;
-    sparkles: THREE.Points;
-} {
-    const root = new THREE.Group();
-    root.name = 'SkinSignatureWeapon_merlin_staff';
-
-    const wandPoseGroup = new THREE.Group();
-    wandPoseGroup.name = 'MerlinWandDiagonalPivot';
-    wandPoseGroup.rotation.set(0.95, 0.0, 0.58);
-
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.020, 0.44, 8), mats.wandShaftMat);
-    shaft.position.y = 0.19;
-
-    const gripRing = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.028, 8), mats.brassGoldMat);
-    gripRing.position.y = 0.025;
-
-    const tipCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.016, 0.030, 8), mats.brassGoldMat);
-    tipCollar.position.y = 0.40;
-
-    const tipCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), mats.wandTipMat);
-    tipCrystal.scale.set(0.95, 1.25, 0.95);
-    tipCrystal.position.y = 0.435;
-    tipCrystal.userData.spinSpeed = 2.4;
-    tipCrystal.userData.pulseEmissive = true;
-    tipCrystal.userData.baseEmissive = 1.4;
-
-    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.021, 0), mats.brassGoldMat);
-    pommel.position.y = -0.04;
-
-    const sparkles = buildMerlinWandSparkles(mats);
-
-    wandPoseGroup.add(shaft, gripRing, tipCollar, tipCrystal, pommel, sparkles);
-    root.add(wandPoseGroup);
-    disableMeshShadows(root);
-    return { root, sparkles };
+function getMerlinGeometries(): MerlinGeometryPalette {
+    if (!cachedMerlinGeometries) cachedMerlinGeometries = createMerlinGeometries();
+    return cachedMerlinGeometries;
 }
 
 function buildMerlinWandSparkles(mats: MerlinMaterialPalette): THREE.Points {
@@ -1306,24 +1478,15 @@ function buildMerlinWandSparkles(mats: MerlinMaterialPalette): THREE.Points {
 
     for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2;
-        const radius = 0.055 + (i % 4) * 0.042;
+        const radius = 0.050 + (i % 4) * 0.038;
         const bx = Math.cos(angle) * radius;
-        const by = 0.42 + ((i % 5) - 2) * 0.050;
+        const by = 0.42 + ((i % 5) - 2) * 0.048;
         const bz = Math.sin(angle) * radius;
 
-        positions[i * 3 + 0] = bx;
-        positions[i * 3 + 1] = by;
-        positions[i * 3 + 2] = bz;
-
-        baseOffsets[i * 4 + 0] = bx;
-        baseOffsets[i * 4 + 1] = by;
-        baseOffsets[i * 4 + 2] = bz;
-        baseOffsets[i * 4 + 3] = i * 0.62;
-
+        positions.set([bx, by, bz], i * 3);
+        baseOffsets.set([bx, by, bz, i * 0.62], i * 4);
         const col = i % 3 === 0 ? gold : i % 3 === 1 ? violet : starWhite;
-        colors[i * 3 + 0] = col.r;
-        colors[i * 3 + 1] = col.g;
-        colors[i * 3 + 2] = col.b;
+        colors.set([col.r, col.g, col.b], i * 3);
     }
 
     const geo = new THREE.BufferGeometry();
@@ -1338,6 +1501,41 @@ function buildMerlinWandSparkles(mats: MerlinMaterialPalette): THREE.Points {
     return points;
 }
 
+function buildMerlinSignatureWand(mats: MerlinMaterialPalette): {
+    root: THREE.Group;
+    sparkles: THREE.Points;
+} {
+    const root = new THREE.Group();
+    root.name = 'SkinSignatureWeapon_merlin_staff';
+
+    const wandPoseGroup = new THREE.Group();
+    wandPoseGroup.name = 'MerlinWandDiagonalPivot';
+    wandPoseGroup.rotation.set(0.98, 0.04, 0.56);
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.016, 0.44, 8), mats.wandShaftMat);
+    shaft.position.y = 0.19;
+    const gripRing = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.024, 8), mats.brassGoldMat);
+    gripRing.position.y = 0.025;
+    const tipCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.013, 0.026, 8), mats.brassGoldMat);
+    tipCollar.position.y = 0.40;
+
+    const tipCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), mats.wandTipMat);
+    tipCrystal.scale.set(0.95, 1.25, 0.95);
+    tipCrystal.position.y = 0.435;
+    tipCrystal.userData.spinSpeed = 2.4;
+    tipCrystal.userData.pulseEmissive = true;
+    tipCrystal.userData.baseEmissive = 1.35;
+
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), mats.brassGoldMat);
+    pommel.position.y = -0.04;
+
+    const sparkles = buildMerlinWandSparkles(mats);
+    wandPoseGroup.add(shaft, gripRing, tipCollar, tipCrystal, pommel, sparkles);
+    root.add(wandPoseGroup);
+    disableMeshShadows(root);
+    return { root, sparkles };
+}
+
 export function buildMerlinDetailedSkinModel(tier: number = 1): PlayerMeshObjects {
     const group = new THREE.Group();
     group.name = 'MerlinSkinRoot';
@@ -1345,7 +1543,7 @@ export function buildMerlinDetailedSkinModel(tier: number = 1): PlayerMeshObject
     const mats = getMerlinMaterials();
     const geos = getMerlinGeometries();
 
-    // 1. Torso Rompi Wajik V-Cut + Mantel Zaitun Berlis Emas + Rok Mantel Melingkar
+    // 1. Torso Rompi Wajik + Mantel Zaitun Gelap Bebas Clipping + Syal Rumbai + Dasi Kupu-Kupu
     const vestSlotMats = [
         mats.vestSolidMat,
         mats.vestSolidMat,
@@ -1362,134 +1560,157 @@ export function buildMerlinDetailedSkinModel(tier: number = 1): PlayerMeshObject
     body.castShadow = true;
     group.add(body);
 
-    const vestVPoint = new THREE.Mesh(geos.vestVPointGeo, mats.vestSolidMat);
     const pelvisPants = new THREE.Mesh(geos.pelvisPantsGeo, mats.pantsPlaidMat);
     pelvisPants.position.set(0, -0.28, 0);
-    body.add(vestVPoint, pelvisPants);
 
     const coatLeft = new THREE.Mesh(geos.coatLeftPanelGeo, mats.coatOliveMat);
     const coatRight = new THREE.Mesh(geos.coatRightPanelGeo, mats.coatOliveMat);
-    const coatBack = new THREE.Mesh(geos.coatBackPanelGeo, mats.coatOliveMat);
-    const coatLapels = new THREE.Mesh(geos.coatLapelsGeo, mats.coatOliveTrimMat);
-    const coatLapelGoldTrim = new THREE.Mesh(geos.coatLapelGoldTrimGeo, mats.brassGoldMat);
-    const coatButtons = new THREE.Mesh(geos.coatButtonsGeo, mats.brassGoldMat);
     coatLeft.castShadow = true;
     coatRight.castShadow = true;
-    body.add(coatLeft, coatRight, coatBack, coatLapels, coatLapelGoldTrim, coatButtons);
 
     const coatSkirtWrap = new THREE.Mesh(geos.coatSkirtWrapGeo, mats.coatSkirtMat);
-    coatSkirtWrap.position.set(0, -0.48, 0);
+    coatSkirtWrap.position.set(0, -0.49, 0);
     coatSkirtWrap.castShadow = true;
-    const coatFrontEdges = new THREE.Mesh(geos.coatFrontHemEdgesGeo, mats.coatOliveTrimMat);
-    body.add(coatSkirtWrap, coatFrontEdges);
+
+    const coatFrontEdges = new THREE.Mesh(geos.coatFrontHemEdgesGeo, mats.coatOliveDarkMat);
+    coatFrontEdges.position.set(0, -0.49, 0);
 
     const capeShoulder = new THREE.Mesh(geos.capeShoulderGeo, mats.capeShoulderMat);
     capeShoulder.position.set(0, 0.168, -0.008);
     capeShoulder.castShadow = true;
 
-    const scarfCollar = new THREE.Mesh(geos.scarfCollarGeo, mats.scarfMat);
-    scarfCollar.position.set(0, 0.228, 0.004);
+    const highCollarOuter = new THREE.Mesh(geos.highCollarGeo, mats.collarOuterMat);
+    highCollarOuter.position.set(0, 0.258, -0.006);
+
+    const shirtCollarRing = new THREE.Mesh(geos.shirtCollarRingGeo, mats.shirtCollarMat);
+    shirtCollarRing.position.set(0, 0.280, 0.002);
+
+    // Syal tersampir utuh di atas garis jaket (y = 0.226 & 0.248) -> tidak lagi terpotong kain jaket!
     const scarfLowerFold = new THREE.Mesh(geos.scarfLowerFoldGeo, mats.scarfMat);
     scarfLowerFold.rotation.x = Math.PI * 0.5;
-    scarfLowerFold.position.set(0, 0.222, 0.010);
-    scarfLowerFold.scale.set(1.08, 0.96, 1.0);
+    scarfLowerFold.position.set(0, 0.224, 0.016);
+    scarfLowerFold.scale.set(1.06, 0.98, 0.94);
+
     const scarfMainRing = new THREE.Mesh(geos.scarfMainRingGeo, mats.scarfMat);
     scarfMainRing.rotation.x = Math.PI * 0.5;
-    scarfMainRing.position.set(0, 0.256, 0.008);
-    scarfMainRing.scale.set(1.04, 0.96, 0.94);
+    scarfMainRing.position.set(0, 0.248, 0.012);
+    scarfMainRing.scale.set(1.02, 0.96, 0.90);
 
-    body.add(capeShoulder, scarfCollar, scarfLowerFold, scarfMainRing);
+    const bowCravat = new THREE.Mesh(geos.bowCravatGeo, mats.bowCravatMat);
+    bowCravat.position.set(0, 0.284, 0.084);
 
-    // 2. Jubah Panjang Belakang Cokelat Bermotif Zigzag Emas-Merah
-    const cape = new THREE.Mesh(geos.capeBackCloakGeo, mats.capeBackMat);
+    body.add(
+        new THREE.Mesh(geos.vestVPointGeo, mats.vestSolidMat),
+        pelvisPants,
+        coatLeft,
+        coatRight,
+        new THREE.Mesh(geos.coatBackPanelGeo, mats.coatOliveMat),
+        new THREE.Mesh(geos.coatPocketFlapsGeo, mats.coatOliveDarkMat),
+        new THREE.Mesh(geos.coatLapelsGeo, mats.coatOliveDarkMat),
+        new THREE.Mesh(geos.coatLapelGoldTrimGeo, mats.brassGoldMat),
+        new THREE.Mesh(geos.coatButtonsGeo, mats.brassGoldMat),
+        coatSkirtWrap,
+        coatFrontEdges,
+        capeShoulder,
+        highCollarOuter,
+        shirtCollarRing,
+        scarfLowerFold,
+        scarfMainRing,
+        new THREE.Mesh(geos.scarfFringesGeo, mats.scarfMat),
+        bowCravat
+    );
+
+    // 2. Jubah Belakang 2 Sisi (Luar: Arang-Kelabu | Dalam: Krem-Gading Bergigi Burgundy)
+    const cape = new THREE.Mesh(geos.capeBackCloakGeo, mats.capeOuterMat);
     cape.name = 'MerlinCloak';
     cape.position.set(0, 1.48, -0.095);
     cape.rotation.x = 0.02;
     cape.castShadow = true;
+    const capeInnerLining = new THREE.Mesh(geos.capeBackCloakGeo, mats.capeInnerMat);
+    capeInnerLining.position.z = 0.004;
+    cape.add(capeInnerLining);
     group.add(cape);
 
-    // 3. Head Group
+    // 3. Head Group (Wajah Tirus Aristokrat + Rambut Hitam S-Flick + Topi Silinder Presisi)
     const headGroup = new THREE.Group();
     headGroup.name = 'MerlinHeadGroup';
-    headGroup.position.set(0, 1.745, 0);
-    headGroup.userData.basePos = new THREE.Vector3(0, 1.745, 0);
+    headGroup.position.set(0, 1.740, 0);
+    headGroup.userData.basePos = new THREE.Vector3(0, 1.740, 0);
     headGroup.userData.defaultPos = headGroup.userData.basePos.clone();
 
     const headMesh = new THREE.Mesh(geos.headGeo, mats.headSlotMaterials);
     headMesh.name = 'MerlinHead';
+    const neckMesh = new THREE.Mesh(geos.neckGeo, mats.neckSkinMat);
+    neckMesh.position.set(0, -0.154, 0);
     disableMeshShadows(headMesh);
-    headGroup.add(headMesh);
-
-    const neckMesh = new THREE.Mesh(geos.neckGeo, mats.skinMat);
-    neckMesh.position.set(0, -0.155, 0);
     disableMeshShadows(neckMesh);
-    headGroup.add(neckMesh);
+    headGroup.add(headMesh, neckMesh);
 
-    const hairCrown = new THREE.Mesh(geos.hairCrownGeo, mats.hairSoftMat);
-    hairCrown.position.set(0, 0.082, -0.006);
-    const hairInnerWrap = new THREE.Mesh(geos.hairInnerWrapGeo, mats.hairInnerMat);
-    hairInnerWrap.position.set(0, -0.024, -0.004);
-    const hairBangs = new THREE.Mesh(geos.hairBangsGeo, mats.hairSoftMat);
-    const hairSideSpikes = new THREE.Mesh(geos.hairSideSpikesGeo, mats.hairMainMat);
-    disableMeshShadows(hairCrown);
-    disableMeshShadows(hairInnerWrap);
-    disableMeshShadows(hairBangs);
-    disableMeshShadows(hairSideSpikes);
-    headGroup.add(hairCrown, hairInnerWrap, hairBangs, hairSideSpikes);
+    const hairCrown = new THREE.Mesh(geos.hairCrownGeo, mats.hairMainMat);
+    hairCrown.position.set(0, 0.068, -0.004);
+    const hairSideHeadWrap = new THREE.Mesh(geos.hairSideHeadWrapGeo, mats.hairInnerMat);
+    hairSideHeadWrap.position.set(0, -0.006, -0.004);
+    const hairBangsMain = new THREE.Mesh(geos.hairBangsMainGeo, mats.hairMainMat);
+    const hairBangsHighlight = new THREE.Mesh(geos.hairBangsHighlightGeo, mats.hairHighlightMat);
+    const hairSideMain = new THREE.Mesh(geos.hairSideMainGeo, mats.hairMainMat);
+    const hairSideHighlight = new THREE.Mesh(geos.hairSideHighlightGeo, mats.hairHighlightMat);
+    [hairCrown, hairSideHeadWrap, hairBangsMain, hairBangsHighlight, hairSideMain, hairSideHighlight].forEach((m) => {
+        disableMeshShadows(m);
+        headGroup.add(m);
+    });
 
     const hairGroup = new THREE.Group();
     hairGroup.name = 'MerlinBackHair';
-    hairGroup.position.set(0, 0.005, -0.118);
-    const hairBack = new THREE.Mesh(geos.hairBackSpikesGeo, mats.hairMainMat);
-    disableMeshShadows(hairBack);
-    hairGroup.add(hairBack);
+    hairGroup.position.set(0, 0.005, -0.114);
+    const hairBackMain = new THREE.Mesh(geos.hairBackMainGeo, mats.hairMainMat);
+    const hairBackHighlight = new THREE.Mesh(geos.hairBackHighlightGeo, mats.hairHighlightMat);
+    disableMeshShadows(hairBackMain);
+    disableMeshShadows(hairBackHighlight);
+    hairGroup.add(hairBackMain, hairBackHighlight);
     headGroup.add(hairGroup);
 
     const hatGroup = new THREE.Group();
     hatGroup.name = 'MerlinTopHat';
-    hatGroup.position.set(0, 0.098, -0.006);
-    hatGroup.rotation.set(-0.02, 0, 0);
+    hatGroup.position.set(0, 0.082, -0.006);
+    hatGroup.rotation.set(-0.024, 0, 0.018);
 
-    const hatBrim = new THREE.Mesh(geos.hatBrimGeo, mats.hatBrimMat);
     const hatCrown = new THREE.Mesh(geos.hatCrownGeo, mats.hatCrownMat);
-    hatCrown.position.y = 0.176;
-
+    hatCrown.position.y = 0.158;
     const hatBand = new THREE.Mesh(geos.hatBandGeo, mats.hatBandMat);
-    hatBand.position.y = 0.048;
+    hatBand.position.y = 0.042;
+    const hatBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.038, 0.036), mats.brassGoldMat);
+    hatBuckle.position.set(0.200, 0.042, 0.038);
 
-    const featherMain = new THREE.Mesh(geos.hatFeatherMainGeo, mats.featherMat);
-    featherMain.position.set(0.228, 0.218, -0.002);
-    featherMain.rotation.set(-0.15, 0.14, -0.38);
-
-    const featherSub = new THREE.Mesh(geos.hatFeatherSubGeo, mats.featherAccentMat);
-    featherSub.position.set(0.214, 0.170, -0.036);
-    featherSub.rotation.set(-0.30, 0.20, -0.48);
-
-    hatGroup.add(hatBrim, hatCrown, hatBand, featherMain, featherSub);
+    hatGroup.add(
+        new THREE.Mesh(geos.hatBrimGeo, mats.hatBrimMat),
+        hatCrown,
+        hatBand,
+        hatBuckle,
+        new THREE.Mesh(geos.hatPlumeMainGeo, mats.featherMainMat),
+        new THREE.Mesh(geos.hatPlumeLightGeo, mats.featherLightMat),
+        new THREE.Mesh(geos.hatPlumeDeepGeo, mats.featherDeepMat)
+    );
     disableMeshShadows(hatGroup);
     headGroup.add(hatGroup);
-
     group.add(headGroup);
 
-    // 4. Lengan Mantel Zaitun + Tutup Bahu Cokelat Bebas Clipping + Sarung Tangan Putih
+    // 4. Lengan Mantel Zaitun Gelap + Sarung Tangan Putih
     const buildMerlinArm = (isLeft: boolean) => {
         const sign = isLeft ? 1 : -1;
-        const armX = 0.258 * sign;
+        const armX = 0.246 * sign;
         const arm = new THREE.Group();
         arm.name = isLeft ? 'MerlinLeftArm' : 'MerlinRightArm';
-        arm.position.set(armX, 1.440, 0.004);
-        arm.rotation.z = isLeft ? 0.11 : -0.18;
-        arm.rotation.x = isLeft ? 0.0 : -0.12;
-        arm.userData.basePos = new THREE.Vector3(armX, 1.440, 0.004);
+        arm.position.set(armX, 1.430, 0.004);
+        arm.rotation.z = isLeft ? 0.10 : -0.18;
+        arm.rotation.x = isLeft ? 0.0 : -0.14;
+        arm.userData.basePos = new THREE.Vector3(armX, 1.430, 0.004);
         arm.userData.defaultPos = arm.userData.basePos.clone();
 
         const shoulderCap = new THREE.Mesh(geos.shoulderCapGeo, mats.capeShoulderMat);
-        shoulderCap.position.set(-0.012 * sign, -0.002, 0);
-        const armCapeCap = new THREE.Mesh(geos.armCapeCapGeo, mats.capeShoulderMat);
-        armCapeCap.castShadow = true;
+        shoulderCap.position.set(-0.014 * sign, -0.008, 0);
         const upperSleeve = new THREE.Mesh(geos.armUpperGeo, mats.coatOliveMat);
         upperSleeve.castShadow = true;
-        arm.add(shoulderCap, armCapeCap, upperSleeve);
+        arm.add(shoulderCap, upperSleeve);
 
         const forearm = new THREE.Group();
         forearm.position.set(0, -0.226, 0);
@@ -1536,7 +1757,7 @@ export function buildMerlinDetailedSkinModel(tier: number = 1): PlayerMeshObject
     skinSignatureWeapon.visible = true;
     rightHand.add(skinSignatureWeapon);
 
-    // 5. Kaki Celana Kotak-Kotak & Sepatu Bot Cokelat Kokoh (alas tepat di y = 0.000)
+    // 5. Kaki Celana Kotak-Kotak Abu & Sepatu Bot Cokelat Gelap (alas di y = 0.000)
     const buildMerlinLeg = (posX: number, isLeft: boolean): { leg: THREE.Group; knee: THREE.Group } => {
         const leg = new THREE.Group();
         leg.position.set(posX, 0.94, 0);
@@ -1553,17 +1774,13 @@ export function buildMerlinDetailedSkinModel(tier: number = 1): PlayerMeshObject
 
         const upperShinPants = new THREE.Mesh(geos.shinPantsGeo, mats.pantsPlaidMat);
         upperShinPants.castShadow = true;
-
         const bootCuff = new THREE.Mesh(geos.bootCuffGeo, mats.bootCuffMat);
         bootCuff.position.set(0, -0.140, 0);
-
         const bootShaft = new THREE.Mesh(geos.bootShaftGeo, mats.bootLeatherMat);
         bootShaft.position.set(0, -0.140, 0);
         bootShaft.castShadow = true;
-
         const bootFoot = new THREE.Mesh(geos.bootFootGeo, mats.bootLeatherMat);
         bootFoot.position.set(0, -0.405, 0.048);
-
         const sole = new THREE.Mesh(geos.bootSoleGeo, mats.bootSoleMat);
         sole.position.set(0, -0.473, 0.048);
         sole.receiveShadow = true;

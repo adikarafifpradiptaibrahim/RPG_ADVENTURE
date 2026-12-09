@@ -45,11 +45,11 @@ function buildSculpted3DRibbonGeo(opts: {
         'centripetal',
         0.5
     );
-    const rings = opts.tubularSegments ?? 10;
+    const rings = opts.tubularSegments ?? 12;
     const radialSegs = 6;
-    const rootScale = opts.rootScale ?? 0.84;
+    const rootScale = opts.rootScale ?? 0.86;
     const peakPos = opts.peakPos ?? 0.28;
-    const taperExp = opts.taperExp ?? 1.08;
+    const taperExp = opts.taperExp ?? 0.96;
     const minTipScale = opts.minTipScale ?? 0.04;
 
     const refOut = new THREE.Vector3(...opts.outDir).normalize();
@@ -68,8 +68,8 @@ function buildSculpted3DRibbonGeo(opts: {
         [0.58, 0.84],
         [-0.58, 0.84],
         [-1.0, 0.0],
-        [-0.58, -0.70],
-        [0.58, -0.70],
+        [-0.58, -0.68],
+        [0.58, -0.68],
     ];
 
     for (let r = 0; r <= rings; r++) {
@@ -84,9 +84,9 @@ function buildSculpted3DRibbonGeo(opts: {
 
         const scaleW =
             t < peakPos
-                ? THREE.MathUtils.lerp(rootScale, 1.08, t / peakPos)
-                : Math.max(minTipScale, 1.08 * Math.pow(1.0 - (t - peakPos) / (1.0 - peakPos), taperExp));
-        const scaleT = Math.max(minTipScale, scaleW * (1.0 - 0.18 * t));
+                ? THREE.MathUtils.lerp(rootScale, 1.06, t / peakPos)
+                : Math.max(minTipScale, 1.06 * Math.pow(1.0 - (t - peakPos) / (1.0 - peakPos), taperExp));
+        const scaleT = Math.max(minTipScale, scaleW * (1.0 - 0.20 * t));
 
         const halfW = opts.width * 0.5 * scaleW;
         const halfT = opts.thickness * 0.5 * scaleT;
@@ -129,14 +129,11 @@ function buildSculpted3DRibbonGeo(opts: {
     return geo;
 }
 
-/**
- * Kepala 3D bangsawan proporsional (lebih seimbang, tidak memanjang):
- * tulang pipi tirus, dagu V tegas, dan hidung 3D mungil.
- */
+/** Kepala bangsawan V-line ramping & tajam khas poster Bernadette Gustav */
 function createBernadetteSculptedHeadGeo(): THREE.BufferGeometry {
-    const hx = 0.125;
-    const hy = 0.140;
-    const hz = 0.122;
+    const hx = 0.122;
+    const hy = 0.135;
+    const hz = 0.120;
     const geo = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2, 12, 12, 12);
     const pos = geo.attributes.position as THREE.BufferAttribute;
 
@@ -159,27 +156,33 @@ function createBernadetteSculptedHeadGeo(): THREE.BufferGeometry {
             z *= dome;
         }
 
-        if (ny < 0.05) x *= 1.0 - 0.12 * ((0.05 - ny) / 1.05);
-        if (ny < -0.12) {
-            const tJaw = (-0.12 - ny) / 0.88;
-            x *= 1.0 - 0.46 * Math.pow(tJaw, 1.34);
+        if (ny < 0.06) x *= 1.0 - 0.12 * ((0.06 - ny) / 1.06);
+        if (ny < -0.10) {
+            const tJaw = (-0.10 - ny) / 0.90;
+            x *= 1.0 - 0.48 * Math.pow(tJaw, 1.32);
             if (nz > 0) {
-                const centerW = Math.exp(-Math.pow(nx / 0.48, 2));
-                z *= 1.0 - 0.22 * Math.pow(tJaw, 1.45) * (1.0 - 0.42 * centerW);
-                y -= 0.009 * Math.pow(tJaw, 1.9) * centerW;
+                const centerW = Math.exp(-Math.pow(nx / 0.46, 2));
+                z *= 1.0 - 0.24 * Math.pow(tJaw, 1.46) * (1.0 - 0.42 * centerW);
+                y -= 0.009 * Math.pow(tJaw, 1.85) * centerW;
             } else {
-                z *= 1.0 - 0.30 * Math.pow(tJaw, 1.28);
+                z *= 1.0 - 0.32 * Math.pow(tJaw, 1.28);
+            }
+            if (ny < -0.74) {
+                const tBot = (-0.74 - ny) / 0.26;
+                const underPull = 1.0 - 0.16 * tBot * tBot;
+                x *= underPull;
+                z *= underPull;
             }
         }
 
         if (nz > 0.55) {
             const fw = (nz - 0.55) / 0.45;
             z += 0.011 * (1.0 - nx * nx * 0.85) * (1.0 - ny * ny * 0.40) * fw;
-            const noseX = Math.exp(-Math.pow(nx / 0.13, 2));
+            const noseX = Math.exp(-Math.pow(nx / 0.12, 2));
             const noseY = Math.exp(-Math.pow((ny + 0.38) / 0.14, 2));
             const bridgeY =
-                ny > -0.38 && ny < -0.10 ? Math.exp(-Math.pow(nx / 0.11, 2)) * ((ny + 0.38) / 0.28) * 0.42 : 0;
-            z += (0.012 * noseX * noseY + 0.0045 * bridgeY) * fw;
+                ny > -0.38 && ny < -0.08 ? Math.exp(-Math.pow(nx / 0.10, 2)) * ((ny + 0.38) / 0.30) * 0.45 : 0;
+            z += (0.013 * noseX * noseY + 0.005 * bridgeY) * fw;
         }
 
         pos.setXYZ(i, x, y, z);
@@ -189,53 +192,48 @@ function createBernadetteSculptedHeadGeo(): THREE.BufferGeometry {
     return geo;
 }
 
-/**
- * Tekstur wajah 512x512 Bernadette Gustav:
- * mata ungu ametis tajam, alis tegas, bayangan rahang bawah halus, serta bibir mawar berwibawa.
- */
+/** Wajah 512x512 tajam berwibawa khas poster Wanted Bernadette Gustav */
 function createBernadetteFaceTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#f2cfb5';
+    ctx.fillStyle = '#f0cab0';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Bayangan lembut pinggiran topi tricorne & poni di dahi atas
-    const hatShade = ctx.createLinearGradient(0, 0, 0, 210);
-    hatShade.addColorStop(0, 'rgba(62, 32, 16, 0.34)');
-    hatShade.addColorStop(0.55, 'rgba(98, 56, 36, 0.10)');
-    hatShade.addColorStop(1, 'rgba(242, 207, 181, 0)');
+    const hatShade = ctx.createLinearGradient(0, 0, 0, 214);
+    hatShade.addColorStop(0, 'rgba(54, 28, 16, 0.36)');
+    hatShade.addColorStop(0.55, 'rgba(92, 52, 34, 0.11)');
+    hatShade.addColorStop(1, 'rgba(240, 202, 176, 0)');
     ctx.fillStyle = hatShade;
-    ctx.fillRect(0, 0, 512, 210);
+    ctx.fillRect(0, 0, 512, 214);
 
-    // Kontur pencahayaan wajah & teduh halus di tepi rahang/dagu bawah
-    const faceGlow = ctx.createRadialGradient(256, 286, 84, 256, 300, 286);
-    faceGlow.addColorStop(0, 'rgba(255, 244, 234, 0.32)');
-    faceGlow.addColorStop(0.62, 'rgba(242, 207, 181, 0)');
-    faceGlow.addColorStop(1, 'rgba(150, 92, 68, 0.36)');
+    const faceGlow = ctx.createRadialGradient(256, 284, 80, 256, 298, 280);
+    faceGlow.addColorStop(0, 'rgba(255, 244, 236, 0.32)');
+    faceGlow.addColorStop(0.60, 'rgba(240, 202, 176, 0)');
+    faceGlow.addColorStop(1, 'rgba(146, 88, 66, 0.38)');
     ctx.fillStyle = faceGlow;
     ctx.fillRect(0, 0, 512, 512);
 
     const chinEdgeShade = ctx.createLinearGradient(0, 452, 0, 512);
-    chinEdgeShade.addColorStop(0, 'rgba(136, 78, 56, 0)');
-    chinEdgeShade.addColorStop(1, 'rgba(136, 78, 56, 0.34)');
+    chinEdgeShade.addColorStop(0, 'rgba(132, 74, 54, 0)');
+    chinEdgeShade.addColorStop(1, 'rgba(132, 74, 54, 0.34)');
     ctx.fillStyle = chinEdgeShade;
     ctx.fillRect(0, 452, 512, 60);
 
     const drawBlush = (cx: number, cy: number) => {
         const blush = ctx.createRadialGradient(cx, cy, 4, cx, cy, 44);
-        blush.addColorStop(0, 'rgba(228, 114, 124, 0.24)');
-        blush.addColorStop(0.56, 'rgba(236, 140, 146, 0.09)');
-        blush.addColorStop(1, 'rgba(236, 140, 146, 0)');
+        blush.addColorStop(0, 'rgba(226, 108, 122, 0.25)');
+        blush.addColorStop(0.56, 'rgba(236, 138, 146, 0.09)');
+        blush.addColorStop(1, 'rgba(236, 138, 146, 0)');
         ctx.fillStyle = blush;
         ctx.beginPath();
         ctx.ellipse(cx, cy, 44, 16, 0, 0, Math.PI * 2);
         ctx.fill();
     };
-    drawBlush(110, 348);
-    drawBlush(402, 348);
+    drawBlush(114, 346);
+    drawBlush(398, 346);
 
     const drawCaptainAmethystEye = (cx: number, isRight: boolean) => {
         const dir = isRight ? 1 : -1;
@@ -243,129 +241,128 @@ function createBernadetteFaceTexture(): THREE.CanvasTexture {
 
         ctx.save();
         ctx.beginPath();
-        ctx.moveTo(cx - 68 * dir, cy + 7);
-        ctx.bezierCurveTo(cx - 34 * dir, cy - 32, cx + 34 * dir, cy - 32, cx + 74 * dir, cy - 12);
-        ctx.bezierCurveTo(cx + 50 * dir, cy + 29, cx - 28 * dir, cy + 29, cx - 68 * dir, cy + 7);
+        ctx.moveTo(cx - 72 * dir, cy + 8);
+        ctx.bezierCurveTo(cx - 36 * dir, cy - 34, cx + 36 * dir, cy - 34, cx + 78 * dir, cy - 14);
+        ctx.bezierCurveTo(cx + 52 * dir, cy + 32, cx - 28 * dir, cy + 32, cx - 72 * dir, cy + 8);
         ctx.closePath();
 
-        const scleraGrad = ctx.createLinearGradient(cx, cy - 30, cx, cy + 28);
-        scleraGrad.addColorStop(0, '#bbc4da');
-        scleraGrad.addColorStop(0.34, '#ffffff');
-        scleraGrad.addColorStop(1, '#f2f5fc');
+        const scleraGrad = ctx.createLinearGradient(cx, cy - 32, cx, cy + 30);
+        scleraGrad.addColorStop(0, '#b9c3db');
+        scleraGrad.addColorStop(0.32, '#ffffff');
+        scleraGrad.addColorStop(1, '#f3f6fd');
         ctx.fillStyle = scleraGrad;
         ctx.fill();
         ctx.clip();
 
         const ix = cx - 2 * dir;
         const iy = cy + 2;
-        const irisGrad = ctx.createLinearGradient(ix, iy - 35, ix, iy + 35);
-        irisGrad.addColorStop(0, '#17043b');
-        irisGrad.addColorStop(0.34, '#521fad');
-        irisGrad.addColorStop(0.68, '#8d52ec');
-        irisGrad.addColorStop(1, '#e8d6ff');
+        const irisGrad = ctx.createLinearGradient(ix, iy - 38, ix, iy + 38);
+        irisGrad.addColorStop(0, '#180440');
+        irisGrad.addColorStop(0.32, '#5a22bc');
+        irisGrad.addColorStop(0.66, '#9c5ef5');
+        irisGrad.addColorStop(1, '#efe2ff');
         ctx.fillStyle = irisGrad;
         ctx.beginPath();
-        ctx.ellipse(ix, iy, 36, 35, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy, 39, 38, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = '#12032e';
-        ctx.lineWidth = 4.2;
+        ctx.strokeStyle = '#120330';
+        ctx.lineWidth = 4.4;
         ctx.beginPath();
-        ctx.ellipse(ix, iy, 36, 35, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy, 39, 38, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = '#0c0221';
+        ctx.fillStyle = '#0c0224';
         ctx.beginPath();
-        ctx.ellipse(ix, iy + 1, 14.5, 15.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy + 1, 15.5, 16.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(242, 224, 255, 0.90)';
+        ctx.fillStyle = 'rgba(244, 228, 255, 0.94)';
         ctx.beginPath();
-        ctx.ellipse(ix, iy + 18.5, 17.5, 6.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(ix, iy + 20, 19, 7.6, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = 'rgba(18, 5, 44, 0.36)';
-        ctx.fillRect(cx - 78, cy - 38, 156, 22);
+        ctx.fillStyle = 'rgba(18, 5, 44, 0.38)';
+        ctx.fillRect(cx - 82, cy - 40, 164, 24);
 
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(ix - 13, iy - 9.5, 8.6, 0, Math.PI * 2);
+        ctx.arc(ix - 14, iy - 10, 9.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(ix + 11.5, iy + 10, 4.0, 0, Math.PI * 2);
+        ctx.arc(ix + 12, iy + 10.5, 4.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
-        ctx.strokeStyle = '#1a0c0a';
-        ctx.lineWidth = 12.8;
+        ctx.strokeStyle = '#160a08';
+        ctx.lineWidth = 13.6;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 68 * dir, cy + 7);
-        ctx.bezierCurveTo(cx - 34 * dir, cy - 32, cx + 34 * dir, cy - 32, cx + 76 * dir, cy - 13);
+        ctx.moveTo(cx - 72 * dir, cy + 8);
+        ctx.bezierCurveTo(cx - 36 * dir, cy - 34, cx + 36 * dir, cy - 34, cx + 80 * dir, cy - 15);
         ctx.stroke();
 
-        ctx.lineWidth = 6.6;
+        ctx.lineWidth = 7.0;
         ctx.beginPath();
-        ctx.moveTo(cx + 68 * dir, cy - 13);
-        ctx.quadraticCurveTo(cx + 78 * dir, cy - 17, cx + 86 * dir, cy - 27);
+        ctx.moveTo(cx + 72 * dir, cy - 15);
+        ctx.quadraticCurveTo(cx + 84 * dir, cy - 20, cx + 92 * dir, cy - 31);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(66, 36, 38, 0.66)';
-        ctx.lineWidth = 3.4;
+        ctx.strokeStyle = 'rgba(66, 36, 38, 0.70)';
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
-        ctx.moveTo(cx - 32 * dir, cy + 25);
-        ctx.quadraticCurveTo(cx + 10 * dir, cy + 30, cx + 58 * dir, cy + 12);
+        ctx.moveTo(cx - 32 * dir, cy + 27);
+        ctx.quadraticCurveTo(cx + 10 * dir, cy + 33, cx + 62 * dir, cy + 12);
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(108, 60, 46, 0.70)';
+        ctx.strokeStyle = 'rgba(108, 60, 46, 0.72)';
         ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.moveTo(cx - 48 * dir, cy - 22);
-        ctx.quadraticCurveTo(cx, cy - 40, cx + 60 * dir, cy - 22);
+        ctx.moveTo(cx - 50 * dir, cy - 24);
+        ctx.quadraticCurveTo(cx, cy - 44, cx + 64 * dir, cy - 24);
         ctx.stroke();
 
-        ctx.strokeStyle = '#361709';
-        ctx.lineWidth = 8.4;
+        ctx.strokeStyle = '#331508';
+        ctx.lineWidth = 8.6;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 56 * dir, cy - 42);
-        ctx.quadraticCurveTo(cx + 8 * dir, cy - 62, cx + 70 * dir, cy - 48);
+        ctx.moveTo(cx - 58 * dir, cy - 45);
+        ctx.quadraticCurveTo(cx + 10 * dir, cy - 66, cx + 74 * dir, cy - 52);
         ctx.stroke();
     };
 
-    drawCaptainAmethystEye(140, false);
-    drawCaptainAmethystEye(372, true);
+    drawCaptainAmethystEye(142, false);
+    drawCaptainAmethystEye(370, true);
 
-    ctx.fillStyle = 'rgba(146, 88, 64, 0.46)';
+    ctx.fillStyle = 'rgba(144, 86, 62, 0.50)';
     ctx.beginPath();
     ctx.moveTo(254, 312);
-    ctx.lineTo(246, 358);
-    ctx.lineTo(259, 360);
+    ctx.lineTo(246, 360);
+    ctx.lineTo(259, 362);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255, 246, 236, 0.58)';
+    ctx.fillStyle = 'rgba(255, 246, 236, 0.62)';
     ctx.beginPath();
-    ctx.ellipse(258, 350, 3.8, 7.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(258, 352, 3.8, 7.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Bibir mawar lebih berisi & tegas dengan lengkung percaya diri
-    ctx.fillStyle = 'rgba(196, 78, 92, 0.56)';
+    ctx.fillStyle = 'rgba(194, 72, 88, 0.56)';
     ctx.beginPath();
-    ctx.ellipse(256, 412, 38, 11.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(256, 412, 39, 11.4, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = '#6c1f29';
+    ctx.strokeStyle = '#661b26';
     ctx.lineWidth = 6.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(212, 410);
-    ctx.bezierCurveTo(240, 417, 272, 416, 302, 404);
+    ctx.moveTo(210, 412);
+    ctx.bezierCurveTo(240, 419, 274, 418, 304, 403);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255, 236, 238, 0.62)';
+    ctx.fillStyle = 'rgba(255, 238, 240, 0.66)';
     ctx.beginPath();
-    ctx.ellipse(256, 418, 15, 3.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(256, 418, 16, 3.2, 0, 0, Math.PI * 2);
     ctx.fill();
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -383,7 +380,7 @@ function createBlousePleatTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#f4f6fa';
     ctx.fillRect(0, 0, 128, 128);
     for (let x = 8; x < 128; x += 14) {
-        ctx.fillStyle = 'rgba(130, 144, 166, 0.24)';
+        ctx.fillStyle = 'rgba(130, 144, 166, 0.26)';
         ctx.fillRect(x, 0, 3, 128);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
         ctx.fillRect(x + 3, 0, 3, 128);
@@ -394,40 +391,148 @@ function createBlousePleatTexture(): THREE.CanvasTexture {
     return tex;
 }
 
+/** Tekstur ekor mantel dengan sulur baroque emas halus dan garis tepi ganda */
 function createBernadetteCoatTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 256;
     const ctx = canvas.getContext('2d')!;
+
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#8f5226');
-    grad.addColorStop(0.55, '#7e4620');
-    grad.addColorStop(1, '#6b3917');
+    grad.addColorStop(0, '#8d5126');
+    grad.addColorStop(0.55, '#7c451f');
+    grad.addColorStop(1, '#683816');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
 
     for (let x = 14; x < 256; x += 32) {
         ctx.fillStyle = 'rgba(255, 220, 175, 0.05)';
-        ctx.fillRect(x, 0, 8, 226);
+        ctx.fillRect(x, 0, 8, 214);
         ctx.fillStyle = 'rgba(32, 14, 4, 0.14)';
-        ctx.fillRect(x + 8, 0, 6, 226);
+        ctx.fillRect(x + 8, 0, 6, 214);
     }
 
-    ctx.strokeStyle = 'rgba(238, 200, 94, 0.68)';
-    ctx.lineWidth = 2.6;
-    for (let x = 16; x < 256; x += 32) {
+    // Sulur emas baroque halus di sepanjang tepi bawah ekor mantel
+    ctx.strokeStyle = 'rgba(244, 208, 102, 0.86)';
+    ctx.lineWidth = 1.8;
+    for (let x = 0; x < 256; x += 24) {
         ctx.beginPath();
-        ctx.arc(x, 228, 9, Math.PI, Math.PI * 2);
+        ctx.moveTo(x, 228);
+        ctx.bezierCurveTo(x + 6, 216, x + 12, 216, x + 12, 224);
+        ctx.bezierCurveTo(x + 12, 230, x + 18, 230, x + 24, 220);
         ctx.stroke();
+
+        ctx.fillStyle = '#f7d876';
+        ctx.beginPath();
+        ctx.arc(x + 12, 214, 1.8, 0, Math.PI * 2);
+        ctx.fill();
     }
-    ctx.fillStyle = '#e6bf54';
-    ctx.fillRect(0, 238, 256, 6);
-    ctx.fillStyle = '#b88b2e';
+
+    ctx.fillStyle = '#e8c156';
+    ctx.fillRect(0, 236, 256, 4);
+    ctx.fillStyle = '#582d10';
+    ctx.fillRect(0, 240, 256, 4);
+    ctx.fillStyle = '#d4a63c';
     ctx.fillRect(0, 244, 256, 12);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+}
+
+/**
+ * Tekstur mantel atas dengan sulaman baroque halus (fine acanthus scrollwork)
+ * dan jahitan piping emas tipis — menggantikan lingkaran besar yang sebelumnya terlalu tebal.
+ */
+function createBernadetteUpperCoatTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#965629');
+    grad.addColorStop(0.55, '#864b22');
+    grad.addColorStop(1, '#75401b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Shading jahitan putri (princess seam) halus
+    ctx.fillStyle = 'rgba(34, 14, 4, 0.16)';
+    ctx.fillRect(36, 0, 3, 256);
+    ctx.fillRect(217, 0, 3, 256);
+    ctx.fillRect(126, 0, 4, 256);
+
+    const drawBaroqueScrollEdge = (baseX: number, dir: number) => {
+        // Garis piping emas tipis sejajar bukaan mantel
+        ctx.fillStyle = 'rgba(242, 204, 96, 0.85)';
+        ctx.fillRect(baseX + (dir > 0 ? 18 : -20), 6, 2, 244);
+
+        // Sulur S baroque halus & titik filigri
+        ctx.strokeStyle = 'rgba(246, 212, 108, 0.90)';
+        ctx.lineWidth = 1.6;
+        for (let y = 16; y < 240; y += 22) {
+            ctx.beginPath();
+            ctx.moveTo(baseX + dir * 4, y);
+            ctx.bezierCurveTo(baseX + dir * 14, y + 2, baseX + dir * 15, y + 11, baseX + dir * 7, y + 12);
+            ctx.bezierCurveTo(baseX + dir * 15, y + 13, baseX + dir * 16, y + 20, baseX + dir * 6, y + 22);
+            ctx.stroke();
+
+            ctx.fillStyle = '#fae084';
+            ctx.beginPath();
+            ctx.arc(baseX + dir * 12, y + 6, 1.4, 0, Math.PI * 2);
+            ctx.arc(baseX + dir * 12, y + 17, 1.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    };
+    drawBaroqueScrollEdge(2, 1);
+    drawBaroqueScrollEdge(254, -1);
+
+    // Ornamen sulur emas kecil di punggung atas
+    ctx.strokeStyle = 'rgba(242, 204, 98, 0.56)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(96, 48);
+    ctx.quadraticCurveTo(128, 66, 160, 48);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+}
+
+function createCuffFiligreeTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#8b4e24';
+    ctx.fillRect(0, 0, 128, 64);
+
+    ctx.fillStyle = '#e8c156';
+    ctx.fillRect(0, 0, 128, 8);
+    ctx.fillRect(0, 56, 128, 8);
+
+    ctx.strokeStyle = 'rgba(246, 212, 106, 0.88)';
+    ctx.lineWidth = 1.8;
+    for (let x = 0; x < 128; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x + 2, 32);
+        ctx.bezierCurveTo(x + 8, 16, x + 16, 16, x + 22, 32);
+        ctx.bezierCurveTo(x + 16, 48, x + 8, 48, x + 2, 32);
+        ctx.stroke();
+        ctx.fillStyle = '#fae084';
+        ctx.beginPath();
+        ctx.arc(x + 12, 32, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
     return tex;
 }
@@ -439,8 +544,8 @@ function createWhiteSkirtPleatTexture(): THREE.CanvasTexture {
     const ctx = canvas.getContext('2d')!;
     const grad = ctx.createLinearGradient(0, 0, 0, 128);
     grad.addColorStop(0, '#e8eef5');
-    grad.addColorStop(0.6, '#f4f7fb');
-    grad.addColorStop(1, '#dce5f0');
+    grad.addColorStop(0.6, '#f6f9fd');
+    grad.addColorStop(1, '#dae4f0');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
 
@@ -519,16 +624,15 @@ function createBernadetteSparkTexture(): THREE.CanvasTexture {
 }
 
 function createBernadetteMaterials() {
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0xf2cfb5, emissive: 0xf2cfb5, emissiveIntensity: 0.14 });
-    // Warna leher sedikit lebih teduh agar bayangan bawah dagu (chin shadow) tampak alami
-    const neckSkinMat = new THREE.MeshLambertMaterial({ color: 0xdfb699, emissive: 0xdfb699, emissiveIntensity: 0.12 });
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xf0cab0, emissive: 0xf0cab0, emissiveIntensity: 0.09 });
+    const neckSkinMat = new THREE.MeshLambertMaterial({ color: 0xd9ad90, emissive: 0xd9ad90, emissiveIntensity: 0.08 });
     const faceTex = createBernadetteFaceTexture();
     const faceMat = new THREE.MeshLambertMaterial({
         color: 0xffffff,
         map: faceTex,
         emissive: 0xffffff,
         emissiveMap: faceTex,
-        emissiveIntensity: 0.16,
+        emissiveIntensity: 0.10,
     });
 
     return {
@@ -536,33 +640,39 @@ function createBernadetteMaterials() {
         neckSkinMat,
         headSlotMaterials: [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat] as THREE.Material[],
         hairMainMat: new THREE.MeshStandardMaterial({
-            color: 0x673a20, emissive: 0x2b150a, emissiveIntensity: 0.24, roughness: 0.54, metalness: 0.10, side: THREE.DoubleSide,
+            color: 0x65381e, emissive: 0x281308, emissiveIntensity: 0.22, roughness: 0.68, metalness: 0.04, side: THREE.DoubleSide,
         }),
         hairHighlightMat: new THREE.MeshStandardMaterial({
-            color: 0x824c2b, emissive: 0x361c0d, emissiveIntensity: 0.25, roughness: 0.48, metalness: 0.14, side: THREE.DoubleSide,
+            color: 0x7c4828, emissive: 0x32190a, emissiveIntensity: 0.22, roughness: 0.62, metalness: 0.05, side: THREE.DoubleSide,
         }),
         hairInnerMat: new THREE.MeshStandardMaterial({
-            color: 0x583019, emissive: 0x241107, emissiveIntensity: 0.22, roughness: 0.64, metalness: 0.08, side: THREE.DoubleSide,
+            color: 0x522b15, emissive: 0x200f06, emissiveIntensity: 0.20, roughness: 0.76, metalness: 0.03, side: THREE.DoubleSide,
         }),
         hatLeatherMat: new THREE.MeshLambertMaterial({
-            color: 0x422515, emissive: 0x1b0e07, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+            color: 0x381e10, emissive: 0x160b05, emissiveIntensity: 0.18, side: THREE.DoubleSide,
         }),
         hatCrownMat: new THREE.MeshLambertMaterial({
-            color: 0x351d10, emissive: 0x140a05, emissiveIntensity: 0.16, flatShading: true,
+            color: 0x2a150a, emissive: 0x100703, emissiveIntensity: 0.16, flatShading: true,
         }),
         plumeWhiteMat: new THREE.MeshStandardMaterial({
-            color: 0xf7f9fd, emissive: 0x768091, emissiveIntensity: 0.22, roughness: 0.44, metalness: 0.04, side: THREE.DoubleSide,
+            color: 0xf8fafe, emissive: 0x7c8696, emissiveIntensity: 0.22, roughness: 0.52, metalness: 0.03, side: THREE.DoubleSide,
         }),
         plumeShadowMat: new THREE.MeshStandardMaterial({
-            color: 0xdce3ef, emissive: 0x5c6678, emissiveIntensity: 0.20, roughness: 0.50, metalness: 0.04, side: THREE.DoubleSide,
+            color: 0xdfe6f2, emissive: 0x626c7e, emissiveIntensity: 0.20, roughness: 0.58, metalness: 0.03, side: THREE.DoubleSide,
         }),
         coatCognacMat: new THREE.MeshLambertMaterial({
             color: 0x8c5027, emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
         }),
+        coatUpperTexMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff, map: createBernadetteUpperCoatTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+        }),
         coatTailTexMat: new THREE.MeshLambertMaterial({
             color: 0xffffff, map: createBernadetteCoatTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
         }),
-        shirtWhiteMat: new THREE.MeshLambertMaterial({ color: 0xf4f6fa, emissive: 0x5e6573, emissiveIntensity: 0.15 }),
+        cuffFiligreeMat: new THREE.MeshLambertMaterial({
+            color: 0xffffff, map: createCuffFiligreeTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+        }),
+        shirtWhiteMat: new THREE.MeshLambertMaterial({ color: 0xf4f6fa, emissive: 0x5e6573, emissiveIntensity: 0.15, side: THREE.DoubleSide }),
         blousePleatMat: new THREE.MeshLambertMaterial({
             color: 0xffffff, map: createBlousePleatTexture(), emissive: 0x5c6472, emissiveIntensity: 0.15,
         }),
@@ -571,7 +681,7 @@ function createBernadetteMaterials() {
             color: 0xffffff, map: createWhiteSkirtPleatTexture(), emissive: 0x566070, emissiveIntensity: 0.15, side: THREE.DoubleSide,
         }),
         skirtSlateBlueMat: new THREE.MeshLambertMaterial({
-            color: 0x5d82b0, emissive: 0x20324a, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+            color: 0x628ec4, emissive: 0x20354e, emissiveIntensity: 0.18, side: THREE.DoubleSide,
         }),
         pantsCharcoalMat: new THREE.MeshLambertMaterial({ color: 0x4b5563, emissive: 0x1a1e24, emissiveIntensity: 0.16, flatShading: true }),
         beltLeatherMat: new THREE.MeshLambertMaterial({ color: 0x452817, emissive: 0x1c0f08, emissiveIntensity: 0.16, flatShading: true }),
@@ -583,12 +693,13 @@ function createBernadetteMaterials() {
             color: 0xffffff, map: createCompassDialTexture(), emissive: 0x6b5822, emissiveIntensity: 0.20,
         }),
         silverMetalMat: new THREE.MeshStandardMaterial({
-            color: 0xe0e7f0, metalness: 0.88, roughness: 0.20, emissive: 0x586678, emissiveIntensity: 0.28,
+            color: 0xe8eef6, metalness: 0.88, roughness: 0.18, emissive: 0x647488, emissiveIntensity: 0.30,
         }),
         sapphireGemMat: new THREE.MeshStandardMaterial({
             color: 0x4f86f7, emissive: 0x1d4ed8, emissiveIntensity: 0.92, roughness: 0.15, metalness: 0.25,
         }),
         bootLeatherMat: new THREE.MeshLambertMaterial({ color: 0x4b2f1e, emissive: 0x1d110a, emissiveIntensity: 0.15, flatShading: true }),
+        bootCuffMat: new THREE.MeshLambertMaterial({ color: 0x5e3b26, emissive: 0x24140c, emissiveIntensity: 0.15, flatShading: true }),
         bootSoleMat: new THREE.MeshLambertMaterial({ color: 0x28170e, flatShading: true }),
         rapierSteelMat: new THREE.MeshStandardMaterial({
             color: 0xf4f7fb, metalness: 0.92, roughness: 0.14, emissive: 0x6b7c93, emissiveIntensity: 0.36,
@@ -607,8 +718,8 @@ function getBernadetteMaterials(): BernadetteMaterialPalette {
 }
 
 function buildBernadetteInnerHairWrapGeo(): THREE.BufferGeometry {
-    const height = 0.240;
-    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 24, 6, true, Math.PI * 0.34, Math.PI * 1.32);
+    const height = 0.205;
+    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 26, 6, true, Math.PI * 0.24, Math.PI * 1.52);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const halfH = height * 0.5;
 
@@ -624,8 +735,8 @@ function buildBernadetteInnerHairWrapGeo(): THREE.BufferGeometry {
         const bx = ux / maxAxis;
         const bz = uz / maxAxis;
         const cornerRound = 1.0 - 0.12 * (bx * bx * bz * bz);
-        const halfW = 0.136 * (1.0 + 0.04 * tY);
-        const halfD = 0.132 * (uz < 0 ? 1.0 + 0.06 * tY : 1.0);
+        const halfW = 0.132 * (1.0 + 0.03 * tY);
+        const halfD = 0.128 * (uz < 0 ? 1.0 + 0.05 * tY : 1.0);
         y -= Math.max(0, -uz) * 0.042 * tY;
         pos.setXYZ(i, bx * halfW * cornerRound, y, bz * halfD * cornerRound);
     }
@@ -634,151 +745,178 @@ function buildBernadetteInnerHairWrapGeo(): THREE.BufferGeometry {
     return geo;
 }
 
-function buildBernadetteLushWavyHairGeos() {
-    // Poni belah menyamping turun jelas di bawah pinggiran topi (membingkai dahi atas tanpa menutup alis)
+/**
+ * Rambut Ikal Ramping & Mengalir Alami:
+ * - Helaian tipis-elegan menempel rapi mengikuti kontur bahu & punggung (tidak mencuat ke belakang).
+ * - Variasi panjang organik agar ujung rambut lembut natural, tidak kaku seperti sisik/cemara.
+ */
+function buildBernadetteSleekWavyHairGeos() {
+    // 1. Poni menyamping halus di dahi bawah topi
     const foreheadWispsGeo = mergeParts([
         buildSculpted3DRibbonGeo({
-            points: [[-0.026, 0.088, 0.118], [0.036, 0.072, 0.134], [0.092, 0.044, 0.126], [0.118, -0.012, 0.106]],
-            width: 0.056, thickness: 0.024, outDir: [0.32, 0.18, 0.93], tubularSegments: 10,
+            points: [[-0.030, 0.094, 0.112], [0.032, 0.076, 0.130], [0.090, 0.046, 0.120], [0.114, -0.012, 0.098]],
+            width: 0.052, thickness: 0.018, outDir: [0.34, 0.18, 0.92], tubularSegments: 10, rootScale: 1.00,
         }),
         buildSculpted3DRibbonGeo({
-            points: [[-0.030, 0.088, 0.118], [-0.074, 0.072, 0.132], [-0.110, 0.038, 0.120], [-0.124, -0.020, 0.100]],
-            width: 0.052, thickness: 0.024, outDir: [-0.36, 0.18, 0.92], tubularSegments: 10,
-        }),
-        // Helai poni tipis asimetris di dahi kanan-tengah
-        buildSculpted3DRibbonGeo({
-            points: [[-0.018, 0.086, 0.124], [0.008, 0.058, 0.138], [0.032, 0.034, 0.134]],
-            width: 0.026, thickness: 0.016, outDir: [0.12, 0.18, 0.98], tubularSegments: 8,
+            points: [[-0.032, 0.094, 0.112], [-0.074, 0.074, 0.126], [-0.106, 0.038, 0.114], [-0.118, -0.020, 0.092]],
+            width: 0.048, thickness: 0.018, outDir: [-0.38, 0.18, 0.90], tubularSegments: 10, rootScale: 1.00,
         }),
         buildSculpted3DRibbonGeo({
-            points: [[-0.046, 0.084, 0.122], [-0.068, 0.054, 0.136], [-0.088, 0.028, 0.130]],
-            width: 0.026, thickness: 0.015, outDir: [-0.24, 0.18, 0.95], tubularSegments: 8,
+            points: [[-0.018, 0.092, 0.118], [0.008, 0.062, 0.134], [0.030, 0.036, 0.128]],
+            width: 0.024, thickness: 0.012, outDir: [0.14, 0.18, 0.98], tubularSegments: 8,
         }),
     ]);
 
-    const frontCurtainsParts: THREE.BufferGeometry[] = [];
-    const frontChestParts: THREE.BufferGeometry[] = [];
-    const sideLayeredParts: THREE.BufferGeometry[] = [];
+    // 2. Rambut depan & samping ramping membingkai wajah lalu turun halus ke bahu (tidak tebal/mengembang kaku!)
+    const frontMainParts: THREE.BufferGeometry[] = [];
+    const frontHiParts: THREE.BufferGeometry[] = [];
 
-    for (const side of [-1, 1]) {
-        frontCurtainsParts.push(
+    for (const sgn of [-1, 1]) {
+        // Bingkai pipi tipis-lembut mengikuti rahang
+        frontMainParts.push(
             buildSculpted3DRibbonGeo({
                 points: [
-                    [side * 0.084, 0.092, 0.104], [side * 0.122, 0.036, 0.114],
-                    [side * 0.126, -0.040, 0.108], [side * 0.108, -0.114, 0.098], [side * 0.120, -0.190, 0.092],
+                    [sgn * 0.088, 0.092, 0.094],
+                    [sgn * 0.120, 0.024, 0.100],
+                    [sgn * 0.114, -0.064, 0.094],
+                    [sgn * 0.128, -0.148, 0.098],
+                    [sgn * 0.146, -0.228, 0.090],
                 ],
-                width: 0.066, thickness: 0.032, outDir: [side * 0.64, 0.10, 0.76], tubularSegments: 12,
-            })
-        );
-        frontChestParts.push(
-            buildSculpted3DRibbonGeo({
-                points: [
-                    [side * 0.104, 0.090, 0.088], [side * 0.144, 0.002, 0.090],
-                    [side * 0.156, -0.112, 0.102], [side * 0.176, -0.228, 0.094], [side * 0.148, -0.328, 0.104],
-                ],
-                width: 0.082, thickness: 0.036, outDir: [side * 0.74, 0.06, 0.66], tubularSegments: 12,
-            })
-        );
-        sideLayeredParts.push(
-            buildSculpted3DRibbonGeo({
-                points: [
-                    [side * 0.122, 0.092, 0.040], [side * 0.162, 0.000, 0.028],
-                    [side * 0.184, -0.124, 0.042], [side * 0.202, -0.256, 0.006], [side * 0.180, -0.372, -0.026],
-                ],
-                width: 0.102, thickness: 0.042, outDir: [side * 0.95, 0.04, 0.28], tubularSegments: 13,
+                width: 0.052, thickness: 0.020, outDir: [sgn * 0.66, 0.08, 0.74], tubularSegments: 13, taperExp: 0.90,
             }),
+            // Jembatan telinga ramping meluncur mulus ke belakang bahu
             buildSculpted3DRibbonGeo({
                 points: [
-                    [side * 0.126, 0.092, -0.024], [side * 0.172, -0.004, -0.052],
-                    [side * 0.198, -0.138, -0.068], [side * 0.216, -0.280, -0.114], [side * 0.188, -0.412, -0.126],
+                    [sgn * 0.112, 0.090, 0.036],
+                    [sgn * 0.140, -0.004, 0.022],
+                    [sgn * 0.150, -0.118, 0.008],
+                    [sgn * 0.168, -0.226, -0.032],
+                    [sgn * 0.156, -0.336, -0.064],
                 ],
-                width: 0.112, thickness: 0.046, outDir: [side * 0.84, 0.05, -0.54], tubularSegments: 13,
+                width: 0.082, thickness: 0.026, outDir: [sgn * 0.92, 0.06, 0.30], tubularSegments: 14, taperExp: 0.84,
+            }),
+            // Lapisan sisi belakang menyatu erat ke tirai punggung
+            buildSculpted3DRibbonGeo({
+                points: [
+                    [sgn * 0.118, 0.090, -0.026],
+                    [sgn * 0.148, -0.014, -0.058],
+                    [sgn * 0.166, -0.140, -0.088],
+                    [sgn * 0.178, -0.260, -0.120],
+                    [sgn * 0.158, -0.376, -0.132],
+                ],
+                width: 0.088, thickness: 0.028, outDir: [sgn * 0.78, 0.06, -0.62], tubularSegments: 14, taperExp: 0.84,
+            })
+        );
+
+        // Ikal S-wave ramping turun di depan dada kanan-kiri
+        frontHiParts.push(
+            buildSculpted3DRibbonGeo({
+                points: [
+                    [sgn * 0.100, 0.088, 0.072],
+                    [sgn * 0.132, -0.004, 0.076],
+                    [sgn * 0.142, -0.114, 0.088],
+                    [sgn * 0.156, -0.214, 0.084],
+                    [sgn * 0.134, -0.304, 0.096],
+                ],
+                width: 0.060, thickness: 0.022, outDir: [sgn * 0.72, 0.06, 0.68], tubularSegments: 13, taperExp: 0.88,
             })
         );
     }
 
-    const buildSmoothWavyBackMantle = (width: number, length: number, zSlope: number, zOff: number) => {
-        const geo = new THREE.BoxGeometry(width, length, 0.034, 18, 12, 1);
-        const pos = geo.attributes.position as THREE.BufferAttribute;
-        const halfLen = length * 0.5;
-        const halfW = width * 0.5;
+    // 3. Tirai dalam punggung halus & tipis yang memeluk kontur mantel (z ~ -0.068 s/d -0.074 lokal, bebas rongga!)
+    const backUnderGeo = new THREE.BoxGeometry(0.245, 0.42, 0.018, 16, 12, 1);
+    const uPos = backUnderGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < uPos.count; i++) {
+        let x = uPos.getX(i);
+        let y = uPos.getY(i);
+        let z = uPos.getZ(i);
+        const tY = THREE.MathUtils.clamp((0.21 - y) / 0.42, 0, 1);
+        const nx = x / 0.1225;
 
-        for (let i = 0; i < pos.count; i++) {
-            let x = pos.getX(i);
-            let y = pos.getY(i);
-            let z = pos.getZ(i);
-            const tY = THREE.MathUtils.clamp((halfLen - y) / length, 0, 1);
-            const nx = x / halfW;
+        const flareW =
+            tY < 0.62 ? THREE.MathUtils.lerp(0.92, 1.30, tY / 0.62) : THREE.MathUtils.lerp(1.30, 1.06, (tY - 0.62) / 0.38);
+        x = x * flareW + Math.sin(tY * Math.PI * 2.0) * 0.008 * nx;
 
-            const flareW =
-                tY < 0.65 ? THREE.MathUtils.lerp(0.88, 1.38, tY / 0.65) : THREE.MathUtils.lerp(1.38, 1.18, (tY - 0.65) / 0.35);
-            x = x * flareW + Math.sin(tY * Math.PI * 2.2) * 0.014 * nx;
+        // Mengikuti lekuk punggung mantel secara lembut: keluar tipis di belikat lalu turun lurus di pinggang
+        const cupZ = 0.034 * (1.0 - nx * nx * 0.96);
+        const drapeZ = -0.058 * Math.pow(tY, 0.72) + Math.sin(tY * Math.PI * 2.2) * 0.008 * tY;
+        z = z * (1.0 - 0.45 * tY) + cupZ + drapeZ;
 
-            const cupZ = 0.042 * (1.0 - nx * nx * 0.96);
-            const waveZ = Math.sin(tY * Math.PI * 2.6 + Math.abs(nx) * 1.2) * 0.014 * tY;
-            z = z * (1.0 - 0.46 * tY) + cupZ - zSlope * Math.pow(tY, 1.05) + waveZ + zOff;
-
-            if (tY > 0.74) {
-                const et = (tY - 0.74) / 0.26;
-                y += (-0.056 * (1.0 - nx * nx * 0.85) + Math.cos(nx * Math.PI * 2.0) * 0.012) * et;
-            }
-            pos.setXYZ(i, x, y, z);
+        if (tY > 0.72) {
+            const et = (tY - 0.72) / 0.28;
+            y -= 0.052 * (1.0 - nx * nx * 0.85) * et;
         }
-        pos.needsUpdate = true;
-        geo.computeVertexNormals();
-        return geo;
-    };
+        uPos.setXYZ(i, x, y - 0.165, z - 0.004);
+    }
+    uPos.needsUpdate = true;
+    backUnderGeo.computeVertexNormals();
 
-    const backUnderMantleGeo = buildSmoothWavyBackMantle(0.30, 0.45, 0.072, 0.0);
-    const backWavyOuterGeo = buildSmoothWavyBackMantle(0.28, 0.40, 0.068, -0.014);
-
-    const backWaveSpecs = [
-        { x0: -0.128, x1: -0.166, x2: -0.184, xTip: -0.166, yTip: -0.40, z1: -0.022, z2: -0.052, zTip: -0.068, w: 0.098 },
-        { x0: -0.088, x1: -0.118, x2: -0.104, xTip: -0.124, yTip: -0.44, z1: -0.032, z2: -0.064, zTip: -0.078, w: 0.096 },
-        { x0: -0.044, x1: -0.062, x2: -0.042, xTip: -0.064, yTip: -0.47, z1: -0.038, z2: -0.072, zTip: -0.086, w: 0.098 },
-        { x0: 0.000, x1: 0.014, x2: -0.012, xTip: 0.008, yTip: -0.49, z1: -0.042, z2: -0.076, zTip: -0.090, w: 0.102 },
-        { x0: 0.044, x1: 0.062, x2: 0.042, xTip: 0.064, yTip: -0.47, z1: -0.038, z2: -0.072, zTip: -0.086, w: 0.098 },
-        { x0: 0.088, x1: 0.118, x2: 0.104, xTip: 0.124, yTip: -0.44, z1: -0.032, z2: -0.064, zTip: -0.078, w: 0.096 },
-        { x0: 0.128, x1: 0.166, x2: 0.184, xTip: 0.166, yTip: -0.40, z1: -0.022, z2: -0.052, zTip: -0.068, w: 0.098 },
+    // 4. 7 Helaian Utama Punggung Berombak Alami (panjang organik asimetris, menempel lembut dekat punggung)
+    const backMidSpecs = [
+        { x0: -0.110, x1: -0.142, x2: -0.158, xTip: -0.140, yTip: -0.39, z1: -0.030, z2: -0.068, zTip: -0.072, w: 0.088 },
+        { x0: -0.074, x1: -0.098, x2: -0.086, xTip: -0.104, yTip: -0.45, z1: -0.036, z2: -0.076, zTip: -0.082, w: 0.092 },
+        { x0: -0.036, x1: -0.050, x2: -0.034, xTip: -0.048, yTip: -0.49, z1: -0.040, z2: -0.082, zTip: -0.086, w: 0.096 },
+        { x0: 0.000, x1: 0.012, x2: -0.010, xTip: 0.006, yTip: -0.51, z1: -0.042, z2: -0.084, zTip: -0.088, w: 0.098 },
+        { x0: 0.036, x1: 0.050, x2: 0.034, xTip: 0.048, yTip: -0.48, z1: -0.040, z2: -0.082, zTip: -0.086, w: 0.096 },
+        { x0: 0.074, x1: 0.098, x2: 0.086, xTip: 0.104, yTip: -0.44, z1: -0.036, z2: -0.076, zTip: -0.082, w: 0.092 },
+        { x0: 0.110, x1: 0.142, x2: 0.158, xTip: 0.140, yTip: -0.38, z1: -0.030, z2: -0.068, zTip: -0.072, w: 0.088 },
     ];
-
-    const backHighlightParts = backWaveSpecs.map((lk) =>
+    const backMidParts = backMidSpecs.map((s) =>
         buildSculpted3DRibbonGeo({
             points: [
-                [lk.x0, 0.082, -0.006],
-                [lk.x1, -0.034, lk.z1],
-                [lk.x2, -0.182, lk.z2],
-                [lk.x1 * 1.02, -0.320, lk.zTip + 0.006],
-                [lk.xTip, lk.yTip, lk.zTip],
+                [s.x0, 0.082, -0.006],
+                [s.x1, -0.052, s.z1],
+                [s.x2, -0.210, s.z2],
+                [s.x1 * 1.02, s.yTip + 0.095, s.zTip - 0.004],
+                [s.xTip, s.yTip, s.zTip],
             ],
-            width: lk.w, thickness: 0.026, outDir: [lk.x0 * 1.8, 0.08, -1.0], tubularSegments: 12, taperExp: 0.85,
+            width: s.w, thickness: 0.024, outDir: [s.x0 * 1.8, 0.08, -1.0], tubularSegments: 14, taperExp: 0.72, minTipScale: 0.08,
+        })
+    );
+
+    // 5. 5 Helaian Highlight S-Wave Tipis Organik (panjang bervariasi tidak sejajar baris -> bebas efek sisik!)
+    const backOuterSpecs = [
+        { x0: -0.088, x1: -0.116, x2: -0.102, xTip: -0.122, yTip: -0.27, zTip: -0.084, w: 0.062 },
+        { x0: -0.044, x1: -0.060, x2: -0.042, xTip: -0.056, yTip: -0.35, zTip: -0.094, w: 0.066 },
+        { x0: 0.002, x1: -0.010, x2: 0.014, xTip: -0.004, yTip: -0.39, zTip: -0.098, w: 0.068 },
+        { x0: 0.046, x1: 0.062, x2: 0.044, xTip: 0.060, yTip: -0.33, zTip: -0.092, w: 0.064 },
+        { x0: 0.088, x1: 0.114, x2: 0.100, xTip: 0.118, yTip: -0.26, zTip: -0.082, w: 0.060 },
+    ];
+    const backOuterParts = backOuterSpecs.map((s) =>
+        buildSculpted3DRibbonGeo({
+            points: [
+                [s.x0, 0.082, -0.014],
+                [s.x1, -0.044, -0.044],
+                [s.x2, s.yTip * 0.56, s.zTip + 0.014],
+                [s.xTip, s.yTip, s.zTip],
+            ],
+            width: s.w, thickness: 0.017, outDir: [s.x0 * 1.8, 0.12, -1.0], tubularSegments: 13, taperExp: 0.78, minTipScale: 0.06,
         })
     );
 
     return {
         foreheadWispsGeo,
-        frontCurtainsGeo: mergeParts(frontCurtainsParts),
-        frontChestCurlsGeo: mergeParts(frontChestParts),
-        sideLayeredGeo: mergeParts(sideLayeredParts),
-        backUnderMantleGeo,
-        backWavyOuterGeo,
-        backHighlightsGeo: mergeParts(backHighlightParts),
+        frontMainGeo: mergeParts(frontMainParts),
+        frontHiGeo: mergeParts(frontHiParts),
+        backInnerGeo: backUnderGeo,
+        backMidGeo: mergeParts(backMidParts),
+        backOuterGeo: mergeParts(backOuterParts),
     };
 }
 
 /**
- * Topi Tricorne + Gumpalan Bulu Ostrich Putih Lebar & Rapat (memeluk sisi kanan-belakang topi, bukan seperti cakar!)
+ * Topi Tricorne Baroque Megah + Kipas Bulu Ostrich Putih Menyatu Lembut (bebas bentuk sisir/cakar!)
  */
 function buildBernadetteTricorneHatGeos() {
-    const crownGeo = new THREE.CylinderGeometry(0.150, 0.176, 0.092, 18);
+    const crownGeo = new THREE.CylinderGeometry(0.152, 0.180, 0.098, 20);
 
     const getBrimHeightAtAngle = (ang: number): number => {
         const a = Math.abs(normalizeAngle(ang));
         return (
-            0.072 +
-            Math.exp(-Math.pow(a / 0.30, 2)) * 0.072 +
-            Math.exp(-Math.pow((a - 0.84) / 0.28, 2)) * 0.050 +
-            Math.exp(-Math.pow((Math.PI - a) / 0.72, 2)) * 0.020
+            0.078 +
+            Math.exp(-Math.pow(a / 0.25, 2)) * 0.142 +
+            Math.exp(-Math.pow((a - 0.84) / 0.24, 2)) * 0.104 +
+            Math.exp(-Math.pow((Math.PI - a) / 0.56, 2)) * 0.044
         );
     };
 
@@ -786,16 +924,16 @@ function buildBernadetteTricorneHatGeos() {
         const a = Math.abs(normalizeAngle(ang));
         const h = getBrimHeightAtAngle(ang);
         const rTop =
-            0.204 +
-            Math.exp(-Math.pow(a / 0.95, 2)) * 0.044 +
-            Math.exp(-Math.pow((a - 1.70) / 0.55, 2)) * -0.010 +
-            Math.exp(-Math.pow((Math.PI - a) / 0.85, 2)) * 0.018;
-        const r = THREE.MathUtils.lerp(0.180, rTop, Math.pow(tY, 0.85));
-        return new THREE.Vector3(Math.sin(ang) * r * 1.02, tY * h, Math.cos(ang) * r * 1.07);
+            0.220 +
+            Math.exp(-Math.pow(a / 0.88, 2)) * 0.062 +
+            Math.exp(-Math.pow((a - 1.72) / 0.52, 2)) * -0.012 +
+            Math.exp(-Math.pow((Math.PI - a) / 0.76, 2)) * 0.028;
+        const r = THREE.MathUtils.lerp(0.184, rTop, Math.pow(tY, 0.82));
+        return new THREE.Vector3(Math.sin(ang) * r * 1.04, tY * h, Math.cos(ang) * r * 1.08);
     };
 
-    const segAng = 48;
-    const segH = 6;
+    const segAng = 60;
+    const segH = 8;
     const positions: number[] = [];
     const uvs: number[] = [];
     const indices: number[] = [];
@@ -824,87 +962,102 @@ function buildBernadetteTricorneHatGeos() {
     brimWallGeo.setIndex(indices);
     brimWallGeo.computeVertexNormals();
 
-    const baseFloor = new THREE.CylinderGeometry(0.184, 0.184, 0.012, 20);
-    baseFloor.scale(1.02, 1.0, 1.07);
+    const baseFloor = new THREE.CylinderGeometry(0.188, 0.188, 0.012, 20);
+    baseFloor.scale(1.04, 1.0, 1.08);
     baseFloor.translate(0, 0.004, 0);
     const brimContinuousGeo = mergeParts([brimWallGeo, baseFloor]);
 
     const rimPts: THREE.Vector3[] = [];
-    for (let i = 0; i < 48; i++) {
-        const p = getBrimPoint((i / 48) * Math.PI * 2, 1.0);
+    for (let i = 0; i < 60; i++) {
+        const p = getBrimPoint((i / 60) * Math.PI * 2, 1.0);
         p.x *= 1.01;
         p.z *= 1.01;
         rimPts.push(p);
     }
-    const continuousGoldRim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 64, 0.009, 6, true);
+    const continuousGoldRim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 76, 0.011, 6, true);
 
     const pMid = getBrimPoint(0, 0.56);
-    const crestCenter = new THREE.OctahedronGeometry(0.019, 0);
-    crestCenter.scale(0.85, 1.75, 0.50);
-    crestCenter.translate(pMid.x, pMid.y, pMid.z + 0.007);
+    const crestSpear = new THREE.OctahedronGeometry(0.024, 0);
+    crestSpear.scale(0.75, 2.35, 0.45);
+    crestSpear.translate(pMid.x, pMid.y + 0.010, pMid.z + 0.009);
 
-    const trimParts: THREE.BufferGeometry[] = [continuousGoldRim, crestCenter];
+    const crestHalo = new THREE.TorusGeometry(0.032, 0.005, 6, 16);
+    crestHalo.scale(0.85, 1.30, 1.0);
+    crestHalo.translate(pMid.x, pMid.y - 0.004, pMid.z + 0.007);
+
+    const trimParts: THREE.BufferGeometry[] = [continuousGoldRim, crestSpear, crestHalo];
     for (const side of [-1, 1]) {
-        const pts = [getBrimPoint(side * 0.08, 0.22), getBrimPoint(side * 0.42, 0.56), getBrimPoint(side * 0.78, 0.86)];
-        pts.forEach((p) => p.multiplyScalar(1.025));
-        trimParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.0058, 5, false));
+        const ptsLow = [getBrimPoint(side * 0.05, 0.16), getBrimPoint(side * 0.46, 0.42), getBrimPoint(side * 0.84, 0.88)];
+        ptsLow.forEach((p) => p.multiplyScalar(1.024));
+        trimParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsLow), 12, 0.0068, 5, false));
+
+        const ptsMid = [getBrimPoint(side * 0.12, 0.76), getBrimPoint(side * 0.44, 0.64), getBrimPoint(side * 0.76, 0.80)];
+        ptsMid.forEach((p) => p.multiplyScalar(1.024));
+        trimParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsMid), 10, 0.0058, 5, false));
+
+        const pWing = getBrimPoint(side * 0.48, 0.44);
+        const jewel = new THREE.OctahedronGeometry(0.014, 0);
+        jewel.scale(0.8, 1.3, 0.6);
+        jewel.translate(pWing.x * 1.03, pWing.y, pWing.z * 1.03);
+        trimParts.push(jewel);
     }
     const goldTrimGeo = mergeParts(trimParts);
 
-    const chainStart = getBrimPoint(-0.88, 0.12);
+    const chainStart = getBrimPoint(-0.88, 0.14);
     const chainCurve = new THREE.CatmullRomCurve3([
         chainStart,
-        new THREE.Vector3(chainStart.x - 0.016, -0.044, chainStart.z - 0.020),
-        new THREE.Vector3(chainStart.x - 0.018, -0.096, chainStart.z - 0.038),
+        new THREE.Vector3(chainStart.x - 0.018, -0.052, chainStart.z - 0.018),
+        new THREE.Vector3(chainStart.x - 0.020, -0.114, chainStart.z - 0.034),
     ]);
-    const chainCharm = new THREE.OctahedronGeometry(0.010, 0);
-    chainCharm.scale(0.85, 1.4, 0.85);
-    chainCharm.translate(chainStart.x - 0.018, -0.106, chainStart.z - 0.038);
-    const sideChainGeo = mergeParts([new THREE.TubeGeometry(chainCurve, 10, 0.0020, 4, false), chainCharm]);
+    const chainCharm = new THREE.OctahedronGeometry(0.012, 0);
+    chainCharm.scale(0.85, 1.45, 0.85);
+    chainCharm.translate(chainStart.x - 0.020, -0.126, chainStart.z - 0.034);
+    const sideChainGeo = mergeParts([new THREE.TubeGeometry(chainCurve, 10, 0.0026, 4, false), chainCharm]);
 
-    // Bulu ostrich putih tebal, lebar, & saling bertumpuk rapat (siluet lembut seperti bulu burung asli)
+    // Rumpun Bulu Ostrich Putih Menyatu Lembut: 1 badan utama tebal melengkung + 3 helai pelapis rapat
     const plumesMainGeo = mergeParts([
+        // Badan bulu utama lebar & padat melengkung anggun ke atas-belakang
         buildSculpted3DRibbonGeo({
-            points: [[-0.125, 0.056, -0.045], [-0.198, 0.168, -0.092], [-0.268, 0.152, -0.145], [-0.295, 0.025, -0.175]],
-            width: 0.168, thickness: 0.056, outDir: [-0.78, 0.52, -0.35], tubularSegments: 12, rootScale: 0.68, peakPos: 0.42, taperExp: 0.58, minTipScale: 0.16,
+            points: [[-0.098, 0.084, -0.048], [-0.188, 0.236, -0.132], [-0.268, 0.214, -0.244], [-0.276, 0.042, -0.308]],
+            width: 0.210, thickness: 0.068, outDir: [-0.62, 0.58, -0.52], tubularSegments: 16, rootScale: 0.50, peakPos: 0.48, taperExp: 0.72, minTipScale: 0.06,
         }),
+        // Lapisan atas lembut sedikit lebih tinggi & melengkung rapat di atas badan utama
         buildSculpted3DRibbonGeo({
-            points: [[-0.112, 0.062, -0.068], [-0.172, 0.188, -0.125], [-0.228, 0.178, -0.182], [-0.245, 0.062, -0.215]],
-            width: 0.158, thickness: 0.052, outDir: [-0.62, 0.60, -0.50], tubularSegments: 12, rootScale: 0.65, peakPos: 0.44, taperExp: 0.58, minTipScale: 0.16,
-        }),
-        buildSculpted3DRibbonGeo({
-            points: [[-0.138, 0.050, -0.026], [-0.216, 0.128, -0.058], [-0.282, 0.092, -0.095], [-0.296, -0.025, -0.118]],
-            width: 0.145, thickness: 0.048, outDir: [-0.88, 0.40, -0.24], tubularSegments: 11, rootScale: 0.64, peakPos: 0.40, taperExp: 0.60, minTipScale: 0.15,
+            points: [[-0.092, 0.090, -0.060], [-0.168, 0.262, -0.154], [-0.234, 0.248, -0.264], [-0.236, 0.098, -0.326]],
+            width: 0.168, thickness: 0.048, outDir: [-0.52, 0.64, -0.56], tubularSegments: 15, rootScale: 0.48, peakPos: 0.50, taperExp: 0.76, minTipScale: 0.05,
         }),
     ]);
 
     const plumesShadowGeo = mergeParts([
+        // Lapisan pelapis samping-bawah menempel rapat (hanya memberi tekstur bulu lembut, tidak terpisah seperti sisir)
         buildSculpted3DRibbonGeo({
-            points: [[-0.120, 0.054, -0.056], [-0.188, 0.154, -0.108], [-0.252, 0.132, -0.162], [-0.275, 0.008, -0.194]],
-            width: 0.156, thickness: 0.050, outDir: [-0.72, 0.54, -0.44], tubularSegments: 11, rootScale: 0.64, peakPos: 0.42, taperExp: 0.60, minTipScale: 0.15,
+            points: [[-0.112, 0.078, -0.034], [-0.206, 0.204, -0.106], [-0.286, 0.168, -0.208], [-0.296, 0.004, -0.268]],
+            width: 0.164, thickness: 0.046, outDir: [-0.74, 0.48, -0.46], tubularSegments: 15, rootScale: 0.48, peakPos: 0.46, taperExp: 0.76, minTipScale: 0.05,
         }),
+        // Ujung kecil memanjang lembut di belakang
         buildSculpted3DRibbonGeo({
-            points: [[-0.105, 0.058, -0.082], [-0.156, 0.162, -0.142], [-0.202, 0.136, -0.198], [-0.212, 0.022, -0.232]],
-            width: 0.142, thickness: 0.046, outDir: [-0.52, 0.56, -0.64], tubularSegments: 11, rootScale: 0.62, peakPos: 0.42, taperExp: 0.60, minTipScale: 0.15,
+            points: [[-0.094, 0.082, -0.058], [-0.180, 0.222, -0.146], [-0.254, 0.190, -0.258], [-0.260, 0.008, -0.328]],
+            width: 0.144, thickness: 0.042, outDir: [-0.58, 0.54, -0.60], tubularSegments: 14, rootScale: 0.46, peakPos: 0.46, taperExp: 0.78, minTipScale: 0.04,
         }),
     ]);
 
     return { crownGeo, brimContinuousGeo, goldTrimGeo, sideChainGeo, plumesMainGeo, plumesShadowGeo };
 }
 
+/** Mantel Kapten Ramping Berbordir Emas Halus (bebas kotak lapel yang menimpa bordir) */
 function buildTailoredCaptainJacketGeos() {
     const height = 0.45;
     const halfH = height * 0.5;
-    const segR = 26;
+    const segR = 28;
     const segH = 10;
 
     const getGapAtT = (tY: number) =>
-        tY < 0.72 ? THREE.MathUtils.lerp(0.60, 0.28, Math.pow(tY / 0.72, 0.85)) : THREE.MathUtils.lerp(0.28, 0.42, (tY - 0.72) / 0.28);
+        tY < 0.72 ? THREE.MathUtils.lerp(0.58, 0.28, Math.pow(tY / 0.72, 0.85)) : THREE.MathUtils.lerp(0.28, 0.42, (tY - 0.72) / 0.28);
 
     const getRadiusAtT = (tY: number) => {
         if (tY < 0.28) return THREE.MathUtils.lerp(0.166, 0.180, tY / 0.28);
         if (tY < 0.70) return THREE.MathUtils.lerp(0.180, 0.148, (tY - 0.28) / 0.42);
-        return THREE.MathUtils.lerp(0.148, 0.194, (tY - 0.70) / 0.30);
+        return THREE.MathUtils.lerp(0.148, 0.192, (tY - 0.70) / 0.30);
     };
 
     const positions: number[] = [];
@@ -948,30 +1101,33 @@ function buildTailoredCaptainJacketGeos() {
             const rBase = getRadiusAtT(tY) + 0.004;
             pts.push(new THREE.Vector3(Math.sin(ang) * rBase * 1.07, halfH - tY * height, Math.cos(ang) * rBase * 0.88));
         }
-        borderParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.010, 6, false));
+        borderParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.009, 6, false));
 
         for (let b = 1; b <= 6; b++) {
             const tY = b / 7.5;
-            const ang = side * (getGapAtT(tY) + 0.16);
+            const ang = side * (getGapAtT(tY) + 0.14);
             const rBase = getRadiusAtT(tY) + 0.006;
-            const stud = new THREE.OctahedronGeometry(0.010, 0);
+            const stud = new THREE.OctahedronGeometry(0.0085, 0);
             stud.scale(1.1, 0.9, 0.6);
             stud.translate(Math.sin(ang) * rBase * 1.07, halfH - tY * height, Math.cos(ang) * rBase * 0.88);
             borderParts.push(stud);
         }
     }
 
-    return { upperShellGeo, frontGoldBorderGeo: mergeParts(borderParts) };
+    return {
+        upperShellGeo,
+        frontGoldBorderGeo: mergeParts(borderParts),
+    };
 }
 
 function buildFrontCorsetLacingGeo(): THREE.BufferGeometry {
     const parts: THREE.BufferGeometry[] = [];
     const topTrim = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.072, 0.072, 0.114),
-        new THREE.Vector3(0.0, 0.056, 0.119),
-        new THREE.Vector3(0.072, 0.072, 0.114),
+        new THREE.Vector3(-0.072, 0.072, 0.122),
+        new THREE.Vector3(0.0, 0.056, 0.128),
+        new THREE.Vector3(0.072, 0.072, 0.122),
     ]);
-    parts.push(new THREE.TubeGeometry(topTrim, 10, 0.0045, 5, false));
+    parts.push(new THREE.TubeGeometry(topTrim, 10, 0.0048, 5, false));
 
     const rows = [
         { yTop: 0.050, yBot: 0.006, zTop: 0.114, zBot: 0.104, w: 0.032 },
@@ -994,21 +1150,22 @@ function buildFrontCorsetLacingGeo(): THREE.BufferGeometry {
     return mergeParts(parts);
 }
 
+/** Sistem rok 3 lapis: ekor mantel lebih ramping-anggun + rok putih & biru swallowtail berkibar */
 function buildBernadette3LayerSkirtSystem() {
     const height = 0.56;
     const halfH = height * 0.5;
-    const gapFront = 0.68;
+    const gapFront = 0.66;
 
-    const coatTailsGeo = new THREE.CylinderGeometry(1.0, 1.0, height, 28, 6, true, gapFront, Math.PI * 2 - gapFront * 2);
+    const coatTailsGeo = new THREE.CylinderGeometry(1.0, 1.0, height, 32, 6, true, gapFront, Math.PI * 2 - gapFront * 2);
     const cPos = coatTailsGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < cPos.count; i++) {
         const ang = normalizeAngle(Math.atan2(cPos.getX(i), cPos.getZ(i)));
         let y = cPos.getY(i);
         const tY = THREE.MathUtils.clamp((halfH - y) / height, 0, 1);
-        const rx = THREE.MathUtils.lerp(0.206, 0.395, Math.pow(tY, 0.88));
-        const rz = THREE.MathUtils.lerp(0.170, 0.315, Math.pow(tY, 0.88));
+        const rx = THREE.MathUtils.lerp(0.200, 0.398, Math.pow(tY, 0.88));
+        const rz = THREE.MathUtils.lerp(0.164, 0.296, Math.pow(tY, 0.88));
         const distBack = Math.PI - Math.abs(ang);
-        if (distBack < 0.58) y += Math.pow(1.0 - distBack / 0.58, 1.4) * 0.25 * tY;
+        if (distBack < 0.60) y += Math.pow(1.0 - distBack / 0.60, 1.30) * 0.28 * tY;
         cPos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz);
     }
     cPos.needsUpdate = true;
@@ -1020,42 +1177,70 @@ function buildBernadette3LayerSkirtSystem() {
         const pts: THREE.Vector3[] = [];
         for (let k = 0; k <= 6; k++) {
             const tY = k / 6;
-            const rx = THREE.MathUtils.lerp(0.208, 0.397, Math.pow(tY, 0.88));
-            const rz = THREE.MathUtils.lerp(0.172, 0.317, Math.pow(tY, 0.88));
+            const rx = THREE.MathUtils.lerp(0.202, 0.400, Math.pow(tY, 0.88));
+            const rz = THREE.MathUtils.lerp(0.166, 0.298, Math.pow(tY, 0.88));
             pts.push(new THREE.Vector3(Math.sin(ang) * rx, halfH - tY * height, Math.cos(ang) * rz));
         }
         edgeParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.009, 5, false));
     }
     const coatGoldEdgeGeo = mergeParts(edgeParts);
 
-    const whiteH = 0.62;
+    const whiteH = 0.68;
     const whiteHalfH = whiteH * 0.5;
-    const whiteSkirtGeo = new THREE.CylinderGeometry(1.0, 1.0, whiteH, 26, 6, true, -0.18, Math.PI * 1.48);
+    const whiteSkirtGeo = new THREE.CylinderGeometry(1.0, 1.0, whiteH, 48, 8, true, -0.22, Math.PI * 1.56);
     const wPos = whiteSkirtGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < wPos.count; i++) {
         const ang = normalizeAngle(Math.atan2(wPos.getX(i), wPos.getZ(i)));
         let y = wPos.getY(i);
         const tY = THREE.MathUtils.clamp((whiteHalfH - y) / whiteH, 0, 1);
-        const rx = THREE.MathUtils.lerp(0.160, 0.326, Math.pow(tY, 0.90));
-        const rz = THREE.MathUtils.lerp(0.130, 0.258, Math.pow(tY, 0.90));
-        if (Math.cos(ang) > 0 && Math.sin(ang) < 0.35) y += Math.max(0, (0.35 - Math.sin(ang)) / 0.75) * 0.22 * tY;
-        if (tY > 0.70) y += Math.cos(ang * 4.0 + 0.5) * 0.052 * ((tY - 0.70) / 0.30);
+
+        const peaks = [0.42, 1.48, 2.52, -2.42];
+        let dropBoost = 0;
+        for (const pAng of peaks) {
+            const d = Math.abs(normalizeAngle(ang - pAng));
+            dropBoost = Math.max(dropBoost, Math.exp(-Math.pow(d / 0.34, 2)));
+        }
+
+        const flareOut = 1.0 + dropBoost * 0.14 * Math.pow(tY, 1.4);
+        const rx = THREE.MathUtils.lerp(0.160, 0.342, Math.pow(tY, 0.88)) * flareOut;
+        const rz = THREE.MathUtils.lerp(0.130, 0.264, Math.pow(tY, 0.88)) * flareOut;
+
+        if (Math.cos(ang) > 0 && Math.sin(ang) < 0.26) {
+            y += Math.max(0, (0.26 - Math.sin(ang)) / 0.68) * 0.26 * tY;
+        }
+        if (tY > 0.55) {
+            const et = (tY - 0.55) / 0.45;
+            y += (0.145 - dropBoost * 0.235) * et;
+        }
         wPos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz);
     }
     wPos.needsUpdate = true;
     whiteSkirtGeo.computeVertexNormals();
 
-    const blueH = 0.64;
+    const blueH = 0.70;
     const blueHalfH = blueH * 0.5;
-    const blueSkirtGeo = new THREE.CylinderGeometry(1.0, 1.0, blueH, 24, 6, true, 0.22, Math.PI * 1.38);
+    const blueSkirtGeo = new THREE.CylinderGeometry(1.0, 1.0, blueH, 44, 8, true, 0.10, Math.PI * 1.62);
     const bPos = blueSkirtGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < bPos.count; i++) {
         const ang = normalizeAngle(Math.atan2(bPos.getX(i), bPos.getZ(i)));
         let y = bPos.getY(i);
         const tY = THREE.MathUtils.clamp((blueHalfH - y) / blueH, 0, 1);
-        const rx = THREE.MathUtils.lerp(0.148, 0.302, Math.pow(tY, 0.90));
-        const rz = THREE.MathUtils.lerp(0.120, 0.238, Math.pow(tY, 0.90));
-        if (tY > 0.70) y += Math.sin(ang * 4.0 + 0.8) * 0.048 * ((tY - 0.70) / 0.30);
+
+        const peaks = [0.85, 2.02, 2.95, -1.92];
+        let dropBoost = 0;
+        for (const pAng of peaks) {
+            const d = Math.abs(normalizeAngle(ang - pAng));
+            dropBoost = Math.max(dropBoost, Math.exp(-Math.pow(d / 0.36, 2)));
+        }
+
+        const flareOut = 1.0 + dropBoost * 0.12 * Math.pow(tY, 1.4);
+        const rx = THREE.MathUtils.lerp(0.148, 0.318, Math.pow(tY, 0.88)) * flareOut;
+        const rz = THREE.MathUtils.lerp(0.120, 0.244, Math.pow(tY, 0.88)) * flareOut;
+
+        if (tY > 0.55) {
+            const et = (tY - 0.55) / 0.45;
+            y += (0.135 - dropBoost * 0.220) * et;
+        }
         bPos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz);
     }
     bPos.needsUpdate = true;
@@ -1067,7 +1252,7 @@ function buildBernadette3LayerSkirtSystem() {
 function buildRightHipHornAndCompass(mats: BernadetteMaterialPalette): THREE.Group {
     const hipGroup = new THREE.Group();
     hipGroup.name = 'BernadetteHornAndCompass';
-    hipGroup.position.set(-0.294, -0.258, 0.048);
+    hipGroup.position.set(-0.292, -0.258, 0.044);
 
     const hornCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0.035, 0.045, 0.055),
@@ -1084,18 +1269,18 @@ function buildRightHipHornAndCompass(mats: BernadetteMaterialPalette): THREE.Gro
     midBand.position.set(-0.022, -0.025, 0.025);
     midBand.rotation.set(0.95, 0.35, 0.25);
 
-    const bellFlare = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.050, 0.074, 12), mats.brassGoldMat);
+    const bellFlare = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.052, 0.076, 12), mats.brassGoldMat);
     bellFlare.position.set(-0.062, -0.132, -0.044);
     bellFlare.rotation.set(0.55, 0.22, -0.28);
 
-    const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.049, 0.0055, 6, 14), mats.brassGoldMat);
+    const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.051, 0.0055, 6, 14), mats.brassGoldMat);
     bellRim.position.set(-0.072, -0.162, -0.062);
     bellRim.rotation.set(Math.PI * 0.5 + 0.55, 0.22, -0.28);
 
     const compassChain = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.082, 5), mats.brassGoldMat);
     compassChain.position.set(-0.030, -0.155, -0.015);
 
-    const compassCase = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.015, 16), [
+    const compassCase = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.015, 16), [
         mats.brassGoldMat,
         mats.compassDialMat,
         mats.compassDialMat,
@@ -1104,7 +1289,7 @@ function buildRightHipHornAndCompass(mats: BernadetteMaterialPalette): THREE.Gro
     compassCase.rotation.y = 0.24;
     compassCase.position.set(-0.034, -0.215, -0.015);
 
-    const compassRim = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0045, 6, 16), mats.brassGoldMat);
+    const compassRim = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.0045, 6, 16), mats.brassGoldMat);
     compassRim.rotation.y = Math.PI * 0.5 + 0.24;
     compassRim.position.set(-0.034, -0.215, -0.015);
 
@@ -1116,35 +1301,68 @@ function buildRightHipHornAndCompass(mats: BernadetteMaterialPalette): THREE.Gro
 function buildLeftHipScabbard(mats: BernadetteMaterialPalette): THREE.Group {
     const scabbard = new THREE.Group();
     scabbard.name = 'BernadetteRapierScabbard';
-    scabbard.position.set(0.258, -0.238, -0.022);
+    scabbard.position.set(0.256, -0.238, -0.022);
     scabbard.rotation.set(0.84, 0.14, 0.26);
 
     const locket = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.020, 0.055, 8), mats.brassGoldMat);
     locket.position.y = 0.02;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.011, 0.50, 8), mats.beltLeatherMat);
-    shaft.position.y = -0.24;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.011, 0.52, 8), mats.beltLeatherMat);
+    shaft.position.y = -0.25;
     const midRing = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.017, 0.026, 8), mats.brassGoldMat);
     midRing.position.y = -0.17;
     const chapeTip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.005, 0.068, 8), mats.brassGoldMat);
-    chapeTip.position.y = -0.51;
+    chapeTip.position.y = -0.52;
 
     scabbard.add(locket, shaft, midRing, chapeTip);
     disableMeshShadows(scabbard);
     return scabbard;
 }
 
+function buildScallopedCuffLaceGeo(): THREE.BufferGeometry {
+    const geo = new THREE.CylinderGeometry(0.064, 0.078, 0.042, 24, 3, true);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        let y = pos.getY(i);
+        const z = pos.getZ(i);
+        const ang = Math.atan2(x, z);
+        const tY = THREE.MathUtils.clamp((0.021 - y) / 0.042, 0, 1);
+        const wave = 1.0 + Math.cos(ang * 8.0) * 0.11 * tY;
+        y -= Math.abs(Math.sin(ang * 4.0)) * 0.010 * tY;
+        pos.setXYZ(i, x * wave, y, z * wave);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+}
+
 function buildSleekPirateBootFootGeo(): THREE.BufferGeometry {
-    const geo = new THREE.BoxGeometry(0.156, 0.124, 0.285, 2, 2, 4);
+    const geo = new THREE.BoxGeometry(0.148, 0.118, 0.282, 2, 2, 5);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
         let x = pos.getX(i);
         let y = pos.getY(i);
         const z = pos.getZ(i);
-        if (z > 0.02) {
-            const tToe = THREE.MathUtils.clamp((z - 0.02) / 0.1225, 0, 1);
-            if (y > -0.02) y -= tToe * tToe * 0.036;
-            x *= 1.0 - tToe * 0.12;
+        if (z > 0.01) {
+            const tToe = THREE.MathUtils.clamp((z - 0.01) / 0.131, 0, 1);
+            if (y > -0.02) y -= tToe * tToe * 0.044;
+            x *= 1.0 - tToe * 0.22;
         }
+        pos.setXYZ(i, x, y, z);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function buildFoldedBootCuffGeo(): THREE.BufferGeometry {
+    const geo = new THREE.CylinderGeometry(0.108, 0.094, 0.086, 12, 3, false);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        let y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (y > 0) y += (z > 0 ? 0.016 : -0.008) * (y / 0.043);
         pos.setXYZ(i, x, y, z);
     }
     pos.needsUpdate = true;
@@ -1153,16 +1371,49 @@ function buildSleekPirateBootFootGeo(): THREE.BufferGeometry {
 }
 
 function buildVNeckBustBlouseGeo(): THREE.BufferGeometry {
-    const geo = new THREE.CylinderGeometry(0.104, 0.120, 0.124, 16, 4, false);
+    const height = 0.148;
+    const halfH = height * 0.5;
+    const geo = new THREE.CylinderGeometry(1.0, 1.0, height, 22, 12, true);
     const pos = geo.attributes.position as THREE.BufferAttribute;
+
     for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         let y = pos.getY(i);
         const z = pos.getZ(i);
-        if (y > 0.02 && z > 0.01) {
-            y -= Math.exp(-Math.pow(x / 0.056, 2)) * 0.048 * ((y - 0.02) / 0.042);
+        if (Math.hypot(x, z) < 0.0001) continue;
+
+        const ang = Math.atan2(x, z);
+        const tY = THREE.MathUtils.clamp((halfH - y) / height, 0, 1);
+        const frontness = Math.max(0, Math.cos(ang));
+
+        const rx =
+            tY < 0.55
+                ? THREE.MathUtils.lerp(0.132, 0.140, tY / 0.55)
+                : THREE.MathUtils.lerp(0.140, 0.122, (tY - 0.55) / 0.45);
+
+        // Tetap menutup penuh hingga garis emas (tY = 0.88), lalu melandai halus masuk di balik korset
+        let rz: number;
+        if (tY < 0.45) {
+            rz = THREE.MathUtils.lerp(0.100, 0.118, tY / 0.45);
+        } else if (tY < 0.88) {
+            rz = 0.118;
+        } else {
+            rz = THREE.MathUtils.lerp(0.118, 0.100, (tY - 0.88) / 0.12);
         }
-        pos.setXYZ(i, x, y, z);
+
+        rz += 0.008 * Math.pow(frontness, 1.3) * Math.sin(tY * Math.PI);
+
+        if (tY < 0.34 && frontness > 0) {
+            const topFactor = (0.34 - tY) / 0.34;
+            y -= Math.exp(-Math.pow(Math.sin(ang) / 0.45, 2)) * 0.036 * topFactor * frontness;
+        }
+
+        if (tY > 0.76 && frontness > 0) {
+            const botFactor = (tY - 0.76) / 0.24;
+            y -= Math.pow(frontness, 1.6) * 0.012 * botFactor;
+        }
+
+        pos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz);
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
@@ -1170,13 +1421,12 @@ function buildVNeckBustBlouseGeo(): THREE.BufferGeometry {
 }
 
 function createBernadetteGeometries() {
-    const hairCrownGeo = new THREE.SphereGeometry(0.142, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.48);
-    hairCrownGeo.scale(0.95, 0.72, 0.94);
+    const hairCrownGeo = new THREE.SphereGeometry(0.142, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    hairCrownGeo.scale(0.96, 0.76, 0.96);
 
     const chestSkinVGeo = new THREE.CylinderGeometry(0.064, 0.094, 0.118, 12);
     chestSkinVGeo.scale(1.06, 1.0, 0.86);
 
-    // Pelvis bridge menyambungkan pinggul & pangkal paha kanan secara mulus tanpa potongan datar
     const pelvisShortsGeo = new THREE.CylinderGeometry(0.148, 0.158, 0.165, 14);
     pelvisShortsGeo.scale(1.06, 1.0, 0.84);
 
@@ -1200,42 +1450,75 @@ function createBernadetteGeometries() {
         jabotParts.push(lapel);
     }
 
-    const hair = buildBernadetteLushWavyHairGeos();
+    // Rantai kalung emas melingkar halus di tulang selangka menuju liontin safir
+    const necklaceChainGeo = new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3([
+            new THREE.Vector3(-0.058, 0.246, 0.028),
+            new THREE.Vector3(-0.044, 0.214, 0.088),
+            new THREE.Vector3(0.000, 0.198, 0.104),
+            new THREE.Vector3(0.044, 0.214, 0.088),
+            new THREE.Vector3(0.058, 0.246, 0.028),
+        ]),
+        18, 0.0028, 5, false
+    );
+
+    const earringParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+        const stem = new THREE.CylinderGeometry(0.0022, 0.0022, 0.028, 5);
+        stem.translate(side * 0.120, -0.048, 0.014);
+        const drop = new THREE.OctahedronGeometry(0.0085, 0);
+        drop.scale(0.85, 1.45, 0.85);
+        drop.translate(side * 0.120, -0.068, 0.014);
+        earringParts.push(stem, drop);
+    }
+
+    const hair = buildBernadetteSleekWavyHairGeos();
     const hat = buildBernadetteTricorneHatGeos();
     const jacket = buildTailoredCaptainJacketGeos();
     const skirts = buildBernadette3LayerSkirtSystem();
 
     const epauletteParts: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
-        const ep = new THREE.BoxGeometry(0.060, 0.018, 0.096);
+        const ep = new THREE.BoxGeometry(0.068, 0.018, 0.104);
         ep.rotateZ(-side * 0.22);
-        ep.translate(side * 0.172, 0.214, 0.004);
+        ep.translate(side * 0.174, 0.214, 0.004);
         epauletteParts.push(ep);
+
+        const wing = new THREE.OctahedronGeometry(0.026, 0);
+        wing.scale(1.16, 0.46, 1.56);
+        wing.rotateZ(-side * 0.28);
+        wing.translate(side * 0.198, 0.204, 0.004);
+        epauletteParts.push(wing);
     }
 
-    const belt1 = new THREE.CylinderGeometry(0.192, 0.200, 0.044, 18);
+    const belt1 = new THREE.CylinderGeometry(0.190, 0.198, 0.044, 18);
     belt1.scale(1.10, 1.0, 0.90);
     belt1.translate(0, -0.182, 0.004);
-    const belt2 = new THREE.CylinderGeometry(0.198, 0.208, 0.036, 18);
+    const belt2 = new THREE.CylinderGeometry(0.196, 0.206, 0.036, 18);
     belt2.scale(1.12, 1.0, 0.92);
     belt2.rotateZ(-0.18);
     belt2.translate(0, -0.214, 0.006);
 
-    const buckle = new THREE.BoxGeometry(0.054, 0.054, 0.022);
-    buckle.translate(-0.022, -0.192, 0.186);
+    const buckle = new THREE.BoxGeometry(0.052, 0.052, 0.022);
+    buckle.translate(-0.022, -0.192, 0.184);
 
-    // Rantai emas pinggul ditarik mulus di luar ekor mantel belakang (0% terpotong kain!)
-    const chainFront = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.048, -0.204, 0.186),
-        new THREE.Vector3(-0.145, -0.248, 0.174),
-        new THREE.Vector3(-0.232, -0.246, 0.060),
-        new THREE.Vector3(-0.252, -0.222, -0.128),
+    const chainFrontUpper = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.048, -0.198, 0.184),
+        new THREE.Vector3(-0.145, -0.236, 0.172),
+        new THREE.Vector3(-0.228, -0.238, 0.058),
+        new THREE.Vector3(-0.246, -0.220, -0.124),
+    ]);
+    const chainFrontLower = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.048, -0.212, 0.182),
+        new THREE.Vector3(-0.152, -0.272, 0.170),
+        new THREE.Vector3(-0.236, -0.264, 0.054),
+        new THREE.Vector3(-0.248, -0.232, -0.120),
     ]);
     const chainBack = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.252, -0.222, -0.132),
-        new THREE.Vector3(-0.115, -0.282, -0.236),
-        new THREE.Vector3(0.068, -0.278, -0.234),
-        new THREE.Vector3(0.228, -0.226, -0.156),
+        new THREE.Vector3(-0.246, -0.222, -0.128),
+        new THREE.Vector3(-0.112, -0.280, -0.224),
+        new THREE.Vector3(0.068, -0.276, -0.222),
+        new THREE.Vector3(0.222, -0.226, -0.150),
     ]);
 
     const strapLeatherParts: THREE.BufferGeometry[] = [];
@@ -1247,35 +1530,57 @@ function createBernadetteGeometries() {
         const bkl = new THREE.BoxGeometry(0.024, 0.028, 0.018);
         bkl.translate(0, sy, 0.080);
         strapBuckleParts.push(bkl);
+    } // <--- PASTIKAN loop for ditutup dulu di sini
+
+    const torsoCorsetGeo = createFemaleHourglassTorsoGeo({
+        totalHeight: 0.40,
+        widthScale: 1.02,
+        depthScale: 0.80,
+        shoulderR: 0.130,
+        bustR: 0.138,
+        waistR: 0.106,
+        hipR: 0.140,
+        segments: 12,
+    });
+    const cPos = torsoCorsetGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < cPos.count; i++) {
+        const cx = cPos.getX(i);
+        const cy = cPos.getY(i);
+        const cz = cPos.getZ(i);
+        const yCut = 0.052 + Math.min(1, Math.abs(cx) / 0.075) * 0.014;
+        if (cy > yCut && cz > 0) {
+            const t = THREE.MathUtils.clamp((cy - yCut) / 0.020, 0, 1);
+            cPos.setZ(i, cz * THREE.MathUtils.lerp(0.90, 0.70, t));
+        }
     }
+    cPos.needsUpdate = true;
+    torsoCorsetGeo.computeVertexNormals();
 
     return {
         headGeo: createBernadetteSculptedHeadGeo(),
-        neckGeo: new THREE.CylinderGeometry(0.050, 0.064, 0.150, 10),
+        neckGeo: new THREE.CylinderGeometry(0.046, 0.060, 0.145, 12),
+        earringsGeo: mergeParts(earringParts),
         chestSkinVGeo,
         pelvisShortsGeo,
         shirtCollarGeo: mergeParts(collarParts),
         shirtJabotGeo: mergeParts(jabotParts),
+        necklaceChainGeo,
         corsetFrontLacingGeo: buildFrontCorsetLacingGeo(),
         hairCrownGeo,
         hairInnerWrapGeo: buildBernadetteInnerHairWrapGeo(),
         hairForeheadWispsGeo: hair.foreheadWispsGeo,
-        hairFrontCurtainsGeo: hair.frontCurtainsGeo,
-        hairFrontChestCurlsGeo: hair.frontChestCurlsGeo,
-        hairSideLayeredGeo: hair.sideLayeredGeo,
-        hairBackUnderMantleGeo: hair.backUnderMantleGeo,
-        hairBackWavyOuterGeo: hair.backWavyOuterGeo,
-        hairBackHighlightsGeo: hair.backHighlightsGeo,
+        hairFrontMainGeo: hair.frontMainGeo,
+        hairFrontHiGeo: hair.frontHiGeo,
+        hairBackInnerGeo: hair.backInnerGeo,
+        hairBackMidGeo: hair.backMidGeo,
+        hairBackOuterGeo: hair.backOuterGeo,
         hatCrownGeo: hat.crownGeo,
         hatBrimContinuousGeo: hat.brimContinuousGeo,
         hatGoldTrimGeo: hat.goldTrimGeo,
         hatSideChainGeo: hat.sideChainGeo,
         hatPlumesMainGeo: hat.plumesMainGeo,
         hatPlumesShadowGeo: hat.plumesShadowGeo,
-        torsoCorsetGeo: createFemaleHourglassTorsoGeo({
-            totalHeight: 0.40, widthScale: 1.02, depthScale: 0.80,
-            shoulderR: 0.130, bustR: 0.138, waistR: 0.106, hipR: 0.140, segments: 12,
-        }),
+        torsoCorsetGeo,
         bustBlouseGeo: buildVNeckBustBlouseGeo(),
         coatUpperShellGeo: jacket.upperShellGeo,
         coatFrontGoldBorderGeo: jacket.frontGoldBorderGeo,
@@ -1287,24 +1592,25 @@ function createBernadetteGeometries() {
         beltWaistGeo: mergeParts([belt1, belt2]),
         beltBuckleAndChainsGeo: mergeParts([
             buckle,
-            new THREE.TubeGeometry(chainFront, 16, 0.0046, 5, false),
+            new THREE.TubeGeometry(chainFrontUpper, 16, 0.0044, 5, false),
+            new THREE.TubeGeometry(chainFrontLower, 16, 0.0040, 5, false),
             new THREE.TubeGeometry(chainBack, 16, 0.0046, 5, false),
         ]),
-        shoulderCapGeo: new THREE.SphereGeometry(0.066, 8, 8),
-        armUpperCoatGeo: createTaperedLimbGeo({ length: 0.215, radiusTop: 0.062, radiusMid: 0.064, radiusBot: 0.066, midFraction: 0.5, segments: 10 }),
-        armForearmCoatGeo: createTaperedLimbGeo({ length: 0.210, radiusTop: 0.066, radiusMid: 0.070, radiusBot: 0.074, midFraction: 0.55, segments: 10 }),
-        armTurnbackCuffGeo: new THREE.CylinderGeometry(0.086, 0.080, 0.068, 12),
-        armCuffGoldTopGeo: new THREE.CylinderGeometry(0.089, 0.089, 0.015, 12),
-        armCuffGoldBotGeo: new THREE.CylinderGeometry(0.083, 0.083, 0.014, 12),
-        armLaceRuffleGeo: new THREE.CylinderGeometry(0.072, 0.060, 0.032, 12),
+        shoulderCapGeo: new THREE.SphereGeometry(0.066, 12, 10),
+        elbowJointGeo: new THREE.SphereGeometry(0.064, 12, 10),
+        armUpperCoatGeo: createTaperedLimbGeo({ length: 0.212, radiusTop: 0.062, radiusMid: 0.063, radiusBot: 0.064, midFraction: 0.5, segments: 12 }),
+        armForearmCoatGeo: createTaperedLimbGeo({ length: 0.206, radiusTop: 0.064, radiusMid: 0.067, radiusBot: 0.070, midFraction: 0.55, segments: 12 }),
+        armTurnbackCuffGeo: new THREE.CylinderGeometry(0.090, 0.076, 0.088, 16),
+        armLaceRuffleGeo: buildScallopedCuffLaceGeo(),
         handGeo: new THREE.BoxGeometry(0.074, 0.078, 0.074),
-        thighPantsGeo: createTaperedLimbGeo({ length: 0.44, radiusTop: 0.084, radiusMid: 0.074, radiusBot: 0.066, midFraction: 0.48, segments: 8 }),
+        thighPantsGeo: createTaperedLimbGeo({ length: 0.44, radiusTop: 0.084, radiusMid: 0.074, radiusBot: 0.066, midFraction: 0.48, segments: 10 }),
         thighStrapsLeatherGeo: mergeParts(strapLeatherParts),
         thighStrapsBuckleGeo: mergeParts(strapBuckleParts),
-        bootShaftGeo: createTaperedLimbGeo({ length: 0.39, radiusTop: 0.092, radiusMid: 0.086, radiusBot: 0.076, midFraction: 0.42, segments: 8 }),
-        bootCuffGeo: new THREE.CylinderGeometry(0.102, 0.094, 0.056, 8),
+        bootShaftGeo: createTaperedLimbGeo({ length: 0.39, radiusTop: 0.090, radiusMid: 0.084, radiusBot: 0.074, midFraction: 0.42, segments: 10 }),
+        bootCuffGeo: buildFoldedBootCuffGeo(),
+        bootCuffBuckleGeo: new THREE.BoxGeometry(0.018, 0.032, 0.028),
         bootFootGeo: buildSleekPirateBootFootGeo(),
-        bootSoleGeo: new THREE.BoxGeometry(0.166, 0.046, 0.296),
+        bootSoleGeo: new THREE.BoxGeometry(0.156, 0.044, 0.292),
     };
 }
 
@@ -1314,7 +1620,7 @@ function getBernadetteGeometries(): BernadetteGeometryPalette {
 }
 
 function buildBernadetteRapierSparkles(mats: BernadetteMaterialPalette): THREE.Points {
-    const count = 22;
+    const count = 24;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const baseOffsets = new Float32Array(count * 4);
@@ -1364,17 +1670,17 @@ function buildBernadetteSignatureRapier(mats: BernadetteMaterialPalette): {
     pommel.position.y = -0.095;
 
     const bellGuard = new THREE.Mesh(
-        new THREE.SphereGeometry(0.068, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        new THREE.SphereGeometry(0.070, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
         mats.brassGoldMat
     );
     bellGuard.rotation.x = Math.PI;
     bellGuard.position.y = 0.068;
 
-    const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.067, 0.0055, 6, 18), mats.brassGoldMat);
+    const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.069, 0.0055, 6, 18), mats.brassGoldMat);
     bellRim.rotation.x = Math.PI * 0.5;
     bellRim.position.y = 0.068;
 
-    const crossGuard = new THREE.Mesh(new THREE.BoxGeometry(0.160, 0.016, 0.020), mats.brassGoldMat);
+    const crossGuard = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.016, 0.020), mats.brassGoldMat);
     crossGuard.position.y = 0.052;
 
     const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.014, 0.74, 6), mats.rapierSteelMat);
@@ -1395,6 +1701,7 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     const mats = getBernadetteMaterials();
     const geos = getBernadetteGeometries();
 
+    // 1. Torso Korset Navy + Blus V-Neck + Kalung Safir + Mantel Sulur Emas + Rok Swallowtail 3 Lapis
     const body = new THREE.Mesh(geos.torsoCorsetGeo, mats.vestNavyMat);
     body.name = 'BernadetteCaptainBody';
     body.position.set(0, 1.29, 0);
@@ -1406,35 +1713,31 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     const pelvisShorts = new THREE.Mesh(geos.pelvisShortsGeo, mats.pantsCharcoalMat);
     pelvisShorts.position.set(0, -0.27, 0);
 
-    const corsetFrontLacing = new THREE.Mesh(geos.corsetFrontLacingGeo, mats.brassGoldMat);
     const bustBlouse = new THREE.Mesh(geos.bustBlouseGeo, mats.blousePleatMat);
-    bustBlouse.position.set(0, 0.130, 0.056);
-    bustBlouse.scale.set(1.06, 1.0, 0.86);
+    bustBlouse.position.set(0, 0.126, 0.014);
 
     const chestSkinV = new THREE.Mesh(geos.chestSkinVGeo, mats.skinMat);
     chestSkinV.position.set(0, 0.214, 0.022);
     disableMeshShadows(chestSkinV);
 
-    const shirtCollar = new THREE.Mesh(geos.shirtCollarGeo, mats.shirtWhiteMat);
-    const shirtJabot = new THREE.Mesh(geos.shirtJabotGeo, mats.shirtWhiteMat);
-
-    const pendantGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.015, 0), mats.sapphireGemMat);
-    pendantGem.position.set(0, 0.194, 0.118);
-    const pendantSetting = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0028, 6, 12), mats.brassGoldMat);
-    pendantSetting.position.set(0, 0.194, 0.118);
+    const pendantGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.014, 0), mats.sapphireGemMat);
+    pendantGem.position.set(0, 0.196, 0.106);
+    const pendantSetting = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0028, 6, 12), mats.brassGoldMat);
+    pendantSetting.position.set(0, 0.196, 0.106);
 
     body.add(
         pelvisShorts,
-        corsetFrontLacing,
+        new THREE.Mesh(geos.corsetFrontLacingGeo, mats.brassGoldMat),
         bustBlouse,
         chestSkinV,
-        shirtCollar,
-        shirtJabot,
+        new THREE.Mesh(geos.shirtCollarGeo, mats.shirtWhiteMat),
+        new THREE.Mesh(geos.shirtJabotGeo, mats.shirtWhiteMat),
+        new THREE.Mesh(geos.necklaceChainGeo, mats.brassGoldMat),
         pendantGem,
         pendantSetting
     );
 
-    const coatUpperShell = new THREE.Mesh(geos.coatUpperShellGeo, mats.coatCognacMat);
+    const coatUpperShell = new THREE.Mesh(geos.coatUpperShellGeo, mats.coatUpperTexMat);
     coatUpperShell.position.y = 0.010;
     coatUpperShell.castShadow = true;
     const coatFrontGoldBorder = new THREE.Mesh(geos.coatFrontGoldBorderGeo, mats.brassGoldMat);
@@ -1450,16 +1753,17 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     coatTailsGoldEdge.position.set(0, -0.45, 0);
 
     const skirtWhite = new THREE.Mesh(geos.skirtAsymWhiteGeo, mats.skirtWhiteMat);
-    skirtWhite.position.set(0, -0.48, 0);
+    skirtWhite.position.set(0, -0.50, 0);
     const skirtBlue = new THREE.Mesh(geos.skirtAsymBlueGeo, mats.skirtSlateBlueMat);
-    skirtBlue.position.set(0, -0.49, 0);
+    skirtBlue.position.set(0, -0.51, 0);
     body.add(coatTails, coatTailsGoldEdge, skirtWhite, skirtBlue);
 
-    const beltWaist = new THREE.Mesh(geos.beltWaistGeo, mats.beltLeatherMat);
-    const beltChains = new THREE.Mesh(geos.beltBuckleAndChainsGeo, mats.brassGoldMat);
-    const rightHipAccessories = buildRightHipHornAndCompass(mats);
-    const leftHipScabbard = buildLeftHipScabbard(mats);
-    body.add(beltWaist, beltChains, rightHipAccessories, leftHipScabbard);
+    body.add(
+        new THREE.Mesh(geos.beltWaistGeo, mats.beltLeatherMat),
+        new THREE.Mesh(geos.beltBuckleAndChainsGeo, mats.brassGoldMat),
+        buildRightHipHornAndCompass(mats),
+        buildLeftHipScabbard(mats)
+    );
 
     const cape = new THREE.Mesh();
     cape.name = 'BernadetteHiddenCapePivot';
@@ -1467,6 +1771,7 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     cape.visible = false;
     group.add(cape);
 
+    // 2. Head Group + Anting + Rambut Ikal Ramping Alami + Topi Tricorne & Bulu Ostrich Menyatu
     const headGroup = new THREE.Group();
     headGroup.name = 'BernadetteHeadGroup';
     headGroup.position.set(0, 1.714, 0);
@@ -1476,35 +1781,32 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     const headMesh = new THREE.Mesh(geos.headGeo, mats.headSlotMaterials);
     headMesh.name = 'BernadetteHead';
     const neckMesh = new THREE.Mesh(geos.neckGeo, mats.neckSkinMat);
-    neckMesh.position.set(0, -0.156, 0);
+    neckMesh.position.set(0, -0.152, 0);
+    const earringsMesh = new THREE.Mesh(geos.earringsGeo, mats.silverMetalMat);
     disableMeshShadows(headMesh);
     disableMeshShadows(neckMesh);
-    headGroup.add(headMesh, neckMesh);
+    disableMeshShadows(earringsMesh);
+    headGroup.add(headMesh, neckMesh, earringsMesh);
 
     const hairCrown = new THREE.Mesh(geos.hairCrownGeo, mats.hairMainMat);
-    hairCrown.position.set(0, 0.064, -0.008);
+    hairCrown.position.set(0, 0.062, -0.008);
     const hairInnerWrap = new THREE.Mesh(geos.hairInnerWrapGeo, mats.hairInnerMat);
-    hairInnerWrap.position.set(0, -0.020, -0.004);
+    hairInnerWrap.position.set(0, -0.012, -0.004);
     const hairForeheadWisps = new THREE.Mesh(geos.hairForeheadWispsGeo, mats.hairHighlightMat);
-    const hairFrontCurtains = new THREE.Mesh(geos.hairFrontCurtainsGeo, mats.hairMainMat);
-    const hairFrontChestCurls = new THREE.Mesh(geos.hairFrontChestCurlsGeo, mats.hairHighlightMat);
-    const hairSideLayered = new THREE.Mesh(geos.hairSideLayeredGeo, mats.hairMainMat);
-    [hairCrown, hairInnerWrap, hairForeheadWisps, hairFrontCurtains, hairFrontChestCurls, hairSideLayered].forEach(
-        (m) => {
-            disableMeshShadows(m);
-            headGroup.add(m);
-        }
-    );
+    const hairFrontMain = new THREE.Mesh(geos.hairFrontMainGeo, mats.hairMainMat);
+    const hairFrontHi = new THREE.Mesh(geos.hairFrontHiGeo, mats.hairHighlightMat);
+    [hairCrown, hairInnerWrap, hairForeheadWisps, hairFrontMain, hairFrontHi].forEach((m) => {
+        disableMeshShadows(m);
+        headGroup.add(m);
+    });
 
     const hairGroup = new THREE.Group();
     hairGroup.name = 'BernadetteLongHair';
-    hairGroup.position.set(0, 0.016, -0.104);
-    const hairBackUnder = new THREE.Mesh(geos.hairBackUnderMantleGeo, mats.hairInnerMat);
-    hairBackUnder.position.set(0, -0.20, 0.004);
-    const hairBackOuter = new THREE.Mesh(geos.hairBackWavyOuterGeo, mats.hairMainMat);
-    hairBackOuter.position.set(0, -0.16, -0.008);
-    const hairBackHighlights = new THREE.Mesh(geos.hairBackHighlightsGeo, mats.hairHighlightMat);
-    [hairBackUnder, hairBackOuter, hairBackHighlights].forEach((m) => {
+    hairGroup.position.set(0, 0.016, -0.100);
+    const hairBackInner = new THREE.Mesh(geos.hairBackInnerGeo, mats.hairInnerMat);
+    const hairBackMid = new THREE.Mesh(geos.hairBackMidGeo, mats.hairMainMat);
+    const hairBackOuter = new THREE.Mesh(geos.hairBackOuterGeo, mats.hairHighlightMat);
+    [hairBackInner, hairBackMid, hairBackOuter].forEach((m) => {
         disableMeshShadows(m);
         hairGroup.add(m);
     });
@@ -1512,11 +1814,11 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
 
     const hatGroup = new THREE.Group();
     hatGroup.name = 'BernadetteTricorneHat';
-    hatGroup.position.set(0.004, 0.068, -0.002);
-    hatGroup.rotation.set(0.032, 0.05, 0.052);
+    hatGroup.position.set(0.004, 0.064, 0.000);
+    hatGroup.rotation.set(0.036, 0.04, 0.052);
 
     const hatCrown = new THREE.Mesh(geos.hatCrownGeo, mats.hatCrownMat);
-    hatCrown.position.y = 0.048;
+    hatCrown.position.y = 0.050;
     hatGroup.add(
         hatCrown,
         new THREE.Mesh(geos.hatBrimContinuousGeo, mats.hatLeatherMat),
@@ -1529,9 +1831,10 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     headGroup.add(hatGroup);
     group.add(headGroup);
 
+    // 3. Lengan Mantel Kapten Bersendi Siku Mulus + Manset Bordir + Renda Pergelangan
     const buildBernadetteArm = (isLeft: boolean) => {
         const sign = isLeft ? 1 : -1;
-        const armX = 0.228 * sign;
+        const armX = 0.226 * sign;
         const arm = new THREE.Group();
         arm.name = isLeft ? 'BernadetteLeftArm' : 'BernadetteRightArm';
         arm.position.set(armX, 1.466, 0.004);
@@ -1544,29 +1847,26 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
 
         const armPoseGroup = new THREE.Group();
         armPoseGroup.name = isLeft ? 'BernadetteLeftArmPose' : 'BernadetteRightArmPose';
-        armPoseGroup.rotation.z = isLeft ? 0.22 : -0.44;
-        armPoseGroup.rotation.x = isLeft ? -0.06 : -0.22;
+        armPoseGroup.rotation.z = isLeft ? 0.20 : -0.42;
+        armPoseGroup.rotation.x = isLeft ? -0.06 : -0.20;
 
         const upperSleeve = new THREE.Mesh(geos.armUpperCoatGeo, mats.coatCognacMat);
         upperSleeve.castShadow = true;
         armPoseGroup.add(upperSleeve);
 
         const forearm = new THREE.Group();
-        forearm.position.set(0, -0.215, 0);
-        forearm.rotation.x = isLeft ? -0.14 : -0.34;
-        forearm.rotation.z = isLeft ? 0.04 : -0.08;
+        forearm.position.set(0, -0.208, 0);
+        forearm.rotation.x = isLeft ? -0.12 : -0.28;
+        forearm.rotation.z = isLeft ? 0.04 : -0.06;
 
+        const elbowJoint = new THREE.Mesh(geos.elbowJointGeo, mats.coatCognacMat);
         const lowerSleeve = new THREE.Mesh(geos.armForearmCoatGeo, mats.coatCognacMat);
         lowerSleeve.castShadow = true;
-        const turnbackCuff = new THREE.Mesh(geos.armTurnbackCuffGeo, mats.coatCognacMat);
-        turnbackCuff.position.set(0, -0.168, 0);
-        const cuffGoldTop = new THREE.Mesh(geos.armCuffGoldTopGeo, mats.brassGoldMat);
-        cuffGoldTop.position.set(0, -0.136, 0);
-        const cuffGoldBot = new THREE.Mesh(geos.armCuffGoldBotGeo, mats.brassGoldMat);
-        cuffGoldBot.position.set(0, -0.198, 0);
+        const turnbackCuff = new THREE.Mesh(geos.armTurnbackCuffGeo, mats.cuffFiligreeMat);
+        turnbackCuff.position.set(0, -0.156, 0);
         const laceRuffle = new THREE.Mesh(geos.armLaceRuffleGeo, mats.shirtWhiteMat);
-        laceRuffle.position.set(0, -0.214, 0);
-        forearm.add(lowerSleeve, turnbackCuff, cuffGoldTop, cuffGoldBot, laceRuffle);
+        laceRuffle.position.set(0, -0.212, 0);
+        forearm.add(elbowJoint, lowerSleeve, turnbackCuff, laceRuffle);
 
         const hand = new THREE.Group();
         hand.position.set(0, -0.232, 0.004);
@@ -1595,6 +1895,7 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     skinSignatureWeapon.visible = true;
     rightHand.add(skinSignatureWeapon);
 
+    // 4. Kaki & Sepatu Bot Kulit Berlipat Bergesper Emas (alas tepat di y = 0.000)
     const buildBernadetteLeg = (posX: number, isLeft: boolean): { leg: THREE.Group; knee: THREE.Group } => {
         const leg = new THREE.Group();
         leg.position.set(posX, 0.96, 0);
@@ -1618,15 +1919,17 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
 
         const bootShaft = new THREE.Mesh(geos.bootShaftGeo, mats.bootLeatherMat);
         bootShaft.castShadow = true;
-        const bootCuff = new THREE.Mesh(geos.bootCuffGeo, mats.bootLeatherMat);
-        bootCuff.position.set(0, -0.015, 0);
+        const bootCuff = new THREE.Mesh(geos.bootCuffGeo, mats.bootCuffMat);
+        bootCuff.position.set(0, -0.024, 0);
+        const bootCuffBuckle = new THREE.Mesh(geos.bootCuffBuckleGeo, mats.brassGoldMat);
+        bootCuffBuckle.position.set(sign * 0.098, -0.020, 0.016);
         const bootFoot = new THREE.Mesh(geos.bootFootGeo, mats.bootLeatherMat);
-        bootFoot.position.set(0, -0.428, 0.044);
+        bootFoot.position.set(0, -0.432, 0.044);
         const sole = new THREE.Mesh(geos.bootSoleGeo, mats.bootSoleMat);
-        sole.position.set(0, -0.497, 0.044);
+        sole.position.set(0, -0.498, 0.044);
         sole.receiveShadow = true;
 
-        kneeGroup.add(bootShaft, bootCuff, bootFoot, sole);
+        kneeGroup.add(bootShaft, bootCuff, bootCuffBuckle, bootFoot, sole);
         leg.add(kneeGroup);
         group.add(leg);
         return { leg, knee: kneeGroup };

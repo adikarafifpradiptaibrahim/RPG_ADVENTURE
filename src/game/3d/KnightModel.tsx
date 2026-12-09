@@ -587,15 +587,30 @@ function getFemaleKnightGeometries(): FemaleValkyrieGeometryCache {
     const swallowtailCapeGeo = new THREE.ExtrudeGeometry(capeShape, { depth: 0.015, bevelEnabled: false });
 
     const torsoCorsetGeo = createFemaleHourglassTorsoGeo({
-      totalHeight: 0.54,
+      totalHeight: 0.40,
       widthScale: 1.02,
-      depthScale: 0.78,
-      shoulderR: 0.146,
-      bustR: 0.152,
+      depthScale: 0.80,
+      shoulderR: 0.130,
+      bustR: 0.138,
       waistR: 0.106,
-      hipR: 0.158,
-      segments: 10,
+      hipR: 0.140,
+      segments: 12,
     });
+    const cPos = torsoCorsetGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < cPos.count; i++) {
+      const cx = cPos.getX(i);
+      const cy = cPos.getY(i);
+      const cz = cPos.getZ(i);
+      const yCut = 0.052 + Math.min(1, Math.abs(cx) / 0.075) * 0.014;
+      if (cy > yCut && cz > 0) {
+        const t = THREE.MathUtils.clamp((cy - yCut) / 0.020, 0, 1);
+        cPos.setZ(i, cz * THREE.MathUtils.lerp(0.90, 0.70, t));
+      }
+    }
+    cPos.needsUpdate = true;
+    torsoCorsetGeo.computeVertexNormals();
+
+
 
     // +14% longer slender hourglass Valkyrie thighs & calf-tapered boots (sole exact at -0.96m)
     const thighGeo = createTaperedLimbGeo({

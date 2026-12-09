@@ -197,20 +197,20 @@ function createAliaFaceTexture(): THREE.CanvasTexture {
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#f3d4be';
+    ctx.fillStyle = '#ebc4a6';
     ctx.fillRect(0, 0, 512, 512);
 
     const browShadow = ctx.createLinearGradient(0, 0, 0, 218);
     browShadow.addColorStop(0, 'rgba(116, 72, 46, 0.24)');
     browShadow.addColorStop(0.60, 'rgba(150, 100, 70, 0.07)');
-    browShadow.addColorStop(1, 'rgba(243, 212, 190, 0)');
+    browShadow.addColorStop(1, 'rgba(235, 196, 166, 0)');
     ctx.fillStyle = browShadow;
     ctx.fillRect(0, 0, 512, 218);
 
     const faceGlow = ctx.createRadialGradient(256, 300, 88, 256, 312, 286);
-    faceGlow.addColorStop(0, 'rgba(255, 246, 238, 0.34)');
-    faceGlow.addColorStop(0.66, 'rgba(243, 212, 190, 0)');
-    faceGlow.addColorStop(1, 'rgba(168, 112, 84, 0.28)');
+    faceGlow.addColorStop(0, 'rgba(255, 240, 228, 0.28)');
+    faceGlow.addColorStop(0.66, 'rgba(235, 196, 166, 0)');
+    faceGlow.addColorStop(1, 'rgba(162, 106, 78, 0.30)');
     ctx.fillStyle = faceGlow;
     ctx.fillRect(0, 0, 512, 512);
 
@@ -620,14 +620,14 @@ function createSoftSparkTexture(): THREE.CanvasTexture {
 
 function createAliaMaterials() {
     const skinMat = new THREE.MeshLambertMaterial({
-        color: 0xf3d4be,
-        emissive: 0xf3d4be,
-        emissiveIntensity: 0.15,
+        color: 0xebc4a6,
+        emissive: 0xebc4a6,
+        emissiveIntensity: 0.09,
     });
     const neckSkinMat = new THREE.MeshLambertMaterial({
-        color: 0xdfb99e,
-        emissive: 0xdfb99e,
-        emissiveIntensity: 0.12,
+        color: 0xd7ac8e,
+        emissive: 0xd7ac8e,
+        emissiveIntensity: 0.08,
     });
 
     const faceTex = createAliaFaceTexture();
@@ -636,7 +636,7 @@ function createAliaMaterials() {
         map: faceTex,
         emissive: 0xffffff,
         emissiveMap: faceTex,
-        emissiveIntensity: 0.16,
+        emissiveIntensity: 0.10,
     });
 
     return {
@@ -941,16 +941,55 @@ function bakeIntoHairPivot(geo: THREE.BufferGeometry): THREE.BufferGeometry {
     return geo;
 }
 
+/**
+ * Penutup kubah atas + penutup sisi kepala statis (area telinga–pelipis) + tirai dalam belakang:
+ * menjamin 0% kulit kepala terbuka saat dilihat dari samping maupun 3/4.
+ */
 function buildAliaHairBackingGeos(): {
     capGeo: THREE.BufferGeometry;
+    sideHeadWrapGeo: THREE.BufferGeometry;
     innerBackCurtainGeo: THREE.BufferGeometry;
 } {
     const capGeo = new THREE.SphereGeometry(0.144, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.50);
     capGeo.scale(1.00, 0.78, 0.96);
 
+    // Cangkang rambut sisi kepala statis (melingkar ±2.22 rad menutupi penuh area telinga & pelipis)
+    const wrapCols = 24;
+    const wrapRows = 10;
+    const wPos: number[] = [];
+    const wIdx: number[] = [];
+    const tmp = new THREE.Vector3();
+
+    for (let c = 0; c <= wrapCols; c++) {
+        const s = (c / wrapCols) * 2 - 1; // -1 .. +1
+        const absS = Math.abs(s);
+        const theta = s * 2.20;
+        const yEnd = absS < 0.72
+            ? THREE.MathUtils.lerp(-0.185, -0.165, absS / 0.72)
+            : THREE.MathUtils.lerp(-0.165, -0.125, (absS - 0.72) / 0.28);
+
+        for (let r = 0; r <= wrapRows; r++) {
+            const u = r / wrapRows;
+            const y = THREE.MathUtils.lerp(0.082, yEnd, u);
+            aliaHairEnvelope(theta, y, 0.004, tmp);
+            wPos.push(tmp.x, tmp.y, tmp.z);
+        }
+    }
+    for (let c = 0; c < wrapCols; c++) {
+        for (let r = 0; r < wrapRows; r++) {
+            const a = c * (wrapRows + 1) + r;
+            const b = (c + 1) * (wrapRows + 1) + r;
+            wIdx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+    }
+    const sideHeadWrapGeo = new THREE.BufferGeometry();
+    sideHeadWrapGeo.setAttribute('position', new THREE.Float32BufferAttribute(wPos, 3));
+    sideHeadWrapGeo.setIndex(wIdx);
+    sideHeadWrapGeo.computeVertexNormals();
+
+    // Tirai dalam belakang (bergoyang bersama hairGroup)
     const cols = 18;
     const rows = 14;
-    const tmp = new THREE.Vector3();
     const positions: number[] = [];
     const indices: number[] = [];
 
@@ -960,7 +999,7 @@ function buildAliaHairBackingGeos(): {
         for (let r = 0; r <= rows; r++) {
             const u = r / rows;
             const y = THREE.MathUtils.lerp(0.074, yEnd, u);
-            const maxTheta = y > -0.15 ? 1.80 : THREE.MathUtils.lerp(1.80, 0.90, smoothstep01((-0.15 - y) / 0.32));
+            const maxTheta = y > -0.15 ? 1.56 : THREE.MathUtils.lerp(1.56, 0.86, smoothstep01((-0.15 - y) / 0.32));
             const theta = s * maxTheta;
             aliaHairEnvelope(theta, y, 0.005, tmp);
             positions.push(tmp.x, tmp.y, tmp.z);
@@ -976,7 +1015,12 @@ function buildAliaHairBackingGeos(): {
     const innerBackCurtainGeo = new THREE.BufferGeometry();
     innerBackCurtainGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     innerBackCurtainGeo.setIndex(indices);
-    return { capGeo, innerBackCurtainGeo: bakeIntoHairPivot(innerBackCurtainGeo) };
+
+    return {
+        capGeo,
+        sideHeadWrapGeo,
+        innerBackCurtainGeo: bakeIntoHairPivot(innerBackCurtainGeo),
+    };
 }
 
 function buildAliaFrontAndSide3DHair() {
@@ -1012,51 +1056,70 @@ function buildAliaFrontAndSide3DHair() {
             else bangsMain.push(g);
         }
 
+        // Helai rambut depan bahu menempel rapat mengikuti kontur rahang -> kerah -> tepi depan selendang
         sideMain.push(
             buildSculpted3DRibbonGeo({
                 points: [
-                    new THREE.Vector3(sgn * 0.126, 0.072, 0.062),
-                    new THREE.Vector3(sgn * 0.140, -0.018, 0.084),
-                    new THREE.Vector3(sgn * 0.128, -0.118, 0.094),
-                    new THREE.Vector3(sgn * 0.142, -0.228, 0.154),
-                    new THREE.Vector3(sgn * 0.156, -0.326, 0.204),
-                    new THREE.Vector3(sgn * 0.148, -0.405, 0.222),
+                    new THREE.Vector3(sgn * 0.124, 0.072, 0.060),
+                    new THREE.Vector3(sgn * 0.136, -0.018, 0.074),
+                    new THREE.Vector3(sgn * 0.124, -0.116, 0.080),
+                    new THREE.Vector3(sgn * 0.132, -0.214, 0.118),
+                    new THREE.Vector3(sgn * 0.146, -0.264, 0.166),
+                    new THREE.Vector3(sgn * 0.156, -0.320, 0.186),
+                    new THREE.Vector3(sgn * 0.154, -0.392, 0.194),
                 ],
-                width: 0.070,
-                thickness: 0.032,
-                outDir: new THREE.Vector3(sgn * 0.65, 0.08, 0.75),
-                tubularSegments: 14,
+                width: 0.068,
+                thickness: 0.030,
+                outDir: new THREE.Vector3(sgn * 0.62, 0.08, 0.78),
+                tubularSegments: 16,
                 rootScale: 0.88,
                 peakPos: 0.28,
                 taperExp: 0.88,
             }),
+            // Jembatan pelipis–telinga depan: menutup penuh area sisi kepala lalu menyapu halus ke belakang bahu
             buildEnvelope3DStrandGeo({
-                thetaStart: sgn * 1.62,
-                thetaEnd: sgn * 1.44,
-                yStart: 0.074,
-                yEnd: -0.35,
-                width: 0.104,
-                thickness: 0.038,
-                margin: 0.014,
-                waveThetaAmp: -sgn * 0.035,
-                waveThetaFreq: 1.5,
-                tipLift: 0.008,
+                thetaStart: sgn * 1.84,
+                thetaEnd: sgn * 1.24,
+                yStart: 0.076,
+                yEnd: -0.30,
+                width: 0.116,
+                thickness: 0.034,
+                margin: 0.010,
+                waveThetaAmp: -sgn * 0.020,
+                waveThetaFreq: 1.4,
+                tipLift: 0.005,
+                samples: 8,
+                tubularSegments: 12,
+            }),
+            // Jembatan belakang telinga menyambung mulus ke tirai punggung
+            buildEnvelope3DStrandGeo({
+                thetaStart: sgn * 1.46,
+                thetaEnd: sgn * 1.02,
+                yStart: 0.076,
+                yEnd: -0.36,
+                width: 0.110,
+                thickness: 0.034,
+                margin: 0.012,
+                waveThetaAmp: -sgn * 0.025,
+                waveThetaFreq: 1.4,
+                tipLift: 0.005,
                 samples: 8,
                 tubularSegments: 12,
             })
         );
 
+        // Helai pembingkai pipi dalam merapat lembut ke sisi kerah & blus
         sideAccent.push(
             buildSculpted3DRibbonGeo({
                 points: [
-                    new THREE.Vector3(sgn * 0.110, 0.066, 0.090),
-                    new THREE.Vector3(sgn * 0.128, -0.018, 0.102),
-                    new THREE.Vector3(sgn * 0.114, -0.108, 0.102),
-                    new THREE.Vector3(sgn * 0.128, -0.206, 0.146),
-                    new THREE.Vector3(sgn * 0.140, -0.305, 0.192),
+                    new THREE.Vector3(sgn * 0.108, 0.066, 0.088),
+                    new THREE.Vector3(sgn * 0.124, -0.018, 0.096),
+                    new THREE.Vector3(sgn * 0.112, -0.108, 0.090),
+                    new THREE.Vector3(sgn * 0.122, -0.208, 0.122),
+                    new THREE.Vector3(sgn * 0.136, -0.298, 0.166),
                 ],
                 width: 0.044,
-                thickness: 0.022,
+                thickness: 0.020,
                 outDir: new THREE.Vector3(sgn * 0.55, 0.10, 0.82),
                 tubularSegments: 13,
                 rootScale: 0.84,
@@ -1082,13 +1145,13 @@ function buildAliaBack3DWaveLayers(): {
     const hiParts: THREE.BufferGeometry[] = [];
 
     const mainSpecs = [
-        { t0: -1.18, t1: -0.84, yEnd: -0.49, w: 0.132, wave: -0.045 },
-        { t0: -0.78, t1: -0.55, yEnd: -0.53, w: 0.136, wave: 0.045 },
-        { t0: -0.39, t1: -0.27, yEnd: -0.56, w: 0.138, wave: -0.040 },
+        { t0: -1.08, t1: -0.78, yEnd: -0.49, w: 0.132, wave: -0.040 },
+        { t0: -0.74, t1: -0.52, yEnd: -0.53, w: 0.136, wave: 0.042 },
+        { t0: -0.37, t1: -0.26, yEnd: -0.56, w: 0.138, wave: -0.038 },
         { t0: 0.00, t1: 0.00, yEnd: -0.57, w: 0.142, wave: 0.035 },
-        { t0: 0.39, t1: 0.27, yEnd: -0.56, w: 0.138, wave: -0.040 },
-        { t0: 0.78, t1: 0.55, yEnd: -0.53, w: 0.136, wave: 0.045 },
-        { t0: 1.18, t1: 0.84, yEnd: -0.49, w: 0.132, wave: -0.045 },
+        { t0: 0.37, t1: 0.26, yEnd: -0.56, w: 0.138, wave: -0.038 },
+        { t0: 0.74, t1: 0.52, yEnd: -0.53, w: 0.136, wave: 0.042 },
+        { t0: 1.08, t1: 0.78, yEnd: -0.49, w: 0.132, wave: -0.040 },
     ];
 
     for (const sp of mainSpecs) {
@@ -1114,12 +1177,12 @@ function buildAliaBack3DWaveLayers(): {
     }
 
     const hiSpecs = [
-        { t0: -0.96, t1: -0.68, yEnd: -0.45, w: 0.106, wave: 0.05 },
-        { t0: -0.58, t1: -0.39, yEnd: -0.50, w: 0.110, wave: -0.05 },
-        { t0: -0.19, t1: -0.13, yEnd: -0.53, w: 0.112, wave: 0.045 },
-        { t0: 0.19, t1: 0.13, yEnd: -0.53, w: 0.112, wave: -0.045 },
-        { t0: 0.58, t1: 0.39, yEnd: -0.50, w: 0.110, wave: 0.05 },
-        { t0: 0.96, t1: 0.68, yEnd: -0.45, w: 0.106, wave: -0.05 },
+        { t0: -0.92, t1: -0.65, yEnd: -0.45, w: 0.106, wave: 0.045 },
+        { t0: -0.56, t1: -0.38, yEnd: -0.50, w: 0.110, wave: -0.045 },
+        { t0: -0.19, t1: -0.13, yEnd: -0.53, w: 0.112, wave: 0.042 },
+        { t0: 0.19, t1: 0.13, yEnd: -0.53, w: 0.112, wave: -0.042 },
+        { t0: 0.56, t1: 0.38, yEnd: -0.50, w: 0.110, wave: 0.045 },
+        { t0: 0.92, t1: 0.65, yEnd: -0.45, w: 0.106, wave: -0.045 },
     ];
 
     for (const sp of hiSpecs) {
@@ -1369,7 +1432,11 @@ function createAliaGeometries() {
         bowParts.push(wing, tail);
     }
 
-    const { capGeo: hairCapGeo, innerBackCurtainGeo: hairInnerCurtainGeo } = buildAliaHairBackingGeos();
+    const {
+        capGeo: hairCapGeo,
+        sideHeadWrapGeo: hairSideHeadWrapGeo,
+        innerBackCurtainGeo: hairInnerCurtainGeo,
+    } = buildAliaHairBackingGeos();
     const frontSideHair = buildAliaFrontAndSide3DHair();
     const backHair = buildAliaBack3DWaveLayers();
 
@@ -1412,7 +1479,17 @@ function createAliaGeometries() {
     }
 
     const shawl = buildForsDrapedShawl();
-    const shoulderYokeGeo = new THREE.SphereGeometry(0.044, 10, 8);
+    const shoulderYokeGeo = new THREE.SphereGeometry(0.038, 10, 8);
+
+    const armUpperInnerGeo = createTaperedLimbGeo({
+        length: 0.175,
+        radiusTop: 0.036,
+        radiusMid: 0.044,
+        radiusBot: 0.052,
+        midFraction: 0.5,
+        segments: 10,
+    });
+    armUpperInnerGeo.translate(0, -0.045, 0);
 
     const cornerParts: THREE.BufferGeometry[] = [];
     for (const cy of [-0.112, 0.112]) {
@@ -1430,6 +1507,7 @@ function createAliaGeometries() {
         collarRuffleGeo: mergeNonIndexedParts(collarRuffleParts),
         collarBowMeshGeo: mergeNonIndexedParts(bowParts),
         hairCapGeo,
+        hairSideHeadWrapGeo,
         hairInnerCurtainGeo,
         bangsMainGeo: frontSideHair.bangsMainGeo,
         bangsAccentGeo: frontSideHair.bangsAccentGeo,
@@ -1456,7 +1534,7 @@ function createAliaGeometries() {
         skirtTierBottomGeo: buildPleatedSkirtTierGeo({ rTop: 0.352, rBot: 0.478, height: 0.24, segments: 18, pleatAmp: 0.017, bellCurve: 0.94 }),
         petticoatFlutedGeo: buildPleatedSkirtTierGeo({ rTop: 0.440, rBot: 0.508, height: 0.125, segments: 22, pleatAmp: 0.026, bellCurve: 1.0, scallopBottom: 0.024 }),
         shoulderYokeGeo,
-        armUpperInnerGeo: createTaperedLimbGeo({ length: 0.22, radiusTop: 0.044, radiusMid: 0.048, radiusBot: 0.052, midFraction: 0.5, segments: 10 }),
+        armUpperInnerGeo,
         armForearmPuffGeo: createTaperedLimbGeo({ length: 0.225, radiusTop: 0.062, radiusMid: 0.070, radiusBot: 0.056, midFraction: 0.60, segments: 10 }),
         armElbowBandGeo: new THREE.CylinderGeometry(0.064, 0.068, 0.024, 10),
         wristCuffGeo: new THREE.CylinderGeometry(0.058, 0.050, 0.036, 10),
@@ -1606,11 +1684,12 @@ export function buildAliaDetailedSkinModel(tier: number = 1): PlayerMeshObjects 
 
     const hairCap = new THREE.Mesh(geos.hairCapGeo, mats.hairBaseMat);
     hairCap.position.set(0, 0.062, -0.004);
+    const hairSideHeadWrap = new THREE.Mesh(geos.hairSideHeadWrapGeo, mats.hairInnerMat);
     const bangsMain = new THREE.Mesh(geos.bangsMainGeo, mats.hairBaseMat);
     const bangsAccent = new THREE.Mesh(geos.bangsAccentGeo, mats.hairHighlightMat);
     const sideMain = new THREE.Mesh(geos.sideMainGeo, mats.hairBaseMat);
     const sideAccent = new THREE.Mesh(geos.sideAccentGeo, mats.hairHighlightMat);
-    [hairCap, bangsMain, bangsAccent, sideMain, sideAccent].forEach((m) => {
+    [hairCap, hairSideHeadWrap, bangsMain, bangsAccent, sideMain, sideAccent].forEach((m) => {
         disableMeshShadows(m);
         headGroup.add(m);
     });
@@ -1661,7 +1740,7 @@ export function buildAliaDetailedSkinModel(tier: number = 1): PlayerMeshObjects 
         arm.userData.defaultPos = arm.userData.basePos.clone();
 
         const shoulderJoint = new THREE.Mesh(geos.shoulderYokeGeo, mats.shawlRedMat);
-        shoulderJoint.position.set(-0.014 * sign, -0.006, 0);
+        shoulderJoint.position.set(-0.012 * sign, -0.016, 0);
         arm.add(
             shoulderJoint,
             new THREE.Mesh(geos.armUpperInnerGeo, mats.blouseCreamMat)
