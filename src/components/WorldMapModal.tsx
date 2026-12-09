@@ -27,6 +27,7 @@ import {
   mapPercentToWorld,
   LandmarkDef,
 } from '../game/3d/worldData';
+import { WERNER_PASS_ANCHOR } from '../game/3d/worldLayoutConfig';
 import { renderIllustratedMap } from '../game/mapIllustratedRenderer';
 
 export interface WorldHotspot {
@@ -475,10 +476,11 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                 userSelect: 'none',
                 WebkitUserSelect: 'none',
                 touchAction: 'none',
+                aspectRatio: `${WORLD_WIDTH} / ${WORLD_HEIGHT}`,
                 cursor: hudScale > 1.0 ? 'grab' : 'default',
               } as React.CSSProperties}
               onClick={() => setInspectedHotspot(null)}
-              className="relative w-full max-w-[860px] aspect-[3100/2650] max-h-[82vh] rounded-2xl overflow-hidden border border-stone-700/60 shadow-2xl bg-[#0284c7]"
+              className="relative w-full max-w-[960px] max-h-[82vh] rounded-2xl overflow-hidden border border-stone-700/60 shadow-2xl bg-[#0284c7]"
             >
               {/* GPU Hardware Accelerated Continent Map Plane (translate3d + will-change: transform) */}
               <div
@@ -501,10 +503,38 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                   className="absolute inset-0 w-full h-full pointer-events-none select-none"
                 />
 
+                {/* Werner Pass Whirlpool Locator Badge */}
+                {(() => {
+                  const wpPct = worldToMapPercent(WERNER_PASS_ANCHOR.x, WERNER_PASS_ANCHOR.z);
+                  return (
+                    <div
+                      style={{
+                        left: `${wpPct.xPercent}%`,
+                        top: `${wpPct.yPercent}%`,
+                        transform: 'translate(-50%, -50%) scale(var(--map-marker-scale, 1))',
+                      }}
+                      className="absolute z-10 pointer-events-none flex flex-col items-center opacity-90"
+                    >
+                      <div className="w-5 h-5 rounded-full border border-sky-200/80 bg-sky-900/60 flex items-center justify-center shadow-[0_0_10px_rgba(56,189,248,0.5)]">
+                        <span className="text-[10px] leading-none text-sky-200">🌀</span>
+                      </div>
+                      <span className="mt-0.5 px-1 rounded bg-sky-950/75 text-[8px] font-semibold text-sky-200 whitespace-nowrap border border-sky-400/35">
+                        Werner Pass
+                      </span>
+                    </div>
+                  );
+                })()}
+
                 {/* INTERACTIVE HOTSPOTS & CLICKABLE LANDMARK HITBOXES */}
                 {showIcons &&
                   WORLD_HOTSPOTS.map((spot) => {
                     if (spot.isSubLocation && hudScale < 2.0) return null;
+                    const hideTitleAtDefaultZoom =
+                      hudScale < 1.35 &&
+                      (spot.id === 'cobblers_way' ||
+                        spot.id === 'moss_valley' ||
+                        spot.id === 'abandoned_castle' ||
+                        spot.id === 'solaria_oasis');
                     const isHovered = hoveredHotspot?.id === spot.id;
                     const isInspected = inspectedHotspot?.id === spot.id;
                     const hasWaypoint = Boolean(spot.waypointId);
@@ -555,15 +585,17 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                           />
                         </div>
 
-                        {/* Outlined Landmark Title Pill (scales inversely with zoom) */}
-                        <div
-                          className={`pointer-events-none whitespace-nowrap px-1.5 py-[1px] rounded bg-stone-950/85 border border-amber-500/45 text-[9.5px] font-bold text-stone-100 shadow-md ${
-                            spot.labelPosition === 'above' ? 'order-first mb-1' : 'mt-1'
-                          }`}
-                          style={{ textShadow: '0 1px 2px #000' }}
-                        >
-                          {spot.nameId}
-                        </div>
+                        {/* Outlined Landmark Title Pill (scales inversely with zoom, antioverlap at 1.0x) */}
+                        {(!hideTitleAtDefaultZoom || isHovered || isInspected) && (
+                          <div
+                            className={`pointer-events-none whitespace-nowrap px-1.5 py-[1px] rounded bg-stone-950/85 border border-amber-500/45 text-[9px] font-bold text-stone-100 shadow-md ${
+                              spot.labelPosition === 'above' ? 'order-first mb-1' : 'mt-1'
+                            }`}
+                            style={{ textShadow: '0 1px 2px #000' }}
+                          >
+                            {spot.nameId}
+                          </div>
+                        )}
 
                         {/* Desktop Hover Floating Info Card */}
                         <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col items-center z-40 pointer-events-none animate-in fade-in duration-150">
@@ -931,7 +963,15 @@ const WorldMapModalComponent: React.FC<WorldMapModalProps> = ({
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#dc2626]" />
-                    <span>Kaldera, Danau Lahar & Jembatan Obsidian</span>
+                    <span>Kaldera Naga & Basalt</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#b4532a]" />
+                    <span>Tanah Merah Karat (Lamanglo)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#6b6761]" />
+                    <span>Pegunungan Batu (Tulwind)</span>
                   </div>
                 </div>
               </div>

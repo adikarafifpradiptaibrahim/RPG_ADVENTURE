@@ -1348,6 +1348,36 @@ export default function App() {
     []
   );
 
+  const handleMenuModeChange = useCallback(
+    (mode: 'main_menu' | 'character_select' | 'gameplay') => {
+      engineRef.current?.setMenuMode(mode);
+    },
+    []
+  );
+
+  const handleSelectPreviewRole = useCallback(
+    (role: 'warrior' | 'mage' | 'rogue') => {
+      setPreviewRole(role);
+      engineRef.current?.setSelectedPreviewRole(role);
+    },
+    []
+  );
+
+  const handleSelectPreviewGender = useCallback(
+    (gender: GenderType) => {
+      setPreviewGender(gender);
+      engineRef.current?.setPreviewGender(gender);
+    },
+    []
+  );
+
+  const handleInspectModeChange = useCallback(
+    (enabled: boolean) => {
+      engineRef.current?.setCharacterInspectMode(enabled);
+    },
+    []
+  );
+
   const handleDevUnlockAllSkins = useCallback(() => {
     if (!hasStarted) {
       return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
@@ -2741,19 +2771,14 @@ export default function App() {
         onStartMultiplayer={handleStartMultiplayer}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenAuth={() => setIsAuthModalOpen(true)}
-        onMenuModeChange={(mode) => engineRef.current?.setMenuMode(mode)}
+        onMenuModeChange={handleMenuModeChange}
         onPlayRoleAction={(role) => engineRef.current?.playRoleSelectAction(role)}
-        onSelectPreviewRole={(role) => {
-          setPreviewRole(role);
-          engineRef.current?.setSelectedPreviewRole(role);
-        }}
+        onSelectPreviewRole={handleSelectPreviewRole}
         selectedPreviewRole={previewRole}
-        onSelectPreviewGender={(gender) => {
-          setPreviewGender(gender);
-          engineRef.current?.setPreviewGender(gender);
-        }}
+        onSelectPreviewGender={handleSelectPreviewGender}
         selectedPreviewGender={previewGender}
         onSyncPreviewSkins={handleSyncPreviewSkins}
+        onInspectModeChange={handleInspectModeChange}
       />
 
       {/* Initial Website Pre-Render & Gameplay Transition Loading Screen Overlay */}

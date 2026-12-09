@@ -13,7 +13,7 @@ import { exportWorldMapRasterToBlob } from '../mapIllustratedRenderer';
 
 export const WORLD_CACHE_PREF_KEY = 'eldoria_local_world_cache_enabled';
 // Bump angka ini 1 tingkat setiap kali struktur terrain/dunia/PBR berubah agar cache lama terhapus otomatis
-export const WORLD_CACHE_VERSION = 15;
+export const WORLD_CACHE_VERSION = 17;
 export const WORLD_CACHE_VERSION_TAG = `eldoria-modular-v${WORLD_CACHE_VERSION}`;
 export const WORLD_CACHE_DB_NAME = 'EldoriaWorldCacheDB';
 export const WORLD_CACHE_STORE_NAME = 'worldModules';
@@ -219,7 +219,7 @@ export function getWorldModuleHashes(
   }));
 
   const terrainHash = computeConfigHash({
-    schema: 11,
+    schema: 13,
     bounds: WORLD_BOUNDS,
     seaBed: SEA_BED_HEIGHT,
     biomes: BIOMES,
@@ -227,12 +227,12 @@ export function getWorldModuleHashes(
     roads: ROAD_SPLINES,
     bridges: BRIDGE_CONFIGS,
     flatten: landmarkFlattenConfig,
-    terrainGrid: terrainGridSpec ?? { segmentsX: 1240, segmentsZ: 1060 },
+    terrainGrid: terrainGridSpec ?? { segmentsX: 1550, segmentsZ: 1000 },
     deviceTier: profile.tier,
   });
 
   const worldMapHash = computeConfigHash({
-    schema: 11,
+    schema: 13,
     bounds: WORLD_BOUNDS,
     biomes: BIOMES,
     rivers: RIVER_SPLINES,

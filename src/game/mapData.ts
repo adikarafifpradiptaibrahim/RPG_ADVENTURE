@@ -1,6 +1,16 @@
 import { RegionInfo, MapMarker } from '../types/game';
 import { isDesertBiome } from './mapSampler';
-import { isMainContinentLand, getSnowWeight } from './3d/worldData';
+import {
+  isMainContinentLand,
+  getSnowWeight,
+  getSwContinentSD,
+  getFortundKeepSD,
+  getLamangloSD,
+  getNEFortressSD,
+  getDalgerOutpostSD,
+  getTulwindHeightsSD,
+} from './3d/worldData';
+import { ISLAND_ANCHORS } from './3d/worldLayoutConfig';
 
 export const REGIONS: RegionInfo[] = [
   {
@@ -131,8 +141,13 @@ export const REGIONS: RegionInfo[] = [
     description: 'A colossal volcanic caldera across the south sea featuring an enlarged obsidian arena island ringed by a blazing lava lake, crossed via a grand north obsidian bridge.',
     descriptionId: 'Kaldera vulkanik megah di samudra selatan dengan pulau altar basalt-obsidian luas dikelilingi danau lahar pijar, dihubungkan jembatan batu obsidian kolosal menuju sarang Naga Purba Ignis.',
     color: '#dc2626',
-    bounds: { minX: -195, maxX: 195, minZ: 700, maxZ: 995 },
-    center: [40, 840],
+    bounds: {
+      minX: -195 + ISLAND_ANCHORS.caldera.dx,
+      maxX: 195 + ISLAND_ANCHORS.caldera.dx,
+      minZ: 700 + ISLAND_ANCHORS.caldera.dz,
+      maxZ: 995 + ISLAND_ANCHORS.caldera.dz,
+    },
+    center: [ISLAND_ANCHORS.caldera.x, ISLAND_ANCHORS.caldera.z],
     recommendedLevel: 35,
   },
   {
@@ -146,6 +161,78 @@ export const REGIONS: RegionInfo[] = [
     bounds: { minX: 140, maxX: 270, minZ: -585, maxZ: -450 },
     center: [205, -518],
     recommendedLevel: 20,
+  },
+  {
+    id: 'benua_barat_daya',
+    name: 'Dawmer Western Continent',
+    nameId: 'Benua Barat Daya (Lv. 10-22)',
+    icon: '🌲',
+    description: 'A sprawling western continent across Dawmer Ocean containing Drevon Walls, Feeders Inn bay, Elemrone port, and Cobblers Way.',
+    descriptionId: 'Benua subur di seberang Samudra Dawmer dengan hutan pinus, sungai jernih, benteng Drevon Walls, Feeders Inn, Elemrone, dan Cobblers Way.',
+    color: '#22c55e',
+    bounds: { minX: -2750, maxX: -1580, minZ: -260, maxZ: 1220 },
+    center: [ISLAND_ANCHORS.sw_continent.x, ISLAND_ANCHORS.sw_continent.z],
+    recommendedLevel: 16,
+  },
+  {
+    id: 'fortund_keep',
+    name: 'Fortund Keep',
+    nameId: 'Benteng Fortund Keep (Lv. 25-33)',
+    icon: '🛡️',
+    description: 'An imposing northern fortress isle across northwest Dawmer Ocean with crimson crag peaks and a sheltered southern bay.',
+    descriptionId: 'Pulau berbukit benteng di pojok barat laut Samudra Dawmer dengan jembatan batu barat & teluk pelabuhan selatan.',
+    color: '#b45309',
+    bounds: { minX: -2680, maxX: -1820, minZ: -1290, maxZ: -560 },
+    center: [ISLAND_ANCHORS.fortund_keep.x, ISLAND_ANCHORS.fortund_keep.z],
+    recommendedLevel: 30,
+  },
+  {
+    id: 'lamanglo',
+    name: 'Lamanglo',
+    nameId: 'Pulau Karat Lamanglo (Lv. 22-26)',
+    icon: '🪨',
+    description: 'A rust-red plateau island northwest of Balvec harboring ironstone mesas and coastal coves.',
+    descriptionId: 'Pulau kecil bertanah merah karat dengan reruntuhan batu kuno & pos perkemahan pemburu di utara-barat laut Benua Utama.',
+    color: '#c2410c',
+    bounds: { minX: -1210, maxX: -750, minZ: -1280, maxZ: -870 },
+    center: [ISLAND_ANCHORS.lamanglo.x, ISLAND_ANCHORS.lamanglo.z],
+    recommendedLevel: 24,
+  },
+  {
+    id: 'pulau_benteng_timur_laut',
+    name: 'Northeast Bastion Island',
+    nameId: 'Pulau Benteng Timur Laut (Lv. 32-38)',
+    icon: '❄️',
+    description: 'An elongated fortress island across Dalger Ocean featuring northern ramparts and a pale snowy southern shoreline.',
+    descriptionId: 'Pulau memanjang utara-selatan di seberang Samudra Dalger dengan tembok benteng panjang & pantai selatan bersalju pucat.',
+    color: '#cbd5e1',
+    bounds: { minX: 1140, maxX: 1540, minZ: -1270, maxZ: -480 },
+    center: [ISLAND_ANCHORS.ne_fortress_island.x, ISLAND_ANCHORS.ne_fortress_island.z],
+    recommendedLevel: 35,
+  },
+  {
+    id: 'dalger_outpost',
+    name: 'Dalger Outpost',
+    nameId: 'Pulau Pos Timur / Dalger (Lv. 18-22)',
+    icon: '🗼',
+    description: 'A rocky twin-peaked sea waystation standing watch in the middle of Dalger Ocean.',
+    descriptionId: 'Pulau karang kecil persinggahan pelaut dengan menara pengintai karang di tengah Samudra Dalger.',
+    color: '#38bdf8',
+    bounds: { minX: 1175, maxX: 1510, minZ: -115, maxZ: 195 },
+    center: [ISLAND_ANCHORS.dalger_outpost.x, ISLAND_ANCHORS.dalger_outpost.z],
+    recommendedLevel: 20,
+  },
+  {
+    id: 'tulwind_heights',
+    name: 'Tulwind Heights',
+    nameId: 'Pegunungan Tulwind Heights (Lv. 40-55+)',
+    icon: '⛰️',
+    description: 'A craggy grey mountain island southeast of Balvec with a dark volcanic ash apron on its southeastern shore.',
+    descriptionId: 'Pulau pegunungan batu kelabu terjal di pojok tenggara dengan kolam lava bercahaya & monster elit level tinggi.',
+    color: '#78716c',
+    bounds: { minX: 430, maxX: 1290, minZ: 480, maxZ: 1290 },
+    center: [ISLAND_ANCHORS.tulwind_heights.x, ISLAND_ANCHORS.tulwind_heights.z],
+    recommendedLevel: 48,
   },
 ];
 
@@ -290,7 +377,7 @@ export const WAYPOINTS: {
     nameId: 'Gerbang Jembatan Obsidian Kaldera (Lv. 12)',
     regionId: 'kaldera_naga_api',
     icon: '🐉',
-    pos: [40, 738],
+    pos: [ISLAND_ANCHORS.caldera.x, 738 + ISLAND_ANCHORS.caldera.dz],
     desc: 'Kepala jalan utara di depan gerbang Jembatan Obsidian menuju Kaldera Naga Ignis',
   },
   {
@@ -298,15 +385,15 @@ export const WAYPOINTS: {
     nameId: 'Pulau Mercusuar & Karang Pelaut',
     regionId: 'pantai_azure',
     icon: '🗼',
-    pos: [-220, 460],
-    desc: 'Pulau berbukit hijau dengan mercusuar pemandu kapal di Samudra Selatan',
+    pos: [ISLAND_ANCHORS.lighthouse_island.x + 8, ISLAND_ANCHORS.lighthouse_island.z],
+    desc: 'Pulau berbukit hijau dengan mercusuar pemandu kapal melewati Selat Werner Pass',
   },
   {
     id: 'wp_pirate_island',
     nameId: 'Pulau Reruntuhan Bajak Laut',
     regionId: 'pantai_azure',
     icon: '🏴‍☠️',
-    pos: [-520, 620],
+    pos: [ISLAND_ANCHORS.pirate_island.x + 12, ISLAND_ANCHORS.pirate_island.z],
     desc: 'Pulau bulan sabit dengan bangkai kapal karam dan sarang bajak laut',
   },
   {
@@ -314,18 +401,111 @@ export const WAYPOINTS: {
     nameId: 'Pulau Karang Terjal',
     regionId: 'pantai_azure',
     icon: '🪨',
-    pos: [-780, 280],
+    pos: [ISLAND_ANCHORS.rocky_reef_island.x + 8, ISLAND_ANCHORS.rocky_reef_island.z],
     desc: 'Gugusan batu karang terjal dan gerbang alami di Samudra Barat',
+  },
+  {
+    id: 'wp_drevon_walls',
+    nameId: 'Benteng Drevon Walls',
+    regionId: 'benua_barat_daya',
+    icon: '🏰',
+    pos: [ISLAND_ANCHORS.drevon_walls.x, ISLAND_ANCHORS.drevon_walls.z + 24],
+    desc: 'Tembok pertahanan utara Benua Barat Daya yang menghadap Samudra Dawmer',
+  },
+  {
+    id: 'wp_feeders_inn',
+    nameId: 'Teluk Feeders Inn',
+    regionId: 'benua_barat_daya',
+    icon: '⚓',
+    pos: [ISLAND_ANCHORS.feeders_inn.x, ISLAND_ANCHORS.feeders_inn.z + 4],
+    desc: 'Dermaga kedai teluk timur Benua Barat Daya tempat singgah kapal penjelajah',
+  },
+  {
+    id: 'wp_elemrone',
+    nameId: 'Pesisir Elemrone',
+    regionId: 'benua_barat_daya',
+    icon: '⛵',
+    pos: [ISLAND_ANCHORS.elemrone.x, ISLAND_ANCHORS.elemrone.z],
+    desc: 'Pelabuhan pesisir barat daya yang dikelilingi hutan pinus subur',
+  },
+  {
+    id: 'wp_cobblers_way',
+    nameId: 'Jalur Cobblers Way',
+    regionId: 'benua_barat_daya',
+    icon: '🏡',
+    pos: [ISLAND_ANCHORS.cobblers_way.x + 6, ISLAND_ANCHORS.cobblers_way.z],
+    desc: 'Pos pengembara selatan di antara padang rumput Cobblers Way',
+  },
+  {
+    id: 'wp_fortund_keep',
+    nameId: 'Benteng Fortund Keep',
+    regionId: 'fortund_keep',
+    icon: '🛡️',
+    pos: [-2230, -915],
+    desc: 'Teluk selatan dan kastil tebing merah Fortund Keep di pojok barat laut',
+  },
+  {
+    id: 'wp_lamanglo',
+    nameId: 'Pulau Karat Lamanglo',
+    regionId: 'lamanglo',
+    icon: '🪨',
+    pos: [ISLAND_ANCHORS.lamanglo.x - 10, ISLAND_ANCHORS.lamanglo.z + 14],
+    desc: 'Pulau bertanah merah karat & batu tua di utara-barat laut Benua Utama',
+  },
+  {
+    id: 'wp_ne_fortress',
+    nameId: 'Pulau Benteng Timur Laut',
+    regionId: 'pulau_benteng_timur_laut',
+    icon: '❄️',
+    pos: [1330, -800],
+    desc: 'Benteng pulau memanjang di seberang Samudra Dalger dengan pantai selatan bersalju',
+  },
+  {
+    id: 'wp_dalger_outpost',
+    nameId: 'Pulau Pos Timur (Dalger)',
+    regionId: 'dalger_outpost',
+    icon: '🗼',
+    pos: [1290, 26],
+    desc: 'Menara pengawas pelaut di tengah perairan Samudra Dalger',
+  },
+  {
+    id: 'wp_tulwind_heights',
+    nameId: 'Pegunungan Tulwind Heights',
+    regionId: 'tulwind_heights',
+    icon: '⛰️',
+    pos: [ISLAND_ANCHORS.tulwind_heights.x, ISLAND_ANCHORS.tulwind_heights.z + 10],
+    desc: 'Pegunungan batu kelabu terjal dan dataran vulkanik di tenggara',
   },
 ];
 
 export function getCurrentRegion(x: number, z: number): RegionInfo {
-  // 1. Dragonfang Caldera Archipelago (Expanded Caldera + Lava Moat + Satellites [40, 840])
-  const distDragonMain = Math.hypot(x - 40, z - 840);
-  const distDragonSW = Math.hypot(x - -138, z - 892);
-  const distDragonNW = Math.hypot(x - -128, z - 772);
+  // 1. Dragonfang Caldera Archipelago (via ISLAND_ANCHORS)
+  const cal = ISLAND_ANCHORS.caldera;
+  const distDragonMain = Math.hypot(x - cal.x, z - cal.z);
+  const distDragonSW = Math.hypot(x - (-138 + cal.dx), z - (892 + cal.dz));
+  const distDragonNW = Math.hypot(x - (-128 + cal.dx), z - (772 + cal.dz));
   if (distDragonMain <= 148 || distDragonSW <= 55 || distDragonNW <= 50) {
     return REGIONS.find((r) => r.id === 'kaldera_naga_api') || REGIONS[10];
+  }
+
+  // 1B. 6 Wilayah Kepulauan / Benua Baru
+  if (getSwContinentSD(x, z) < 0) {
+    return REGIONS.find((r) => r.id === 'benua_barat_daya') || REGIONS[0];
+  }
+  if (getFortundKeepSD(x, z) < 0) {
+    return REGIONS.find((r) => r.id === 'fortund_keep') || REGIONS[0];
+  }
+  if (getLamangloSD(x, z) < 0) {
+    return REGIONS.find((r) => r.id === 'lamanglo') || REGIONS[0];
+  }
+  if (getNEFortressSD(x, z) < 0) {
+    return REGIONS.find((r) => r.id === 'pulau_benteng_timur_laut') || REGIONS[0];
+  }
+  if (getDalgerOutpostSD(x, z) < 0) {
+    return REGIONS.find((r) => r.id === 'dalger_outpost') || REGIONS[0];
+  }
+  if (getTulwindHeightsSD(x, z) < 0) {
+    return REGIONS.find((r) => r.id === 'tulwind_heights') || REGIONS[0];
   }
 
   // 2. Arena Colosseum World Boss Titan Kuno [205, -518]
@@ -373,9 +553,9 @@ export function getCurrentRegion(x: number, z: number): RegionInfo {
     return REGIONS.find((r) => r.id === 'gurun_solaria') || REGIONS[9];
   }
 
-  // 11. Samudra & Laut Lepas 360° yang mengelilingi Benua Utama
+  // 11. Samudra & Laut Lepas 360° yang mengelilingi Benua Utama & Kepulauan
   if (!isMainContinentLand(x, z)) {
-    return REGIONS[1]; // Azure Coast & South Ocean
+    return REGIONS[1]; // Azure Coast / Dawmer & Dalger Ocean
   }
 
   // Default: Desa Utama & Padang Rumput Eldoria

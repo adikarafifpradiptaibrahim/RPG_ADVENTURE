@@ -27,24 +27,24 @@ export function resolveMapIconKind(idOrType?: string): MapVectorIconKind {
   const key = (idOrType || '').toLowerCase();
   if (key === 'boat' || key.includes('player_boat') || key.includes('caravel')) return 'boat';
   if (key.includes('astraea') || key === 'capital') return 'crown';
-  if (key.includes('valkragor') || key === 'fortress') return 'shield';
+  if (key.includes('valkragor') || key.includes('fortund') || key.includes('drevon') || key.includes('ne_fortress') || key === 'fortress') return 'shield';
   if (key.includes('mage_tower') || key.includes('thunderpeak') || key === 'tower') return 'lightning';
   if (key.includes('kawah_boss') || key.includes('boss_crater') || key.includes('cacing_purba')) return 'boss_titan';
   if (key.includes('sandworm') || key.includes('jarrus')) return 'boss_jarrus';
   if (key.includes('caldera') || key.includes('dragon') || key.includes('naga')) return 'boss_dragon';
   if (key.includes('sultan') || key.includes('desert_village') || key.includes('solaria_village') || key === 'palace' || key.includes('gurun_solaria')) return 'dome';
-  if (key.includes('mist_forest') || key.includes('hutan_kabut') || key === 'forest') return 'forest';
-  if (key.includes('harbor') || key.includes('pelabuhan')) return 'anchor';
+  if (key.includes('mist_forest') || key.includes('hutan_kabut') || key.includes('elemrone') || key === 'forest') return 'forest';
+  if (key.includes('harbor') || key.includes('pelabuhan') || key.includes('feeders')) return 'anchor';
   if (key.includes('pyramid') || key.includes('piramida')) return 'pyramid';
   if (key.includes('pirate') || key.includes('bajak')) return 'pirate';
   if (key.includes('abandoned') || key.includes('puing') || key === 'ruins') return 'ruins';
-  if (key.includes('lighthouse') || key.includes('mercusuar')) return 'lighthouse';
-  if (key.includes('danau_titan') || key.includes('titan') || key === 'lake') return 'mountain';
+  if (key.includes('lighthouse') || key.includes('mercusuar') || key.includes('dalger')) return 'lighthouse';
+  if (key.includes('danau_titan') || key.includes('titan') || key.includes('tulwind') || key === 'lake') return 'mountain';
   if (key.includes('canyon') || key.includes('kanyon')) return 'canyon';
   if (key.includes('oasis') || key.includes('oase')) return 'oasis';
-  if (key.includes('moss') || key.includes('lumut') || key.includes('rocky_reef') || key.includes('karang') || key === 'valley') return 'rock';
+  if (key.includes('moss') || key.includes('lumut') || key.includes('rocky_reef') || key.includes('karang') || key.includes('lamanglo') || key === 'valley') return 'rock';
   if (key.includes('ocean') || key.includes('pantai')) return 'ocean';
-  if (key.includes('village') || key.includes('desa')) return 'village';
+  if (key.includes('village') || key.includes('desa') || key.includes('cobblers')) return 'village';
   return 'pin';
 }
 

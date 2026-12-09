@@ -40,6 +40,7 @@ import {
   getProceduralContinentHeight,
   getSnowWeight,
 } from './3d/worldData';
+import { ISLAND_ANCHORS, WERNER_PASS_ANCHOR } from './3d/worldLayoutConfig';
 
 let cachedTerrainRasterCanvas: HTMLCanvasElement | null = null;
 
@@ -136,14 +137,36 @@ export function getOrCreateTerrainRasterCanvas(): HTMLCanvasElement | null {
       if (biome === 'ocean') {
         r = 2; g = 132; b = 199;
       } else if (biome === 'lake') {
-        r = 56; g = 189; b = 248; // #38bdf8 Titan Lake
+        r = 56; g = 189; b = 248; // #38bdf8 Titan Lake / SW River
       } else if (biome === 'volcano') {
-        const distDragon = Math.hypot(wx - 40, wz - 840);
+        const distDragon = Math.hypot(wx - ISLAND_ANCHORS.caldera.x, wz - ISLAND_ANCHORS.caldera.z);
         if (distDragon < 24) {
           r = 220; g = 38; b = 38; // Molten lava core #dc2626
         } else {
           r = 39; g = 39; b = 42; // Volcanic dark basalt #27272a
         }
+      } else if (biome === 'rust_red') {
+        const rustN = 0.5 + 0.5 * Math.sin(wx * 0.04 - wz * 0.035);
+        r = Math.round(160 + rustN * 34);
+        g = Math.round(70 + rustN * 22);
+        b = Math.round(36 + rustN * 14);
+      } else if (biome === 'crag') {
+        const hCrag = getProceduralContinentHeight(wx, wz);
+        const cragN = 0.5 + 0.5 * Math.sin(wx * 0.05 + wz * 0.04);
+        const elevBoost = Math.max(0, Math.min(28, (hCrag - 3) * 1.3));
+        r = Math.round(92 + cragN * 24 + elevBoost);
+        g = Math.round(88 + cragN * 22 + elevBoost);
+        b = Math.round(84 + cragN * 20 + elevBoost);
+      } else if (biome === 'volcanic_ash') {
+        const ashN = 0.5 + 0.5 * Math.cos(wx * 0.06 + wz * 0.05);
+        r = Math.round(62 + ashN * 24);
+        g = Math.round(45 + ashN * 15);
+        b = Math.round(40 + ashN * 12);
+      } else if (biome === 'snow') {
+        const paleN = 0.5 + 0.5 * Math.sin(wx * 0.04 + wz * 0.035);
+        r = Math.round(230 + paleN * 14);
+        g = Math.round(238 + paleN * 11);
+        b = Math.round(245 + paleN * 8);
       } else {
         const h = getProceduralContinentHeight(wx, wz);
         const snowW = getSnowWeight(wx, wz);
@@ -1077,211 +1100,368 @@ export function renderIllustratedMap(
 
   // ==========================================================================
   // 12K. NAUTICAL SHIPPING ROUTES (JALUR PELAYARAN KAPAL LAUT SELATAN & BARAT)
-  // Rute garis putus-putus bahari menghubungkan Pelabuhan Sanctuary ke Pulau-Pulau
+  // Rute garis putus-putus bahari menghubungkan Pelabuhan Sanctuary ke seluruh Kepulauan Nusantara
   // ==========================================================================
+  const cal = ISLAND_ANCHORS.caldera;
+  const calDx = cal.dx;
+  const calDz = cal.dz;
+  const lh = ISLAND_ANCHORS.lighthouse_island;
+  const pir = ISLAND_ANCHORS.pirate_island;
+  const reef = ISLAND_ANCHORS.rocky_reef_island;
+  const feeders = ISLAND_ANCHORS.feeders_inn;
+  const fk = ISLAND_ANCHORS.fortund_keep;
+  const lam = ISLAND_ANCHORS.lamanglo;
+  const nef = ISLAND_ANCHORS.ne_fortress_island;
+  const dal = ISLAND_ANCHORS.dalger_outpost;
+  const tul = ISLAND_ANCHORS.tulwind_heights;
+
   ctx.save();
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.0;
   ctx.setLineDash([7, 5]);
 
-  // Rute 1: Pelabuhan Sanctuary [20, 20] -> Pulau Mercusuar [-220, 460]
-  const routeHarborToLighthouse: [number, number][] = [
+  // Rute 1: Pelabuhan Sanctuary [20, 20] -> Pulau Mercusuar (melewati sisi Werner Pass)
+  drawSmoothSpline(ctx, [
     wToC(20, 20),
-    wToC(-70, 270),
-    wToC(-150, 360),
-    wToC(-220, 460),
-  ];
-  drawSmoothSpline(ctx, routeHarborToLighthouse);
+    wToC(-130, 240),
+    wToC(lh.x + 25, lh.z - 80),
+    wToC(lh.x, lh.z),
+  ]);
   ctx.stroke();
 
-  // Rute 2: Pulau Mercusuar [-220, 460] -> Dermaga Teluk Utara Kaldera Naga [40, 716]
-  const routeLighthouseToDragon: [number, number][] = [
-    wToC(-220, 460),
-    wToC(-120, 560),
-    wToC(-30, 650),
-    wToC(40, 716),
-  ];
-  drawSmoothSpline(ctx, routeLighthouseToDragon);
+  // Rute 2: Pulau Mercusuar -> Dermaga Teluk Utara Kaldera Naga
+  drawSmoothSpline(ctx, [
+    wToC(lh.x, lh.z),
+    wToC(lh.x + 90, lh.z + 170),
+    wToC(cal.x - 45, 650 + calDz),
+    wToC(cal.x, 716 + calDz),
+  ]);
   ctx.stroke();
 
-  // Rute 3: Pulau Mercusuar [-220, 460] -> Pulau Reruntuhan Bajak Laut [-520, 620]
+  // Rute 3: Pulau Mercusuar -> Pulau Reruntuhan Bajak Laut
   ctx.strokeStyle = 'rgba(251, 146, 60, 0.65)';
-  const routeToPirates: [number, number][] = [
-    wToC(-220, 460),
-    wToC(-330, 520),
-    wToC(-430, 570),
-    wToC(-520, 620),
-  ];
-  drawSmoothSpline(ctx, routeToPirates);
+  drawSmoothSpline(ctx, [
+    wToC(lh.x, lh.z),
+    wToC((lh.x + pir.x) * 0.5, (lh.z + pir.z) * 0.5 - 20),
+    wToC(pir.x, pir.z),
+  ]);
   ctx.stroke();
 
-  // Rute 4: Jalur Samudra Barat ke Pulau Karang Terjal [-780, 280]
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-  const routeToReef: [number, number][] = [
-    wToC(-460, 100),
-    wToC(-620, 190),
-    wToC(-780, 280),
-  ];
-  drawSmoothSpline(ctx, routeToReef);
+  // Rute 4: Samudra Barat -> Karang Terjal -> Benua Barat Daya (Feeders Inn)
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.6)';
+  drawSmoothSpline(ctx, [
+    wToC(-560, 60),
+    wToC(reef.x, reef.z),
+    wToC(-1320, 360),
+    wToC(feeders.x + 80, feeders.z),
+  ]);
+  ctx.stroke();
+
+  // Rute 5: Dawmer Ocean (Feeders Inn -> Fortund Keep & Lamanglo -> Solaria Barat)
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+  drawSmoothSpline(ctx, [
+    wToC(feeders.x + 60, feeders.z),
+    wToC(-1880, -340),
+    wToC(fk.x + 10, -780),
+  ]);
+  ctx.stroke();
+  drawSmoothSpline(ctx, [
+    wToC(-540, -540),
+    wToC(-790, -860),
+    wToC(lam.x + 30, lam.z + 65),
+  ]);
+  ctx.stroke();
+
+  // Rute 6: Samudra Dalger (Astraea/Val-Kragor -> Dalger Outpost -> Benteng Timur Laut & Tulwind Heights)
+  drawSmoothSpline(ctx, [
+    wToC(685, -495),
+    wToC(980, -280),
+    wToC(1245, 25),
+    wToC(1235, -670),
+  ]);
+  ctx.stroke();
+  drawSmoothSpline(ctx, [
+    wToC(595, 215),
+    wToC(620, 520),
+    wToC(620, 760),
+  ]);
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
 
   // ==========================================================================
-  // 12L. KEPULAUAN PERANTARA DI SELATAN & BARAT (ARCHIPELAGO PHASE 1)
+  // 12K-B. PUSARAN AIR WERNER PASS & LABEL NAMA SAMUDRA (DAWMER & DALGER OCEAN)
+  // ==========================================================================
+  {
+    const [wpX, wpY] = wToC(WERNER_PASS_ANCHOR.x, WERNER_PASS_ANCHOR.z);
+    ctx.save();
+    const gVortex = ctx.createRadialGradient(wpX, wpY, 2, wpX, wpY, 16);
+    gVortex.addColorStop(0, '#082f49');
+    gVortex.addColorStop(0.45, 'rgba(14, 116, 144, 0.72)');
+    gVortex.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    ctx.fillStyle = gVortex;
+    ctx.beginPath();
+    ctx.arc(wpX, wpY, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+    ctx.lineWidth = 1.4;
+    for (let arm = 0; arm < 3; arm++) {
+      ctx.beginPath();
+      const baseAngle = (arm / 3) * Math.PI * 2;
+      for (let s = 0; s <= 14; s++) {
+        const t = s / 14;
+        const rad = 2 + t * 13;
+        const a = baseAngle + t * 2.6;
+        const px = wpX + Math.cos(a) * rad;
+        const py = wpY + Math.sin(a) * rad;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    // Sea names
+    ctx.font = 'italic bold 13px serif';
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+    ctx.textAlign = 'center';
+    const [dwX, dwY] = wToC(-1460, -290);
+    ctx.fillText('Dawmer Ocean', dwX, dwY);
+    const [dgX, dgY] = wToC(1380, -300);
+    ctx.fillText('Dalger Ocean', dgX, dgY);
+    ctx.restore();
+  }
+
+  // ==========================================================================
+  // 12L. KEPULAUAN PERANTARA DI SELATAN & BARAT (RELOKASI ATOMIK)
   // ==========================================================================
 
-  // 1. Pulau Mercusuar & Karang Pelaut [-220, 460]
-  const [lhX, lhY] = wToC(-220, 460);
-  // Pasir pantai
+  // 1. Pulau Mercusuar & Karang Pelaut (House Werner)
+  const [lhX, lhY] = wToC(lh.x, lh.z);
   ctx.fillStyle = '#fef08a';
   ctx.beginPath();
-  ctx.ellipse(lhX, lhY, 32, 28, 0, 0, Math.PI * 2);
+  ctx.ellipse(lhX, lhY, 24, 20, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Daratan hijau berbukit
   ctx.fillStyle = '#65a30d';
   ctx.beginPath();
-  ctx.ellipse(lhX - 3, lhY, 26, 22, 0, 0, Math.PI * 2);
+  ctx.ellipse(lhX - 2, lhY, 19, 16, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Dermaga singgah kayu timur
   ctx.fillStyle = '#78350f';
-  ctx.fillRect(lhX + 16, lhY - 3, 16, 6);
-  // Menara Mercusuar Batu
+  ctx.fillRect(lhX + 12, lhY - 2, 12, 4);
   ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(lhX - 5, lhY - 14, 10, 18);
+  ctx.fillRect(lhX - 4, lhY - 11, 8, 14);
   ctx.fillStyle = '#dc2626';
-  ctx.fillRect(lhX - 5, lhY - 8, 10, 4);
-  // Ruang lentera bersinar
+  ctx.fillRect(lhX - 4, lhY - 6, 8, 3);
   ctx.fillStyle = '#fef08a';
-  ctx.fillRect(lhX - 4, lhY - 19, 8, 5);
-  ctx.beginPath();
-  ctx.moveTo(lhX - 5, lhY - 19);
-  ctx.lineTo(lhX + 5, lhY - 19);
-  ctx.lineTo(lhX, lhY - 24);
-  ctx.closePath();
-  ctx.fillStyle = '#991b1b';
-  ctx.fill();
-  // Cahaya suar mercusuar
+  ctx.fillRect(lhX - 3, lhY - 15, 6, 4);
   ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
   ctx.beginPath();
-  ctx.arc(lhX, lhY - 17, 18, 0, Math.PI * 2);
+  ctx.arc(lhX, lhY - 13, 14, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. Pulau Reruntuhan Bajak Laut [-520, 620]
-  const [pirX, pirY] = wToC(-520, 620);
-  // Pulau bulan sabit tebing cadas
+  // 2. Pulau Reruntuhan Bajak Laut
+  const [pirX, pirY] = wToC(pir.x, pir.z);
   ctx.fillStyle = '#475569';
   ctx.beginPath();
-  ctx.arc(pirX, pirY, 34, 0.4 * Math.PI, 1.8 * Math.PI);
-  ctx.lineTo(pirX - 8, pirY);
+  ctx.arc(pirX, pirY, 24, 0.4 * Math.PI, 1.8 * Math.PI);
+  ctx.lineTo(pirX - 6, pirY);
   ctx.closePath();
   ctx.fill();
-  // Pantai teluk terlindung
   ctx.fillStyle = '#fde047';
   ctx.beginPath();
-  ctx.ellipse(pirX + 10, pirY, 15, 11, 0, 0, Math.PI * 2);
+  ctx.ellipse(pirX + 8, pirY, 11, 8, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Bangkai kapal karam di teluk
   ctx.fillStyle = '#3e2723';
   ctx.save();
-  ctx.translate(pirX + 12, pirY);
+  ctx.translate(pirX + 9, pirY);
   ctx.rotate(0.35);
-  ctx.fillRect(-8, -4, 16, 8);
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(-2, -4);
-  ctx.lineTo(-2, -12);
-  ctx.moveTo(4, -4);
-  ctx.lineTo(4, -10);
-  ctx.stroke();
+  ctx.fillRect(-6, -3, 12, 6);
   ctx.restore();
 
-  // 3. Pulau Karang Terjal [-780, 280]
-  const [rfX, rfY] = wToC(-780, 280);
+  // 3. Pulau Karang Terjal
+  const [rfX, rfY] = wToC(reef.x, reef.z);
   ctx.fillStyle = '#334155';
-  [-14, 0, 14].forEach((rx, i) => {
+  [-10, 0, 10].forEach((rx, i) => {
     ctx.beginPath();
-    ctx.ellipse(rfX + rx, rfY + (i % 2) * 5, 11, 15, 0, 0, Math.PI * 2);
+    ctx.ellipse(rfX + rx, rfY + (i % 2) * 4, 8, 11, 0, 0, Math.PI * 2);
     ctx.fill();
   });
-  // Gerbang batu karang alami
   ctx.strokeStyle = '#64748b';
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.arc(rfX, rfY - 2, 12, Math.PI, 0);
+  ctx.arc(rfX, rfY - 2, 9, Math.PI, 0);
   ctx.stroke();
 
   // ==========================================================================
-  // 12M. GUGUSAN 3 PULAU VULKANIK KALDERA NAGA [40, 840] (JAUH DI SELATAN)
-  // Bentuk Organik Bebas Kotak-Kotak & Bebas Datar (Domain-Warped FBM)
+  // 12M. GUGUSAN 3 PULAU VULKANIK KALDERA NAGA (RELOKASI ATOMIK)
   // ==========================================================================
-
-  // A. Pulau Satelit Barat Daya [-138, 892]
-  const [swvX, swvY] = wToC(-138, 892);
+  const [swvX, swvY] = wToC(-138 + calDx, 892 + calDz);
   ctx.fillStyle = '#1c1917';
-  ctx.beginPath();
-  ctx.ellipse(swvX, swvY, 24, 20, -0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#44403c';
   ctx.beginPath();
   ctx.ellipse(swvX, swvY, 16, 13, -0.2, 0, Math.PI * 2);
   ctx.fill();
-  // Aliran lava satelit
-  ctx.strokeStyle = '#f97316';
-  ctx.lineWidth = 1.6;
+  ctx.fillStyle = '#44403c';
   ctx.beginPath();
-  ctx.moveTo(swvX - 6, swvY - 4);
-  ctx.lineTo(swvX + 6, swvY + 4);
-  ctx.stroke();
+  ctx.ellipse(swvX, swvY, 11, 9, -0.2, 0, Math.PI * 2);
+  ctx.fill();
 
-  // B. Pulau Satelit Barat Laut [-128, 772]
-  const [nwvX, nwvY] = wToC(-128, 772);
+  const [nwvX, nwvY] = wToC(-128 + calDx, 772 + calDz);
   ctx.fillStyle = '#1c1917';
   ctx.beginPath();
-  ctx.ellipse(nwvX, nwvY, 22, 18, 0.3, 0, Math.PI * 2);
+  ctx.ellipse(nwvX, nwvY, 15, 12, 0.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#292524';
   ctx.beginPath();
-  ctx.ellipse(nwvX, nwvY, 14, 11, 0.3, 0, Math.PI * 2);
+  ctx.ellipse(nwvX, nwvY, 10, 8, 0.3, 0, Math.PI * 2);
   ctx.fill();
 
-  // C. Jembatan Batu Rantai Vulkanik Penghubung ke Tebing Barat Kaldera
-  const [br1StartX, br1StartY] = wToC(-112, 878);
-  const [br1EndX, br1EndY] = wToC(-82, 868);
-  ctx.strokeStyle = '#292524';
-  ctx.lineWidth = 4.0;
+  const [br1StartX, br1StartY] = wToC(-112 + calDx, 878 + calDz);
+  const [br1EndX, br1EndY] = wToC(-82 + calDx, 868 + calDz);
+  ctx.strokeStyle = '#f97316';
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
   ctx.moveTo(br1StartX, br1StartY);
   ctx.lineTo(br1EndX, br1EndY);
   ctx.stroke();
-  ctx.strokeStyle = '#f97316';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
 
-  const [br2StartX, br2StartY] = wToC(-102, 785);
-  const [br2EndX, br2EndY] = wToC(-72, 795);
-  ctx.strokeStyle = '#292524';
-  ctx.lineWidth = 4.0;
+  const [br2StartX, br2StartY] = wToC(-102 + calDx, 785 + calDz);
+  const [br2EndX, br2EndY] = wToC(-72 + calDx, 795 + calDz);
   ctx.beginPath();
   ctx.moveTo(br2StartX, br2StartY);
   ctx.lineTo(br2EndX, br2EndY);
   ctx.stroke();
-  ctx.strokeStyle = '#f97316';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
 
-  // D. Pulau Utama Kaldera Naga [40, 840] (Tebing Luar, Danau Lahar r=54..88, Arena Obsidian r=54, Jembatan Obsidian Utara)
-  const [volX, volY] = wToC(40, 840);
-  const [dockX, dockY] = wToC(40, 716);
-  const [bridgeStartX, bridgeStartY] = wToC(40, 749);
-  const [bridgeEndX, bridgeEndY] = wToC(40, 789);
-  const [rimN_X, rimN_Y] = wToC(40, 840 - 88);
-  const [rimE_X] = wToC(40 + 88, 840);
-  const [islE_X] = wToC(40 + 54, 840);
-  const outerPx = Math.max(46, (rimE_X - volX) * 1.32);
-  const lavaPx = Math.max(32, rimE_X - volX);
-  const islandPx = Math.max(20, islE_X - volX);
+  const [volX, volY] = wToC(cal.x, cal.z);
+  const [dockX, dockY] = wToC(cal.x, 716 + calDz);
+  const [bridgeStartX, bridgeStartY] = wToC(cal.x, 749 + calDz);
+  const [bridgeEndX, bridgeEndY] = wToC(cal.x, 789 + calDz);
+  const [rimN_X, rimN_Y] = wToC(cal.x, cal.z - 88);
+  const [rimE_X] = wToC(cal.x + 88, cal.z);
+  const [islE_X] = wToC(cal.x + 54, cal.z);
+  const outerPx = Math.max(36, (rimE_X - volX) * 1.32);
+  const lavaPx = Math.max(24, rimE_X - volX);
+  const islandPx = Math.max(15, islE_X - volX);
+
+  // ==========================================================================
+  // 12N. AKSEN ILUSTRASI 6 WILAYAH KEPULAUAN BARU (RELATIF TERHADAP ISLAND_ANCHORS)
+  // ==========================================================================
+  // 0. Benua Barat Daya: Elemrone (menara putih-hijau-emas), Drevon Walls (gerbang atap merah), Feeders Inn & Cobblers Way
+  {
+    const elemAnc = ISLAND_ANCHORS.elemrone;
+    const drevAnc = ISLAND_ANCHORS.drevon_walls;
+    const cobbAnc = ISLAND_ANCHORS.cobblers_way;
+
+    // Elemrone menara putih berkubah hijau-emas
+    const [elX, elY] = wToC(elemAnc.x, elemAnc.z);
+    for (const [ox, oy, r] of [[-7, -4, 3.2], [7, -4, 3.2], [0, -8, 4.2], [-6, 4, 2.8], [6, 4, 2.8]]) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(elX + ox - r * 0.65, elY + oy - r * 1.4, r * 1.3, r * 1.8);
+      ctx.fillStyle = '#059669';
+      ctx.beginPath();
+      ctx.arc(elX + ox, elY + oy - r * 1.4, r * 0.75, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(elX + ox, elY + oy - r * 2.1, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Drevon Walls gerbang atap merah
+    const [drX, drY] = wToC(drevAnc.x, drevAnc.z);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(drX - 11, drY - 3, 22, 6);
+    ctx.fillStyle = '#991b1b';
+    ctx.fillRect(drX - 5, drY - 8, 10, 6);
+
+    // Feeders Inn dermaga & kedai kayu
+    const [fdX, fdY] = wToC(feeders.x, feeders.z);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(fdX - 6, fdY - 4, 12, 8);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(fdX + 8, fdY - 2, 10, 4);
+
+    // Cobblers Way jalan berbatu selatan
+    ctx.strokeStyle = 'rgba(180, 165, 140, 0.78)';
+    ctx.lineWidth = 2.2;
+    drawSmoothSpline(ctx, [
+      wToC(cobbAnc.x - 16, cobbAnc.z - 80),
+      wToC(cobbAnc.x, cobbAnc.z),
+      wToC(cobbAnc.x + 10, cobbAnc.z + 55),
+    ]);
+    ctx.stroke();
+  }
+
+  // 1. Fortund Keep (jembatan batu barat + benteng utara + pelabuhan selatan)
+  {
+    const [fkBridgeA_X, fkBridgeA_Y] = wToC(fk.x - 155, fk.z - 90);
+    const [fkBridgeB_X, fkBridgeB_Y] = wToC(fk.x - 115, fk.z - 90);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(fkBridgeA_X, fkBridgeA_Y);
+    ctx.lineTo(fkBridgeB_X, fkBridgeB_Y);
+    ctx.stroke();
+
+    const [fkKeepX, fkKeepY] = wToC(fk.x + 120, fk.z - 115);
+    ctx.fillStyle = '#57534e';
+    ctx.fillRect(fkKeepX - 10, fkKeepY - 7, 20, 14);
+    ctx.fillStyle = '#991b1b';
+    ctx.fillRect(fkKeepX - 6, fkKeepY - 10, 12, 6);
+  }
+
+  // 2. Lamanglo (monolit merah karat)
+  {
+    const [lmX, lmY] = wToC(lam.x, lam.z);
+    ctx.fillStyle = '#7c2d12';
+    ctx.beginPath();
+    ctx.arc(lmX, lmY, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Pulau Benteng Timur Laut (tembok benteng punggung bukit + kilau es selatan)
+  {
+    const [nefWallN_X, nefWallN_Y] = wToC(nef.x - 14, nef.z - 115);
+    const [nefWallS_X, nefWallS_Y] = wToC(nef.x - 6, nef.z + 82);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(nefWallN_X, nefWallN_Y);
+    ctx.lineTo(nefWallS_X, nefWallS_Y);
+    ctx.stroke();
+
+    const [nefX, nefY] = wToC(nef.x - 10, nef.z + 25);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(nefX - 8, nefY - 8, 16, 16);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(nefX - 5, nefY - 5, 10, 10);
+  }
+
+  // 4. Dalger Outpost (menara batu pelaut)
+  {
+    const [dgOutX, dgOutY] = wToC(dal.x - 48, dal.z - 18);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(dgOutX - 4, dgOutY - 6, 8, 12);
+  }
+
+  // 5. Tulwind Heights (puncak batu kelabu & kolam lava tenggara)
+  {
+    const [tlX, tlY] = wToC(tul.x, tul.z - 60);
+    ctx.fillStyle = '#78716c';
+    ctx.beginPath();
+    ctx.moveTo(tlX - 18, tlY + 14);
+    ctx.lineTo(tlX, tlY - 18);
+    ctx.lineTo(tlX + 18, tlY + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    for (const [lxOff, lzOff, lr] of [[130, 155, 5], [195, 190, 6], [155, 215, 4.5]]) {
+      const [poolX, poolY] = wToC(tul.x + lxOff, tul.z + lzOff);
+      ctx.fillStyle = 'rgba(234, 88, 12, 0.9)';
+      ctx.beginPath();
+      ctx.arc(poolX, poolY, lr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 
   // Dinding kawah basalt luar (radius 88..132)
   ctx.fillStyle = '#09090b';

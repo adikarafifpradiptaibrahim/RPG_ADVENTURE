@@ -4,7 +4,6 @@ import {
     Settings,
     Users,
     ArrowLeft,
-    Trash2,
     Play,
     RotateCcw,
     Sparkles,
@@ -17,6 +16,13 @@ import {
     CheckCircle2,
     AlertTriangle,
     RefreshCw,
+    Eye,
+    X,
+    ChevronDown,
+    ChevronUp,
+    ChevronLeft,
+    ChevronRight,
+    FolderOpen,
 } from 'lucide-react';
 import { CharacterClass, GenderType, PlayerStats } from '../types/game';
 import { soundManager } from '../game/audio';
@@ -247,6 +253,7 @@ interface MainMenuProps {
     onSelectPreviewGender?: (gender: GenderType) => void;
     selectedPreviewGender?: GenderType;
     onSyncPreviewSkins?: (skins: Partial<Record<CharacterClass, string | null>>) => void;
+    onInspectModeChange?: (enabled: boolean) => void;
 }
 
 const STORAGE_KEY_SLOTS = 'ancients_quest_save_slots_v1';
@@ -302,9 +309,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     onSelectPreviewGender,
     selectedPreviewGender = 'male',
     onSyncPreviewSkins,
+    onInspectModeChange,
 }) => {
     const { isMobileLandscape, isMobileUi } = useMobileViewport();
     const [view, setView] = useState<'main' | 'singleplayer_slots' | 'character_select' | 'multiplayer'>('main');
+    const [isInspectMode, setIsInspectMode] = useState<boolean>(false);
+    const [isInspectBarCollapsed, setIsInspectBarCollapsed] = useState<boolean>(false);
+    const [confirmOverwriteNewGameRole, setConfirmOverwriteNewGameRole] = useState<CharacterClass | null>(null);
     const [saveSlots, setSaveSlots] = useState<SaveSlotData[]>(() => loadSaveSlots());
     const [selectedSlotId, setSelectedSlotId] = useState<number>(1);
     const [selectedRole, setSelectedRole] = useState<'warrior' | 'mage' | 'rogue'>(selectedPreviewRole);
@@ -401,23 +412,56 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         if (!isOpen) return;
         if (view === 'character_select') {
             onMenuModeChange?.('character_select');
+            onSyncPreviewSkins?.(previewSkinByClass);
         } else {
             onMenuModeChange?.('main_menu');
         }
-    }, [view, isOpen, onMenuModeChange]);
+    }, [view, isOpen, onMenuModeChange, onSyncPreviewSkins, previewSkinByClass]);
 
     // Whenever Main Menu opens (e.g. from Pause Menu Exit), reset view explicitly to 'main'
     useEffect(() => {
         if (isOpen) {
             setView('main');
+            setIsInspectMode(false);
+            setConfirmOverwriteNewGameRole(null);
         }
     }, [isOpen]);
 
+    // Sync Mode Pratinjau 360° camera zoom & Esc key shortcut
+    useEffect(() => {
+        const active = isOpen && view === 'character_select' && isInspectMode;
+        onInspectModeChange?.(active);
+        if (!active) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setIsInspectMode(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, view, isInspectMode, onInspectModeChange]);
+
+    useEffect(() => {
+        if (view !== 'character_select') {
+            setIsInspectMode(false);
+            setConfirmOverwriteNewGameRole(null);
+        }
+    }, [view]);
+
     if (!isOpen) return null;
 
-    const handleOpenSinglePlayer = () => {
+    const handleOpenNewGame = () => {
         soundManager.playChestOpen();
+        setIsInspectMode(false);
+        setConfirmOverwriteNewGameRole(null);
+        setActiveTooltip(null);
         setView('character_select');
+    };
+
+    const handleOpenLoadGame = () => {
+        soundManager.playChestOpen();
+        setConfirmResetRole(null);
+        setView('singleplayer_slots');
     };
 
     const getLaunchSkinForRole = (role: CharacterClass, gender: GenderType): string | null => {
@@ -429,9 +473,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         return unlocked.includes(chosen) ? chosen : null;
     };
 
-    const handleContinueRole = (role: CharacterClass) => {
-        const activeGender = selectedGender;
-        const launchSkin = getLaunchSkinForRole(role, activeGender);
+    const handleContinueRole = (role: CharacterClass, useSavedProfile = false) => {
+        const saved = roleSaves[role];
+        const activeGender: GenderType =
+            useSavedProfile && saved?.stats?.gender
+                ? saved.stats.gender
+                : selectedGender;
+        const savedSkin = saved?.equippedSkin ?? saved?.stats?.equippedSkin ?? null;
+        const launchSkin = useSavedProfile
+            ? (savedSkin && isSkinCompatibleWith(savedSkin, role, activeGender) ? savedSkin : null)
+            : getLaunchSkinForRole(role, activeGender);
         onPlayRoleAction?.(role);
         soundManager.playLevelUp();
         setIsFadingOut(true);
@@ -463,29 +514,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         setView('multiplayer');
     };
 
-    const handleSelectSlotForNewGame = (slotId: number) => {
-        soundManager.playChestOpen();
-        setSelectedSlotId(slotId);
-        setView('character_select');
-    };
-
-    const handleLoadSlot = (slot: SaveSlotData) => {
-        if (slot.isEmpty || !slot.role) return;
-        soundManager.playLevelUp();
-        setIsFadingOut(true);
-        setTimeout(() => {
-            onStartSinglePlayer(slot.role!, slot, false, selectedGender);
-            setIsFadingOut(false);
-        }, 900);
-    };
-
-    const handleDeleteSlot = (slotId: number) => {
-        soundManager.playDash();
-        const updated = saveSlots.map((s) => (s.id === slotId ? { id: slotId, isEmpty: true } : s));
-        setSaveSlots(updated);
-        try {
-            localStorage.setItem(STORAGE_KEY_SLOTS, JSON.stringify(updated));
-        } catch { }
+    const handleStartNewRole = (role: CharacterClass) => {
+        if (roleSaves[role]) {
+            resetRoleSave(role);
+            setRoleSaves((prev) => ({ ...prev, [role]: null }));
+        }
+        setConfirmOverwriteNewGameRole(null);
+        handleConfirmRole(role);
     };
 
     const handleConfirmRole = (role: 'warrior' | 'mage' | 'rogue') => {
@@ -853,25 +888,56 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             )}
                         </div>
 
-                        {/* Stacked Vertical Interactive Buttons */}
-                        <div className={`w-full flex flex-col ${isMobileLandscape ? 'gap-2 my-2' : 'gap-3.5 my-4'}`}>
-                            {/* 1. SINGLE PLAYER */}
-                            <button
-                                type="button"
-                                onClick={handleOpenSinglePlayer}
-                                className={`group relative w-full rounded-xl font-black tracking-wider uppercase transition-all duration-200 transform active:scale-95 cursor-pointer flex items-center justify-center shadow-lg ${isMobileLandscape ? 'py-2 px-3 text-xs' : 'py-3.5 px-4 text-sm sm:text-base'
-                                    }`}
-                                style={{
-                                    background: 'linear-gradient(180deg, #f59e0b 0%, #d97706 60%, #b45309 100%)',
-                                    border: '2px solid #fde047',
-                                    color: '#1c1917',
-                                    boxShadow: '0 4px 0 #78350f, 0 8px 20px rgba(245,158,11,0.3)',
-                                }}
-                            >
-                                <span className="drop-shadow-sm group-hover:scale-105 transition-transform">SINGLE PLAYER</span>
-                            </button>
+                        {/* 4 Main Menu Actions (Single Player divided into New Game & Load Game + Multiplayer + Settings) */}
+                        <div className={`w-full flex flex-col ${isMobileLandscape ? 'gap-2 my-1.5' : 'gap-3 my-3.5'}`}>
+                            {/* 1 & 2. SINGLE PLAYER: NEW GAME | LOAD GAME */}
+                            <div className="w-full flex flex-col gap-1.5">
+                                <div className="flex items-center gap-2 px-1">
+                                    <div className="h-px flex-1 bg-amber-700/40" />
+                                    <span className={`font-black tracking-widest uppercase text-amber-300/90 ${isMobileLandscape ? 'text-[9px]' : 'text-[10px]'}`}>
+                                        SINGLE PLAYER
+                                    </span>
+                                    <div className="h-px flex-1 bg-amber-700/40" />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenNewGame}
+                                        className={`group relative w-full rounded-xl font-black tracking-wide uppercase transition-all duration-200 transform active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 shadow-lg ${isMobileLandscape ? 'py-2 px-2 text-[11px]' : 'py-3 px-2.5 text-xs sm:text-sm'
+                                            }`}
+                                        style={{
+                                            background: 'linear-gradient(180deg, #f59e0b 0%, #d97706 60%, #b45309 100%)',
+                                            border: '2px solid #fde047',
+                                            color: '#1c1917',
+                                            boxShadow: '0 4px 0 #78350f, 0 8px 18px rgba(245,158,11,0.28)',
+                                        }}
+                                    >
+                                        <span>🆕</span>
+                                        <span className="drop-shadow-sm">NEW GAME</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenLoadGame}
+                                        className={`group relative w-full rounded-xl font-black tracking-wide uppercase transition-all duration-200 transform active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 text-emerald-100 shadow-lg ${isMobileLandscape ? 'py-2 px-2 text-[11px]' : 'py-3 px-2.5 text-xs sm:text-sm'
+                                            }`}
+                                        style={{
+                                            background: 'linear-gradient(180deg, #065f46 0%, #064e3b 60%, #022c22 100%)',
+                                            border: '2px solid #34d399',
+                                            boxShadow: '0 4px 0 #022c22, 0 8px 18px rgba(16,185,129,0.22)',
+                                        }}
+                                    >
+                                        <FolderOpen className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                                        <span>LOAD GAME</span>
+                                        {(['warrior', 'mage', 'rogue'] as CharacterClass[]).filter((c) => Boolean(roleSaves[c])).length > 0 && (
+                                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-400/25 border border-emerald-300/60 text-[9.5px] font-mono text-emerald-100">
+                                                {(['warrior', 'mage', 'rogue'] as CharacterClass[]).filter((c) => Boolean(roleSaves[c])).length}
+                                            </span>
+                                        )}
+                                    </button>
+                                </div>
+                            </div>
 
-                            {/* 2. MULTIPLAYER */}
+                            {/* 3. MULTIPLAYER */}
                             <button
                                 type="button"
                                 onClick={handleOpenMultiplayer}
@@ -916,139 +982,174 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             )}
 
             {/* ============================================================== */}
-            {/* 2. SUB-MENU SINGLE PLAYER (5 SAVE SLOTS)                       */}
+            {/* 2. LOAD GAME PANEL (SAVED PROGRESS PER ROLE)                   */}
             {/* ============================================================== */}
-            {view === 'singleplayer_slots' && (
-                <div className={`relative w-full h-[100dvh] flex items-center justify-center animate-fade-in ${isMobileLandscape ? 'p-2' : 'p-4 sm:p-8'}`}>
-                    <div
-                        className={`relative w-full max-w-xl overflow-y-auto modal-scroll-area shadow-2xl flex flex-col ${isMobileLandscape ? 'max-h-[94dvh] rounded-2xl p-3.5' : 'max-h-[90vh] rounded-3xl p-6 sm:p-8'
-                            }`}
-                        style={{
-                            background: 'linear-gradient(180deg, #2b1d14f2 0%, #1c130bf2 60%, #120c07fa 100%)',
-                            border: '3px solid #785233',
-                            boxShadow: '0 25px 60px rgba(0,0,0,0.9), inset 0 0 30px rgba(0,0,0,0.7)',
-                        }}
-                    >
-                        {/* Top Navigation & Title */}
-                        <div className="flex items-center justify-between pb-4 border-b border-amber-900/50 mb-5">
-                            <button
-                                type="button"
-                                onClick={() => setView('main')}
-                                className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-stone-900/80 hover:bg-stone-800 text-stone-300 hover:text-white border border-stone-700 text-xs sm:text-sm font-bold transition active:scale-95 cursor-pointer"
-                            >
-                                <ArrowLeft className="w-4 h-4" />
-                                <span>KEMBALI</span>
-                            </button>
+            {view === 'singleplayer_slots' && (() => {
+                const savedRolesList = (
+                    [
+                        { id: 'warrior' as CharacterClass, label: 'Knight', icon: '⚔️', borderCls: 'border-amber-600/60 hover:border-amber-400', titleCls: 'text-amber-300', btnCls: 'from-amber-500 via-amber-400 to-yellow-500 border-amber-200 text-stone-950' },
+                        { id: 'mage' as CharacterClass, label: 'Mage', icon: '🔮', borderCls: 'border-purple-600/60 hover:border-purple-400', titleCls: 'text-purple-300', btnCls: 'from-purple-500 via-purple-400 to-indigo-500 border-purple-200 text-stone-950' },
+                        { id: 'rogue' as CharacterClass, label: 'Assassin', icon: '🗡️', borderCls: 'border-emerald-600/60 hover:border-emerald-400', titleCls: 'text-emerald-300', btnCls: 'from-emerald-500 via-emerald-400 to-teal-500 border-emerald-200 text-stone-950' },
+                    ]
+                ).filter((r) => Boolean(roleSaves[r.id]));
 
-                            <h2
-                                className="text-lg sm:text-2xl font-black text-amber-300 tracking-wider uppercase text-center"
-                                style={{
-                                    fontFamily: 'serif',
-                                    textShadow: '0 2px 4px rgba(0,0,0,0.8)',
-                                }}
-                            >
-                                PILIH DATA PETUALANGAN
-                            </h2>
-
-                            <div className="w-16" />
-                        </div>
-
-                        {/* Quick "NEW GAME" Action */}
-                        <div className="mb-5">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    // Find first empty slot or default to slot 1
-                                    const firstEmpty = saveSlots.find((s) => s.isEmpty);
-                                    handleSelectSlotForNewGame(firstEmpty ? firstEmpty.id : 1);
-                                }}
-                                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-500 hover:from-amber-500 hover:to-yellow-400 text-stone-950 font-black text-sm tracking-wider uppercase shadow-lg shadow-amber-500/20 active:scale-98 transition flex items-center justify-center gap-2 cursor-pointer border border-yellow-300"
-                            >
-                                <Plus className="w-4 h-4 text-stone-950" />
-                                <span>MULAI PETUALANGAN BARU (NEW GAME)</span>
-                            </button>
-                        </div>
-
-                        {/* 5 Save Slots List */}
-                        <div className="flex flex-col gap-3">
-                            {saveSlots.map((slot) => (
-                                <div
-                                    key={slot.id}
-                                    className={`p-3.5 sm:p-4 rounded-2xl border-2 transition-all flex items-center justify-between gap-3 ${slot.isEmpty
-                                        ? 'border-stone-800/80 bg-stone-950/50 hover:border-amber-900/60 hover:bg-stone-900/40'
-                                        : 'border-amber-700/60 bg-gradient-to-r from-stone-950/90 to-amber-950/30 hover:border-amber-500/80'
-                                        }`}
+                return (
+                    <div className={`relative w-full h-[100dvh] flex items-center justify-center animate-fade-in ${isMobileLandscape ? 'p-2' : 'p-4 sm:p-8'}`}>
+                        <div
+                            className={`relative w-full max-w-xl overflow-y-auto modal-scroll-area shadow-2xl flex flex-col ${isMobileLandscape ? 'max-h-[94dvh] rounded-2xl p-3.5' : 'max-h-[90vh] rounded-3xl p-6 sm:p-8'
+                                }`}
+                            style={{
+                                background: 'linear-gradient(180deg, #2b1d14f2 0%, #1c130bf2 60%, #120c07fa 100%)',
+                                border: '3px solid #785233',
+                                boxShadow: '0 25px 60px rgba(0,0,0,0.9), inset 0 0 30px rgba(0,0,0,0.7)',
+                            }}
+                        >
+                            {/* Top Navigation & Title */}
+                            <div className={`flex items-center justify-between border-b border-amber-900/50 ${isMobileLandscape ? 'pb-2.5 mb-3' : 'pb-4 mb-5'}`}>
+                                <button
+                                    type="button"
+                                    onClick={() => setView('main')}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900/85 hover:bg-stone-800 text-stone-300 hover:text-white border border-stone-700 text-xs sm:text-sm font-bold transition active:scale-95 cursor-pointer"
                                 >
-                                    {/* Slot Info */}
-                                    <div className="flex items-center gap-3">
-                                        <div
-                                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm shadow ${slot.isEmpty
-                                                ? 'bg-stone-900 text-stone-500 border border-stone-800'
-                                                : 'bg-amber-500/20 text-amber-300 border border-amber-500/50'
-                                                }`}
-                                        >
-                                            {slot.isEmpty ? slot.id : slot.role === 'warrior' ? '⚔️' : slot.role === 'mage' ? '🔮' : '🗡️'}
-                                        </div>
+                                    <ArrowLeft className="w-4 h-4" />
+                                    <span>KEMBALI</span>
+                                </button>
 
-                                        <div>
-                                            <div className="flex items-center gap-2">
-                                                <span className="font-extrabold text-sm sm:text-base text-stone-100">Slot {slot.id}:</span>
-                                                {slot.isEmpty ? (
-                                                    <span className="text-stone-400 text-xs sm:text-sm italic">Slot Kosong</span>
-                                                ) : (
-                                                    <span className="text-amber-300 font-black text-xs sm:text-sm">
-                                                        {slot.roleName} - Lv. {slot.level}
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            {!slot.isEmpty && (
-                                                <div className="text-[11px] text-stone-400 flex items-center gap-3 mt-0.5">
-                                                    <span>Waktu: {slot.playTimeFormatted || '00:00:00'}</span>
-                                                    <span>•</span>
-                                                    <span>Tersimpan: {slot.lastSaved || 'Hari ini'}</span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Slot Actions */}
-                                    <div className="flex items-center gap-2">
-                                        {slot.isEmpty ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleSelectSlotForNewGame(slot.id)}
-                                                className="py-1.5 px-3.5 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/50 text-amber-300 text-xs font-bold transition active:scale-95 cursor-pointer"
-                                            >
-                                                [ Mulai Baru ]
-                                            </button>
-                                        ) : (
-                                            <>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleLoadSlot(slot)}
-                                                    className="py-1.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-stone-950 font-black text-xs tracking-wider uppercase transition active:scale-95 shadow cursor-pointer"
-                                                >
-                                                    LOAD
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDeleteSlot(slot.id)}
-                                                    title="Hapus progres ini"
-                                                    className="p-1.5 rounded-xl bg-stone-900 hover:bg-red-950/80 text-stone-500 hover:text-red-400 border border-stone-800 hover:border-red-500/50 transition active:scale-95 cursor-pointer"
-                                                >
-                                                    <Trash2 className="w-4 h-4" />
-                                                </button>
-                                            </>
-                                        )}
-                                    </div>
+                                <div className="text-center">
+                                    <h2
+                                        className={`font-black text-amber-300 tracking-wider uppercase ${isMobileLandscape ? 'text-base' : 'text-lg sm:text-2xl'}`}
+                                        style={{
+                                            fontFamily: 'serif',
+                                            textShadow: '0 2px 4px rgba(0,0,0,0.8)',
+                                        }}
+                                    >
+                                        LOAD GAME
+                                    </h2>
+                                    <p className="text-[10.5px] text-stone-400">
+                                        {cloudUser ? `☁️ Cloud Sync: ${cloudUser.displayName || cloudUser.email.split('@')[0]}` : `👤 Simpanan Lokal (${guestProfile.displayName})`}
+                                    </p>
                                 </div>
-                            ))}
+
+                                <button
+                                    type="button"
+                                    onClick={handleOpenNewGame}
+                                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 text-[11px] font-bold transition cursor-pointer"
+                                >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span className="hidden sm:inline">New Game</span>
+                                </button>
+                            </div>
+
+                            {savedRolesList.length === 0 ? (
+                                <div className="py-8 px-4 rounded-2xl border border-stone-800 bg-stone-950/60 flex flex-col items-center text-center gap-3">
+                                    <div className="text-4xl">🗺️</div>
+                                    <div>
+                                        <h3 className="text-base sm:text-lg font-black text-amber-200">
+                                            Belum Ada Petualangan Tersimpan
+                                        </h3>
+                                        <p className="text-xs sm:text-sm text-stone-400 mt-1 max-w-sm">
+                                            Kamu belum memiliki karakter yang tersimpan di perangkat ini maupun Cloud. Mulai petualangan pertamamu sekarang!
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenNewGame}
+                                        className="mt-1 py-2.5 px-5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 hover:brightness-110 text-stone-950 font-black text-xs sm:text-sm tracking-wider uppercase shadow-lg cursor-pointer active:scale-95 transition flex items-center gap-2 border border-yellow-200"
+                                    >
+                                        <span>🆕</span>
+                                        <span>MULAI PETUALANGAN BARU</span>
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="flex flex-col gap-3">
+                                    {savedRolesList.map((roleMeta) => {
+                                        const save = roleSaves[roleMeta.id]!;
+                                        const equippedSkinId = save.equippedSkin ?? save.stats.equippedSkin ?? null;
+                                        const skinInfo = equippedSkinId ? getSkinById(equippedSkinId) : null;
+                                        const savedGender = save.stats.gender === 'female' ? '♀ Wanita' : '♂ Pria';
+
+                                        return (
+                                            <div
+                                                key={roleMeta.id}
+                                                className={`rounded-2xl border-2 bg-gradient-to-r from-stone-950/90 to-stone-900/75 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${isMobileLandscape ? 'p-3' : 'p-4'} ${roleMeta.borderCls}`}
+                                            >
+                                                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                                                    <div className="w-11 h-11 rounded-xl bg-stone-900 border border-stone-700 flex items-center justify-center text-2xl shrink-0 shadow">
+                                                        {roleMeta.icon}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <span className={`font-black text-sm sm:text-base ${roleMeta.titleCls}`}>
+                                                                {roleMeta.label}
+                                                            </span>
+                                                            <span className="px-2 py-0.5 rounded-md bg-stone-900 border border-stone-700 text-[11px] font-bold text-amber-200">
+                                                                Lv. {save.stats.level}
+                                                            </span>
+                                                            <span className="text-[11px] font-bold text-yellow-300">
+                                                                💰 {save.stats.gold}G
+                                                            </span>
+                                                            <span className="text-[10.5px] text-stone-400">
+                                                                {savedGender}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center gap-2 flex-wrap mt-1 text-[11px] text-stone-300">
+                                                            <span className="truncate">📍 {save.lastRegion || 'Desa Sanctuary'}</span>
+                                                            {skinInfo && (
+                                                                <span className="px-1.5 py-0.2 rounded bg-pink-500/20 border border-pink-400/40 text-[10px] text-pink-200">
+                                                                    ✨ {skinInfo.name.split(' — ')[0]}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2 shrink-0 justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleContinueRole(roleMeta.id, true)}
+                                                        className={`py-2 px-4 rounded-xl border-2 font-black text-xs tracking-wider uppercase shadow-lg active:scale-95 transition cursor-pointer bg-gradient-to-r ${roleMeta.btnCls} hover:brightness-110 flex items-center gap-1.5`}
+                                                    >
+                                                        <Play className="w-3.5 h-3.5 fill-current" />
+                                                        <span>LANJUTKAN</span>
+                                                    </button>
+
+                                                    {confirmResetRole === roleMeta.id ? (
+                                                        <div className="flex items-center gap-1 animate-fade-in">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleResetRoleSave(roleMeta.id)}
+                                                                className="py-2 px-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-[10.5px] font-bold uppercase cursor-pointer"
+                                                            >
+                                                                Yakin Hapus?
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setConfirmResetRole(null)}
+                                                                className="py-2 px-2 rounded-xl bg-stone-800 text-stone-300 text-[10.5px] font-bold cursor-pointer"
+                                                            >
+                                                                Batal
+                                                            </button>
+                                                        </div>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setConfirmResetRole(roleMeta.id)}
+                                                            title="Hapus / Reset save role ini"
+                                                            className="p-2 rounded-xl bg-stone-900 hover:bg-red-950/80 text-stone-400 hover:text-red-300 border border-stone-700 hover:border-red-500/50 transition active:scale-95 cursor-pointer"
+                                                        >
+                                                            <RotateCcw className="w-4 h-4" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             {/* ============================================================== */}
             {/* 3. SCREEN SELEKSI ROLE KARAKTER                                */}
@@ -1088,6 +1189,258 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     },
                 }[selectedRole];
 
+                const directSkins = CHARACTER_SKINS.filter((s) =>
+                    isSkinCompatibleWith(s.id, selectedRole, selectedGender)
+                );
+                const fallbackRole: CharacterClass | null =
+                    directSkins.length > 0
+                        ? selectedRole
+                        : (['mage', 'warrior', 'rogue'] as CharacterClass[]).find((cls) =>
+                            CHARACTER_SKINS.some((s) => isSkinCompatibleWith(s.id, cls, selectedGender))
+                        ) ?? null;
+                const compatibleSkins = fallbackRole
+                    ? CHARACTER_SKINS.filter((s) => isSkinCompatibleWith(s.id, fallbackRole, selectedGender))
+                    : [];
+                const activeSkinPreview = fallbackRole ? (previewSkinByClass[fallbackRole] ?? null) : null;
+                const unlockedList = fallbackRole
+                    ? (roleSaves[fallbackRole]?.unlockedSkins ?? roleSaves[fallbackRole]?.stats?.unlockedSkins ?? [])
+                    : [];
+                const roleShortLabel =
+                    fallbackRole === 'mage' ? 'Mage' : fallbackRole === 'warrior' ? 'Knight' : 'Assassin';
+
+                const handlePickPreviewSkin = (nextSkinId: string | null) => {
+                    if (!fallbackRole) return;
+                    soundManager.playChestOpen();
+                    setSelectedRole(fallbackRole);
+                    onSelectPreviewRole?.(fallbackRole);
+                    const next = { ...previewSkinByClass, [fallbackRole]: nextSkinId };
+                    setPreviewSkinByClass(next);
+                    onSyncPreviewSkins?.(next);
+                };
+
+                if (isInspectMode) {
+                    const inspectPresets: Array<{
+                        role: CharacterClass;
+                        gender: GenderType;
+                        skinId: string | null;
+                        label: string;
+                    }> = [];
+                    const roleDisplay: Record<CharacterClass, { icon: string; name: string }> = {
+                        warrior: { icon: '⚔️', name: 'Knight' },
+                        mage: { icon: '🔮', name: 'Mage' },
+                        rogue: { icon: '🗡️', name: 'Assassin' },
+                    };
+                    (['warrior', 'mage', 'rogue'] as CharacterClass[]).forEach((r) => {
+                        (['male', 'female'] as GenderType[]).forEach((g) => {
+                            const gLabel = g === 'male' ? '♂ Pria' : '♀ Wanita';
+                            inspectPresets.push({
+                                role: r,
+                                gender: g,
+                                skinId: null,
+                                label: `${roleDisplay[r].icon} ${roleDisplay[r].name} (${gLabel}) • Standar`,
+                            });
+                            CHARACTER_SKINS.filter((sk) => isSkinCompatibleWith(sk.id, r, g)).forEach((sk) => {
+                                inspectPresets.push({
+                                    role: r,
+                                    gender: g,
+                                    skinId: sk.id,
+                                    label: `${roleDisplay[r].icon} ${roleDisplay[r].name} (${gLabel}) • ✨ ${sk.name.split(' — ')[0]}`,
+                                });
+                            });
+                        });
+                    });
+
+                    const currentSkinForRole = previewSkinByClass[selectedRole] ?? null;
+                    const activeResolvedSkin =
+                        currentSkinForRole && isSkinCompatibleWith(currentSkinForRole, selectedRole, selectedGender)
+                            ? currentSkinForRole
+                            : null;
+                    const currentPresetIdx = Math.max(
+                        0,
+                        inspectPresets.findIndex(
+                            (p) => p.role === selectedRole && p.gender === selectedGender && p.skinId === activeResolvedSkin
+                        )
+                    );
+                    const activePreset = inspectPresets[currentPresetIdx] || inspectPresets[0];
+
+                    const applyInspectPreset = (idx: number) => {
+                        const wrapped = (idx + inspectPresets.length) % inspectPresets.length;
+                        const preset = inspectPresets[wrapped];
+                        if (!preset) return;
+                        soundManager.playChestOpen();
+                        setSelectedRole(preset.role);
+                        onSelectPreviewRole?.(preset.role);
+                        setSelectedGender(preset.gender);
+                        onSelectPreviewGender?.(preset.gender);
+                        const nextSkins = { ...previewSkinByClass, [preset.role]: preset.skinId };
+                        setPreviewSkinByClass(nextSkins);
+                        onSyncPreviewSkins?.(nextSkins);
+                    };
+
+                    return (
+                        <div
+                            style={
+                                isMobileLandscape
+                                    ? {
+                                        paddingTop: 'max(6px, env(safe-area-inset-top, 0px))',
+                                        paddingBottom: 'max(6px, env(safe-area-inset-bottom, 0px))',
+                                        paddingLeft: 'max(10px, env(safe-area-inset-left, 0px))',
+                                        paddingRight: 'max(10px, env(safe-area-inset-right, 0px))',
+                                    }
+                                    : undefined
+                            }
+                            className={`relative w-full h-[100dvh] flex flex-col justify-between pointer-events-none ${isMobileLandscape ? '' : 'p-3 sm:p-5'}`}
+                        >
+                            {/* Top Minimalist Controls */}
+                            <div className="w-full flex items-start justify-between gap-2 pointer-events-none">
+                                <div className="pointer-events-auto flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            soundManager.playMenuClick();
+                                            setIsInspectMode(false);
+                                        }}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-950/80 hover:bg-stone-900 border border-amber-400/60 text-amber-200 font-black text-xs shadow-xl backdrop-blur-md transition active:scale-95 cursor-pointer"
+                                    >
+                                        <X className="w-3.5 h-3.5" />
+                                        <span>Keluar Pratinjau (Esc)</span>
+                                    </button>
+                                </div>
+
+                                <div className="pointer-events-auto flex flex-col items-end gap-1">
+                                    <div className="flex items-center gap-1 bg-stone-950/75 backdrop-blur-md border border-stone-700/70 rounded-xl p-1 shadow-xl">
+                                        <span className="px-1.5 text-[10px] font-bold text-stone-300">
+                                            🔄 Drag Orbit 360° • Scroll/Pinch Zoom
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsInspectBarCollapsed((v) => !v)}
+                                            title={isInspectBarCollapsed ? 'Tampilkan kontrol cepat' : 'Sembunyikan kontrol cepat'}
+                                            className="p-1 rounded-lg bg-stone-900/90 hover:bg-stone-800 text-stone-200 border border-stone-700 cursor-pointer"
+                                        >
+                                            {isInspectBarCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                                        </button>
+                                    </div>
+
+                                    {!isInspectBarCollapsed && (
+                                        <div className="flex flex-col items-end gap-1 bg-stone-950/75 backdrop-blur-md border border-stone-700/70 rounded-xl p-1.5 shadow-xl max-w-[78vw]">
+                                            <div className="flex items-center gap-1 flex-wrap justify-end">
+                                                {(
+                                                    [
+                                                        { id: 'warrior' as const, icon: '⚔️', label: 'Knight' },
+                                                        { id: 'mage' as const, icon: '🔮', label: 'Mage' },
+                                                        { id: 'rogue' as const, icon: '🗡️', label: 'Assassin' },
+                                                    ]
+                                                ).map((r) => (
+                                                    <button
+                                                        key={r.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSelectedRole(r.id);
+                                                            onSelectPreviewRole?.(r.id);
+                                                        }}
+                                                        className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition cursor-pointer ${selectedRole === r.id
+                                                            ? 'bg-amber-400 text-stone-950'
+                                                            : 'bg-stone-900/80 text-stone-300 hover:text-white'
+                                                            }`}
+                                                    >
+                                                        {r.icon} {r.label}
+                                                    </button>
+                                                ))}
+                                                <div className="w-px h-3.5 bg-stone-700 mx-0.5" />
+                                                {(
+                                                    [
+                                                        { id: 'male' as const, label: '♂', cls: 'bg-sky-500 text-stone-950' },
+                                                        { id: 'female' as const, label: '♀', cls: 'bg-pink-500 text-stone-950' },
+                                                    ]
+                                                ).map((g) => (
+                                                    <button
+                                                        key={g.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            soundManager.playChestOpen();
+                                                            setSelectedGender(g.id);
+                                                            onSelectPreviewGender?.(g.id);
+                                                        }}
+                                                        className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black transition cursor-pointer ${selectedGender === g.id
+                                                            ? g.cls
+                                                            : 'bg-stone-900/80 text-stone-300 hover:text-white'
+                                                            }`}
+                                                    >
+                                                        {g.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+
+                                            {fallbackRole && compatibleSkins.length > 0 && (
+                                                <div className="flex flex-wrap items-center justify-end gap-1 pt-0.5 border-t border-stone-800 w-full">
+                                                    <span className="text-[9.5px] font-bold text-pink-300 px-1">
+                                                        ✨ {roleShortLabel}:
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handlePickPreviewSkin(null)}
+                                                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${!activeSkinPreview ? 'bg-stone-200 text-stone-950' : 'bg-stone-900/80 text-stone-300 hover:text-white'}`}
+                                                    >
+                                                        Standar
+                                                    </button>
+                                                    {compatibleSkins.map((sk) => {
+                                                        const isSelected = activeSkinPreview === sk.id;
+                                                        return (
+                                                            <button
+                                                                key={sk.id}
+                                                                type="button"
+                                                                onClick={() => handlePickPreviewSkin(sk.id)}
+                                                                className={`px-2 py-0.5 rounded-md text-[10px] font-black cursor-pointer ${isSelected
+                                                                    ? 'bg-emerald-400 text-stone-950'
+                                                                    : 'bg-stone-900/80 text-emerald-200 hover:text-white'
+                                                                    }`}
+                                                            >
+                                                                {sk.name.split(' — ')[0]}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Left & Right < > Character/Skin Cycling Arrows */}
+                            <button
+                                type="button"
+                                aria-label="Karakter atau skin sebelumnya"
+                                onClick={() => applyInspectPreset(currentPresetIdx - 1)}
+                                className="pointer-events-auto absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-stone-950/75 hover:bg-stone-900/95 border border-amber-400/60 text-amber-200 hover:text-white flex items-center justify-center shadow-2xl backdrop-blur-md transition active:scale-90 cursor-pointer"
+                            >
+                                <ChevronLeft className="w-6 h-6 sm:w-7 sm:h-7" />
+                            </button>
+
+                            <button
+                                type="button"
+                                aria-label="Karakter atau skin berikutnya"
+                                onClick={() => applyInspectPreset(currentPresetIdx + 1)}
+                                className="pointer-events-auto absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-stone-950/75 hover:bg-stone-900/95 border border-amber-400/60 text-amber-200 hover:text-white flex items-center justify-center shadow-2xl backdrop-blur-md transition active:scale-90 cursor-pointer"
+                            >
+                                <ChevronRight className="w-6 h-6 sm:w-7 sm:h-7" />
+                            </button>
+
+                            {/* Bottom Minimalist Active Character/Skin Label */}
+                            <div className="w-full flex justify-center pointer-events-none pb-1">
+                                <div className="pointer-events-auto flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-stone-950/80 backdrop-blur-md border border-amber-400/45 shadow-xl">
+                                    <span className="text-[11px] sm:text-xs font-black text-amber-200">
+                                        {activePreset?.label}
+                                    </span>
+                                    <span className="text-[10px] font-mono text-stone-400">
+                                        ({currentPresetIdx + 1}/{inspectPresets.length})
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    );
+                }
+
                 return (
                     <div
                         style={
@@ -1100,112 +1453,39 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 }
                                 : undefined
                         }
-                        className={`relative w-full h-[100dvh] flex flex-col justify-between animate-fade-in pointer-events-none ${isMobileLandscape ? '' : 'p-4 sm:p-6 md:p-8'
+                        className={`relative w-full h-[100dvh] flex flex-col justify-between animate-fade-in pointer-events-none ${isMobileLandscape ? '' : 'px-4 py-3 sm:px-6 sm:py-4'
                             }`}
                     >
-                        {/* Top Bar: Button Kembali, Judul, & Badge Akun */}
+                        {/* Compact 1-Row Top Bar (Zero overlap with character heads/hats) */}
                         <div className="w-full flex items-center justify-between gap-2 pointer-events-auto shrink-0">
-                            <button
-                                type="button"
-                                onClick={() => setView('main')}
-                                className={`rounded-xl bg-stone-950/90 hover:bg-stone-900 border-2 border-stone-300 text-white font-black tracking-widest shadow-xl active:scale-95 transition cursor-pointer shrink-0 ${isMobileLandscape ? 'px-2.5 py-1 text-[10.5px]' : 'px-5 py-2 text-xs sm:text-sm'
-                                    }`}
-                            >
-                                KEMBALI
-                            </button>
-
-                            <div className={`flex ${isMobileLandscape ? 'flex-row items-center gap-2 flex-wrap justify-center' : 'flex-col items-center'}`}>
-                                <h1
-                                    className={`font-black text-white uppercase drop-shadow-[0_4px_8px_rgba(0,0,0,0.95)] ${isMobileLandscape ? 'text-sm tracking-wider' : 'text-xl sm:text-3xl tracking-widest'
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setView('main')}
+                                    className={`rounded-xl bg-stone-950/90 hover:bg-stone-900 border border-stone-400/70 text-white font-black tracking-wider shadow-xl active:scale-95 transition cursor-pointer shrink-0 ${isMobileLandscape ? 'px-2.5 py-1 text-[10.5px]' : 'px-3.5 py-1.5 text-xs'
                                         }`}
-                                    style={{
-                                        fontFamily: 'serif',
-                                        textShadow: '0 2px 4px #000, 0 4px 12px rgba(0,0,0,0.9)',
-                                    }}
                                 >
-                                    PILIH ROLE KARAKTER
-                                </h1>
-                                {/* Badge Status Akun & Cloud Sync */}
-                                {!cloudUser ? (
-                                    <div className={`flex flex-wrap items-center justify-center gap-1 ${isMobileLandscape ? '' : 'mt-1 gap-1.5'}`}>
-                                        <div
-                                            className={`inline-flex items-center gap-1 rounded-full bg-emerald-950/90 border border-emerald-500/50 font-sans text-emerald-300 shadow ${isMobileLandscape ? 'px-2 py-0.5 text-[9px]' : 'px-3 py-0.5 text-[10.5px] gap-1.5'
-                                                }`}
-                                        >
-                                            <span>👤</span>
-                                            <span className="font-bold">{isMobileLandscape ? guestProfile.displayName : `Mode Guest (${guestProfile.displayName})`}</span>
-                                            {!isMobileLandscape && (
-                                                <>
-                                                    <span className="text-emerald-500">•</span>
-                                                    <span className="text-emerald-200/90 text-[10px]">Lokal Browser</span>
-                                                </>
-                                            )}
-                                        </div>
-                                        {onOpenAuth && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    soundManager.playChestOpen();
-                                                    onOpenAuth();
-                                                }}
-                                                className={`inline-flex items-center gap-1 rounded-full bg-indigo-950/90 hover:bg-indigo-900 border border-indigo-400/50 font-sans font-bold text-indigo-200 hover:text-white transition cursor-pointer shadow active:scale-95 ${isMobileLandscape ? 'px-2 py-0.5 text-[9px]' : 'px-2.5 py-0.5 text-[10px] gap-1.5'
-                                                    }`}
-                                            >
-                                                <Cloud className="w-2.5 h-2.5 text-indigo-400" />
-                                                <span>Login Cloud</span>
-                                            </button>
-                                        )}
-                                    </div>
-                                ) : (
-                                    <div className={`flex flex-wrap items-center justify-center gap-1 ${isMobileLandscape ? '' : 'mt-1 gap-1.5'}`}>
-                                        <div
-                                            className={`inline-flex items-center gap-1 rounded-full bg-indigo-950/90 border border-indigo-500/50 font-sans text-indigo-200 shadow ${isMobileLandscape ? 'px-2 py-0.5 text-[9px]' : 'px-3 py-0.5 text-[10.5px] gap-1.5'
-                                                }`}
-                                        >
-                                            <Cloud className="w-3 h-3 text-indigo-400" />
-                                            <span className="font-bold">{cloudUser.displayName || cloudUser.email.split('@')[0]}</span>
-                                            {!isMobileLandscape && (
-                                                <>
-                                                    <span className="text-indigo-400">•</span>
-                                                    {syncStatus === 'syncing' ? (
-                                                        <span className="text-cyan-300 flex items-center gap-1 font-semibold text-[10px]">
-                                                            <RefreshCw className="w-2.5 h-2.5 animate-spin" /> Menyinkronkan...
-                                                        </span>
-                                                    ) : syncStatus === 'synced' ? (
-                                                        <span className="text-emerald-300 flex items-center gap-1 font-semibold text-[10px]">
-                                                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" /> Tersimpan di Cloud
-                                                        </span>
-                                                    ) : (
-                                                        <span className="text-amber-300 flex items-center gap-1 font-semibold text-[10px]">
-                                                            <AlertTriangle className="w-2.5 h-2.5 text-amber-400" /> Offline
-                                                        </span>
-                                                    )}
-                                                </>
-                                            )}
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={async () => {
-                                                soundManager.playChestOpen();
-                                                await cloudSyncManager.logout();
-                                            }}
-                                            title="Keluar dari akun Cloud"
-                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-stone-900/90 hover:bg-red-950/80 border border-stone-700 hover:border-red-600/50 text-[9px] font-sans text-stone-300 hover:text-red-200 transition cursor-pointer active:scale-95"
-                                        >
-                                            <LogOut className="w-2.5 h-2.5" />
-                                            <span>Logout</span>
-                                        </button>
-                                    </div>
-                                )}
-                                {!isMobileLandscape && (
-                                    <div className="mt-1.5 pointer-events-none text-[11px] font-semibold text-amber-200/95 bg-stone-950/90 border border-amber-500/40 px-3 py-0.5 rounded-full shadow-lg select-none">
-                                        💡 Geser mouse / drag untuk memutar karakter 360° • Klik role untuk memilih
-                                    </div>
-                                )}
+                                    ← KEMBALI
+                                </button>
+                                <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-950/85 border border-stone-700/80 text-[10.5px] font-bold text-stone-200 shadow">
+                                    <span>{cloudUser ? '☁️' : '👤'}</span>
+                                    <span>{cloudUser ? (cloudUser.displayName || cloudUser.email.split('@')[0]) : guestProfile.displayName}</span>
+                                </div>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1.5 shrink-0">
-                                <div className="flex items-center gap-1 bg-stone-950/90 border border-stone-700/80 rounded-xl p-1 shadow-xl">
+                            <h1
+                                className={`font-black text-amber-200 uppercase drop-shadow-[0_3px_6px_rgba(0,0,0,0.95)] text-center truncate ${isMobileLandscape ? 'text-xs tracking-wider' : 'text-base sm:text-xl tracking-widest'
+                                    }`}
+                                style={{
+                                    fontFamily: 'serif',
+                                    textShadow: '0 2px 4px #000, 0 4px 12px rgba(0,0,0,0.9)',
+                                }}
+                            >
+                                NEW GAME • PILIH ROLE
+                            </h1>
+
+                            <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                                <div className="flex items-center gap-0.5 bg-stone-950/90 border border-stone-700/80 rounded-xl p-0.5 shadow-xl">
                                     {(
                                         [
                                             { id: 'male' as const, label: '♂ Pria', activeCls: 'bg-sky-500 text-stone-950 shadow' },
@@ -1220,7 +1500,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                                 setSelectedGender(g.id);
                                                 onSelectPreviewGender?.(g.id);
                                             }}
-                                            className={`px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${isMobileLandscape ? 'text-[10px]' : 'text-xs'
+                                            className={`px-2 py-1 rounded-lg font-black transition cursor-pointer ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'
                                                 } ${selectedGender === g.id
                                                     ? g.activeCls
                                                     : 'text-stone-300 hover:text-white hover:bg-stone-800/80'
@@ -1231,92 +1511,60 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                     ))}
                                 </div>
 
-                                {/* Pemilih Skin 360° di pojok kanan atas (bebas menghalangi sepatu bot karakter) */}
-                                {(() => {
-                                    const directSkins = CHARACTER_SKINS.filter((s) =>
-                                        isSkinCompatibleWith(s.id, selectedRole, selectedGender)
-                                    );
-                                    const fallbackRole: CharacterClass | null =
-                                        directSkins.length > 0
-                                            ? selectedRole
-                                            : (['mage', 'warrior', 'rogue'] as CharacterClass[]).find((cls) =>
-                                                CHARACTER_SKINS.some((s) => isSkinCompatibleWith(s.id, cls, selectedGender))
-                                            ) ?? null;
-
-                                    if (!fallbackRole) return null;
-
-                                    const compatibleSkins = CHARACTER_SKINS.filter((s) =>
-                                        isSkinCompatibleWith(s.id, fallbackRole, selectedGender)
-                                    );
-                                    if (compatibleSkins.length === 0) return null;
-
-                                    const activeSkinPreview = previewSkinByClass[fallbackRole] ?? null;
-                                    const unlockedList =
-                                        roleSaves[fallbackRole]?.unlockedSkins ??
-                                        roleSaves[fallbackRole]?.stats?.unlockedSkins ??
-                                        [];
-                                    const roleShortLabel =
-                                        fallbackRole === 'mage' ? 'Mage' : fallbackRole === 'warrior' ? 'Knight' : 'Assassin';
-
-                                    const handlePickPreviewSkin = (nextSkinId: string | null) => {
-                                        soundManager.playChestOpen();
-                                        setSelectedRole(fallbackRole);
-                                        onSelectPreviewRole?.(fallbackRole);
-                                        setPreviewSkinByClass((prev) => {
-                                            const next = { ...prev, [fallbackRole]: nextSkinId };
-                                            onSyncPreviewSkins?.(next);
-                                            return next;
-                                        });
-                                    };
-
-                                    return (
-                                        <div className="flex flex-col items-end gap-1 max-w-[62vw] sm:max-w-[400px]">
-                                            <div className="flex flex-wrap items-center justify-end gap-1 bg-stone-950/95 border border-pink-500/45 rounded-xl p-1 shadow-xl">
-                                                <span className={`px-1.5 font-extrabold text-pink-300 whitespace-nowrap ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'}`}>
-                                                    ✨ Skin {roleShortLabel}:
-                                                </span>
+                                {fallbackRole && compatibleSkins.length > 0 && (
+                                    <div className="flex flex-wrap items-center justify-end gap-1 bg-stone-950/90 border border-pink-500/45 rounded-xl p-0.5 shadow-xl">
+                                        <span className={`px-1 font-extrabold text-pink-300 whitespace-nowrap ${isMobileLandscape ? 'text-[9px]' : 'text-[10.5px]'}`}>
+                                            ✨ {roleShortLabel}:
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handlePickPreviewSkin(null)}
+                                            className={`px-1.5 py-0.5 rounded-lg font-bold transition cursor-pointer whitespace-nowrap ${isMobileLandscape ? 'text-[9px]' : 'text-[10.5px]'} ${!activeSkinPreview
+                                                ? 'bg-stone-200 text-stone-950 shadow'
+                                                : 'text-stone-300 hover:text-white hover:bg-stone-800'
+                                                }`}
+                                        >
+                                            Standar
+                                        </button>
+                                        {compatibleSkins.map((sk) => {
+                                            const isSelected = activeSkinPreview === sk.id;
+                                            const isOwned = unlockedList.includes(sk.id);
+                                            const shortName = sk.name.split(' — ')[0];
+                                            return (
                                                 <button
+                                                    key={sk.id}
                                                     type="button"
-                                                    onClick={() => handlePickPreviewSkin(null)}
-                                                    className={`px-2 py-0.5 rounded-lg font-bold transition cursor-pointer whitespace-nowrap ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${!activeSkinPreview
-                                                            ? 'bg-stone-200 text-stone-950 shadow'
-                                                            : 'text-stone-300 hover:text-white hover:bg-stone-800'
+                                                    onClick={() => handlePickPreviewSkin(sk.id)}
+                                                    className={`px-1.5 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${isMobileLandscape ? 'text-[9px]' : 'text-[10.5px]'} ${isSelected
+                                                        ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
+                                                        : 'text-emerald-200 hover:text-white hover:bg-stone-800'
                                                         }`}
                                                 >
-                                                    Standar
+                                                    <span>{shortName}</span>
+                                                    {!isOwned && (
+                                                        <span className={`text-[8.5px] font-bold ${isSelected ? 'text-stone-900' : 'text-amber-300'}`}>
+                                                            🔒
+                                                        </span>
+                                                    )}
                                                 </button>
-                                                {compatibleSkins.map((sk) => {
-                                                    const isSelected = activeSkinPreview === sk.id;
-                                                    const isOwned = unlockedList.includes(sk.id);
-                                                    const shortName = sk.name.split(' — ')[0];
-                                                    return (
-                                                        <button
-                                                            key={sk.id}
-                                                            type="button"
-                                                            onClick={() => handlePickPreviewSkin(sk.id)}
-                                                            className={`px-2 py-0.5 rounded-lg font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${isMobileLandscape ? 'text-[9.5px]' : 'text-[11px]'} ${isSelected
-                                                                    ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-stone-950 shadow'
-                                                                    : 'text-emerald-200 hover:text-white hover:bg-stone-800'
-                                                                }`}
-                                                        >
-                                                            <span>{shortName}</span>
-                                                            {!isOwned && (
-                                                                <span className={`text-[9px] font-bold ${isSelected ? 'text-stone-900' : 'text-amber-300'}`}>
-                                                                    🔒 {sk.price}G
-                                                                </span>
-                                                            )}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                            {activeSkinPreview && !unlockedList.includes(activeSkinPreview) && (
-                                                <div className="px-2 py-0.5 rounded-md bg-stone-950/90 border border-amber-500/40 text-[9.5px] font-semibold text-amber-200 shadow text-right">
-                                                    👁️ Pratinjau 360° — Buka skin lewat menu [C] atau Mode Developer
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })()}
+                                            );
+                                        })}
+                                    </div>
+                                )}
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        soundManager.playChestOpen();
+                                        setIsInspectBarCollapsed(false);
+                                        setIsInspectMode(true);
+                                    }}
+                                    title="Sembunyikan UI untuk inspeksi karakter 360° penuh"
+                                    className={`flex items-center gap-1 rounded-xl bg-stone-950/90 hover:bg-stone-800 border border-amber-400/60 text-amber-200 font-black shadow-xl active:scale-95 transition cursor-pointer ${isMobileLandscape ? 'px-2 py-1 text-[9.5px]' : 'px-2.5 py-1 text-[11px]'}`}
+                                >
+                                    <Eye className="w-3.5 h-3.5 text-amber-300" />
+                                    <span>Mode Pratinjau</span>
+                                </button>
                             </div>
                         </div>
 
@@ -1325,8 +1573,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                             <div
                                 className="absolute z-50 pointer-events-auto transition-all duration-150 animate-fade-in"
                                 style={{
-                                    top: isMobileLandscape ? '44px' : undefined,
-                                    bottom: isMobileLandscape ? undefined : '160px',
+                                    bottom: isMobileLandscape ? '106px' : '128px',
                                     left: '50%',
                                     transform: 'translateX(-50%)',
                                     maxWidth: isMobileLandscape ? '340px' : '380px',
@@ -1335,509 +1582,131 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 onClick={() => setActiveTooltip(null)}
                             >
                                 <div
-                                    className={`relative rounded-xl shadow-2xl text-left ${isMobileLandscape ? 'p-2.5' : 'p-4'}`}
+                                    className={`relative rounded-xl shadow-2xl text-left ${isMobileLandscape ? 'p-2.5' : 'p-3.5'}`}
                                     style={{
                                         background: 'linear-gradient(180deg, #2a1a11f6 0%, #170e08f8 100%)',
                                         border: '2px solid #f59e0b',
                                         boxShadow: '0 12px 30px rgba(0,0,0,0.9), inset 0 0 15px rgba(245,158,11,0.2)',
                                     }}
                                 >
-                                    <div className="absolute top-1 left-1 w-2 h-2 border-t-2 border-l-2 border-amber-300" />
-                                    <div className="absolute top-1 right-1 w-2 h-2 border-t-2 border-r-2 border-amber-300" />
-                                    <div className="absolute bottom-1 left-1 w-2 h-2 border-b-2 border-l-2 border-amber-300" />
-                                    <div className="absolute bottom-1 right-1 w-2 h-2 border-b-2 border-r-2 border-amber-300" />
-
                                     <h4 className="text-amber-400 font-black text-xs tracking-wider uppercase mb-1 flex items-center gap-1.5">
                                         <span>{activeTooltip.icon}</span>
-                                        <span>{activeTooltip.title}:</span>
+                                        <span>{activeTooltip.title}</span>
                                     </h4>
-                                    <p className={`text-stone-200 leading-snug ${isMobileLandscape ? 'text-[11px]' : 'text-xs sm:text-[13px] leading-relaxed'}`}>
+                                    <p className={`text-stone-200 leading-snug ${isMobileLandscape ? 'text-[11px]' : 'text-xs leading-relaxed'}`}>
                                         {activeTooltip.description}
                                     </p>
                                 </div>
                             </div>
                         )}
 
-                        {/* Mobile Landscape Compact Bottom Dock vs Full Desktop Bottom Dock */}
-                        {isMobileLandscape ? (
-                            <div className="w-full flex flex-col items-center gap-1.5 pointer-events-none z-20 shrink-0">
-                                {/* Tiny non-obtrusive 360° swipe caption */}
-                                <div className="pointer-events-none text-[9.5px] font-semibold text-amber-200/85 bg-stone-950/75 border border-amber-500/30 px-2.5 py-0.5 rounded-full shadow select-none">
-                                    💡 Geser area tengah untuk putar 3D 360° • Ketuk ikon skill untuk info
-                                </div>
+                        {/* Compact Unified Bottom Dock (Zero overlap with character boots) */}
+                        <div className="w-full flex flex-col items-center gap-1.5 pointer-events-none z-20 shrink-0">
+                            <div className={`pointer-events-none font-semibold text-amber-200/85 bg-stone-950/75 border border-amber-500/30 px-2.5 py-0.5 rounded-full shadow select-none ${isMobileLandscape ? 'text-[9px]' : 'text-[10.5px]'}`}>
+                                💡 Drag area tengah untuk putar 360° • Ketuk ikon skill untuk detail
+                            </div>
 
-                                {/* Slim Role Switcher Tabs + Start / Continue Action Row */}
-                                <div className="pointer-events-auto flex items-center justify-center gap-1.5 flex-wrap bg-stone-950/85 backdrop-blur-md px-2 py-1 rounded-2xl border border-stone-700/80 shadow-2xl">
-                                    {(
-                                        [
-                                            { id: 'warrior' as const, label: 'KNIGHT', icon: '⚔️', activeCls: 'bg-amber-500 text-stone-950 border-amber-200 shadow-amber-500/30' },
-                                            { id: 'mage' as const, label: 'MAGE', icon: '🔮', activeCls: 'bg-purple-500 text-stone-950 border-purple-200 shadow-purple-500/30' },
-                                            { id: 'rogue' as const, label: 'ASSASSIN', icon: '🗡️', activeCls: 'bg-emerald-500 text-stone-950 border-emerald-200 shadow-emerald-500/30' },
-                                        ]
-                                    ).map((roleBtn) => {
-                                        const isSelected = selectedRole === roleBtn.id;
-                                        const save = roleSaves[roleBtn.id];
-                                        return (
-                                            <button
-                                                key={roleBtn.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setSelectedRole(roleBtn.id);
-                                                    onSelectPreviewRole?.(roleBtn.id);
-                                                    setConfirmResetRole(null);
-                                                    setActiveTooltip(null);
-                                                }}
-                                                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-black tracking-wide transition-all active:scale-95 cursor-pointer ${isSelected
-                                                    ? `${roleBtn.activeCls} shadow-lg scale-[1.03]`
-                                                    : 'bg-stone-900/90 text-stone-300 border-stone-700 hover:text-white'
-                                                    }`}
-                                            >
-                                                <span>{roleBtn.icon}</span>
-                                                <span>{roleBtn.label}</span>
-                                                {save && (
-                                                    <span className={`text-[9px] font-mono px-1 rounded ${isSelected ? 'bg-black/20 text-stone-950' : 'bg-stone-800 text-amber-300'}`}>
-                                                        Lv.{save.stats.level}
-                                                    </span>
-                                                )}
-                                            </button>
-                                        );
-                                    })}
-
-                                    <div className="w-px h-5 bg-stone-700/80 mx-0.5" />
-
-                                    {activeRoleSave ? (
-                                        <div className="flex items-center gap-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => handleContinueRole(selectedRole)}
-                                                className={`px-3 py-1 rounded-xl border font-black text-[11px] tracking-wider uppercase shadow-lg active:scale-95 transition cursor-pointer bg-gradient-to-r ${roleMeta.ctaBg}`}
-                                            >
-                                                ▶ LANJUTKAN ({roleMeta.label})
-                                            </button>
-                                            {confirmResetRole === selectedRole ? (
-                                                <div className="flex items-center gap-1">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleResetRoleSave(selectedRole)}
-                                                        className="px-2 py-1 rounded-lg bg-red-600 text-white text-[9.5px] font-bold uppercase cursor-pointer"
-                                                    >
-                                                        Reset?
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setConfirmResetRole(null)}
-                                                        className="px-1.5 py-1 rounded-lg bg-stone-800 text-stone-300 text-[9.5px] font-bold cursor-pointer"
-                                                    >
-                                                        Batal
-                                                    </button>
-                                                </div>
-                                            ) : (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setConfirmResetRole(selectedRole)}
-                                                    title="Mulai Ulang Role"
-                                                    className="p-1.5 rounded-xl border border-red-900/60 bg-stone-900 hover:bg-red-950/80 text-red-300 transition cursor-pointer"
-                                                >
-                                                    <RotateCcw className="w-3.5 h-3.5" />
-                                                </button>
-                                            )}
-                                        </div>
-                                    ) : (
+                            {/* Slim Role Tabs + Primary New Game CTA */}
+                            <div className="pointer-events-auto flex items-center justify-center gap-1.5 flex-wrap bg-stone-950/90 backdrop-blur-md px-2.5 py-1.5 rounded-2xl border border-stone-700/80 shadow-2xl max-w-[96vw]">
+                                {(
+                                    [
+                                        { id: 'warrior' as const, label: 'KNIGHT', icon: '⚔️', activeCls: 'bg-amber-500 text-stone-950 border-amber-200 shadow-amber-500/30' },
+                                        { id: 'mage' as const, label: 'MAGE', icon: '🔮', activeCls: 'bg-purple-500 text-stone-950 border-purple-200 shadow-purple-500/30' },
+                                        { id: 'rogue' as const, label: 'ASSASSIN', icon: '🗡️', activeCls: 'bg-emerald-500 text-stone-950 border-emerald-200 shadow-emerald-500/30' },
+                                    ]
+                                ).map((roleBtn) => {
+                                    const isSelected = selectedRole === roleBtn.id;
+                                    const existingSave = roleSaves[roleBtn.id];
+                                    return (
                                         <button
+                                            key={roleBtn.id}
                                             type="button"
-                                            onClick={() => handleConfirmRole(selectedRole)}
-                                            className={`px-3.5 py-1 rounded-xl border font-black text-[11px] tracking-wider uppercase shadow-lg active:scale-95 transition cursor-pointer bg-gradient-to-r ${roleMeta.ctaBg}`}
-                                        >
-                                            PILIH {roleMeta.label}
-                                        </button>
-                                    )}
-                                </div>
-
-                                {/* ONLY 1 Row of Skills for the currently selected role (0% stacking / truncation) */}
-                                <div
-                                    className={`pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-stone-950/95 border shadow-2xl max-w-[96vw] overflow-x-auto ${roleMeta.border} ring-1 ${roleMeta.ring}`}
-                                >
-                                    {selectedRoleSkills.map((skill) => (
-                                        <button
-                                            key={skill.id}
-                                            type="button"
-                                            onClick={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : skill))}
-                                            className={`pointer-events-auto shrink-0 min-w-[60px] h-[40px] px-1.5 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer ${activeTooltip?.id === skill.id
-                                                ? 'bg-amber-500/30 border-2 border-amber-400 scale-105 shadow-md'
-                                                : 'bg-stone-900/75 hover:bg-stone-800 border border-stone-700/80'
+                                            onClick={() => {
+                                                setSelectedRole(roleBtn.id);
+                                                onSelectPreviewRole?.(roleBtn.id);
+                                                setConfirmOverwriteNewGameRole(null);
+                                                setActiveTooltip(null);
+                                            }}
+                                            className={`flex items-center gap-1 rounded-xl border font-black tracking-wide transition-all active:scale-95 cursor-pointer ${isMobileLandscape ? 'px-2.5 py-1 text-[10.5px]' : 'px-3 py-1.5 text-xs'} ${isSelected
+                                                ? `${roleBtn.activeCls} shadow-lg scale-[1.03]`
+                                                : 'bg-stone-900/90 text-stone-300 border-stone-700 hover:text-white'
                                                 }`}
                                         >
-                                            <span className="text-sm leading-none">{skill.icon}</span>
-                                            <span className="text-[8.5px] font-bold text-stone-200 whitespace-nowrap leading-tight mt-0.5">
-                                                {skill.shortName}
-                                            </span>
+                                            <span>{roleBtn.icon}</span>
+                                            <span>{roleBtn.label}</span>
+                                            {existingSave && (
+                                                <span className={`text-[9px] font-mono px-1 rounded ${isSelected ? 'bg-black/20 text-stone-950' : 'bg-stone-800 text-amber-300'}`}>
+                                                    Lv.{existingSave.stats.level}
+                                                </span>
+                                            )}
                                         </button>
-                                    ))}
-                                </div>
+                                    );
+                                })}
+
+                                <div className="w-px h-5 bg-stone-700/80 mx-0.5" />
+
+                                {confirmOverwriteNewGameRole === selectedRole && activeRoleSave ? (
+                                    <div className="flex items-center gap-1.5 animate-fade-in">
+                                        <span className="text-[10.5px] font-bold text-amber-200">
+                                            Timpa save Lv.{activeRoleSave.stats.level}?
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleStartNewRole(selectedRole)}
+                                            className="px-2.5 py-1 rounded-xl bg-red-600 hover:bg-red-500 text-white font-black text-[10.5px] uppercase cursor-pointer shadow"
+                                        >
+                                            Ya, Mulai Baru
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setConfirmOverwriteNewGameRole(null)}
+                                            className="px-2 py-1 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-[10.5px] cursor-pointer"
+                                        >
+                                            Batal
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (activeRoleSave) {
+                                                soundManager.playMenuClick();
+                                                setConfirmOverwriteNewGameRole(selectedRole);
+                                            } else {
+                                                handleStartNewRole(selectedRole);
+                                            }
+                                        }}
+                                        className={`rounded-xl border-2 font-black tracking-wider uppercase shadow-lg active:scale-95 transition cursor-pointer bg-gradient-to-r ${roleMeta.ctaBg} hover:brightness-110 ${isMobileLandscape ? 'px-3 py-1 text-[10.5px]' : 'px-4 py-1.5 text-xs sm:text-sm'}`}
+                                    >
+                                        ▶ MULAI SEBAGAI {roleMeta.label}
+                                    </button>
+                                )}
                             </div>
-                        ) : (
-                            /* Desktop Full Role Select Bottom Dock */
-                            <div className="w-full flex flex-col items-center gap-1.5 pointer-events-none pb-1 z-20">
-                                <div className="w-full max-w-4xl mx-auto grid grid-cols-3 items-end gap-3 sm:gap-6 px-4 pointer-events-none">
-                                    {/* 1. Knight Column */}
-                                    <div className="flex justify-center pointer-events-auto">
-                                        {roleSaves.warrior ? (
-                                            <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
-                                                <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-amber-500/50 text-center shadow">
-                                                    <div className="text-[11px] font-black text-amber-300 flex items-center justify-center gap-1 flex-wrap">
-                                                        <span>Knight • Lv. {roleSaves.warrior.stats.level} • 💰 {roleSaves.warrior.stats.gold}</span>
-                                                        {isSkinCompatibleWith(previewSkinByClass.warrior, 'warrior', selectedGender) && (
-                                                            <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
-                                                                ✨ {getSkinById(previewSkinByClass.warrior)?.name.split(' — ')[0]}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[10px] text-stone-300 truncate">
-                                                        📍 {roleSaves.warrior.lastRegion || 'Desa Sanctuary'}
-                                                    </div>
-                                                </div>
 
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRole('warrior');
-                                                        onSelectPreviewRole?.('warrior');
-                                                        handleContinueRole('warrior');
-                                                    }}
-                                                    onMouseEnter={() => {
-                                                        setSelectedRole('warrior');
-                                                        onSelectPreviewRole?.('warrior');
-                                                    }}
-                                                    className="w-full py-2 px-2 rounded-xl border-2 font-black text-xs sm:text-sm tracking-wider uppercase shadow-xl active:scale-95 transition cursor-pointer text-center bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-500 border-amber-200 text-stone-950 hover:brightness-110"
-                                                >
-                                                    ▶ LANJUTKAN
-                                                </button>
-
-                                                {confirmResetRole === 'warrior' ? (
-                                                    <div className="flex items-center gap-1 animate-fade-in">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleResetRoleSave('warrior')}
-                                                            className="flex-1 py-1 px-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold uppercase transition"
-                                                        >
-                                                            Yakin Reset?
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setConfirmResetRole(null)}
-                                                            className="py-1 px-1.5 rounded-lg bg-stone-800 text-stone-300 text-[10px] font-bold uppercase transition"
-                                                        >
-                                                            Batal
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setConfirmResetRole('warrior')}
-                                                        className="w-full py-1 px-1.5 rounded-lg border border-red-900/60 bg-stone-950/80 hover:bg-red-950/80 text-red-300 text-[10px] font-bold tracking-wide uppercase transition active:scale-95 cursor-pointer text-center"
-                                                    >
-                                                        ↺ MULAI ULANG ROLE
-                                                    </button>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <div className="w-full max-w-[215px] flex flex-col gap-1.5">
-                                                <div className="px-2 py-0.5 rounded-lg bg-stone-950/60 border border-stone-800 text-center text-[10px] text-stone-400 italic">
-                                                    Belum Ada Progres
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRole('warrior');
-                                                        onSelectPreviewRole?.('warrior');
-                                                        handleConfirmRole('warrior');
-                                                    }}
-                                                    onMouseEnter={() => {
-                                                        setSelectedRole('warrior');
-                                                        onSelectPreviewRole?.('warrior');
-                                                    }}
-                                                    className={`w-full py-2.5 px-3 rounded-xl border-2 font-black text-xs sm:text-sm tracking-wider uppercase shadow-2xl active:scale-95 transition cursor-pointer text-center ${selectedRole === 'warrior'
-                                                        ? 'bg-amber-500/90 border-amber-200 text-stone-950 shadow-amber-500/40 ring-2 ring-amber-400/60 scale-105'
-                                                        : 'bg-stone-950/85 hover:bg-stone-900 border-stone-400/60 text-white'
-                                                        }`}
-                                                >
-                                                    PILIH KNIGHT
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* 2. Mage Column */}
-                                    <div className="flex justify-center pointer-events-auto">
-                                        {roleSaves.mage ? (
-                                            <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
-                                                <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-purple-500/50 text-center shadow">
-                                                    <div className="text-[11px] font-black text-purple-300 flex items-center justify-center gap-1 flex-wrap">
-                                                        <span>Mage • Lv. {roleSaves.mage.stats.level} • 💰 {roleSaves.mage.stats.gold}</span>
-                                                        {isSkinCompatibleWith(previewSkinByClass.mage, 'mage', selectedGender) && (
-                                                            <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
-                                                                ✨ {getSkinById(previewSkinByClass.mage)?.name.split(' — ')[0]}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[10px] text-stone-300 truncate">
-                                                        📍 {roleSaves.mage.lastRegion || 'Desa Sanctuary'}
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRole('mage');
-                                                        onSelectPreviewRole?.('mage');
-                                                        handleContinueRole('mage');
-                                                    }}
-                                                    onMouseEnter={() => {
-                                                        setSelectedRole('mage');
-                                                        onSelectPreviewRole?.('mage');
-                                                    }}
-                                                    className="w-full py-2 px-2 rounded-xl border-2 font-black text-xs sm:text-sm tracking-wider uppercase shadow-xl active:scale-95 transition cursor-pointer text-center bg-gradient-to-r from-purple-500 via-purple-400 to-indigo-500 border-purple-200 text-stone-950 hover:brightness-110"
-                                                >
-                                                    ▶ LANJUTKAN
-                                                </button>
-
-                                                {confirmResetRole === 'mage' ? (
-                                                    <div className="flex items-center gap-1 animate-fade-in">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleResetRoleSave('mage')}
-                                                            className="flex-1 py-1 px-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold uppercase transition"
-                                                        >
-                                                            Yakin Reset?
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setConfirmResetRole(null)}
-                                                            className="py-1 px-1.5 rounded-lg bg-stone-800 text-stone-300 text-[10px] font-bold uppercase transition"
-                                                        >
-                                                            Batal
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setConfirmResetRole('mage')}
-                                                        className="w-full py-1 px-1.5 rounded-lg border border-red-900/60 bg-stone-950/80 hover:bg-red-950/80 text-red-300 text-[10px] font-bold tracking-wide uppercase transition active:scale-95 cursor-pointer text-center"
-                                                    >
-                                                        ↺ MULAI ULANG ROLE
-                                                    </button>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <div className="w-full max-w-[215px] flex flex-col gap-1.5">
-                                                <div className="px-2 py-0.5 rounded-lg bg-stone-950/60 border border-stone-800 text-center text-[10px] text-stone-400 italic">
-                                                    Belum Ada Progres
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRole('mage');
-                                                        onSelectPreviewRole?.('mage');
-                                                        handleConfirmRole('mage');
-                                                    }}
-                                                    onMouseEnter={() => {
-                                                        setSelectedRole('mage');
-                                                        onSelectPreviewRole?.('mage');
-                                                    }}
-                                                    className={`w-full py-2.5 px-3 rounded-xl border-2 font-black text-xs sm:text-sm tracking-wider uppercase shadow-2xl active:scale-95 transition cursor-pointer text-center ${selectedRole === 'mage'
-                                                        ? 'bg-purple-500/90 border-purple-200 text-stone-950 shadow-purple-500/40 ring-2 ring-purple-400/60 scale-105'
-                                                        : 'bg-stone-950/85 hover:bg-stone-900 border-stone-400/60 text-white'
-                                                        }`}
-                                                >
-                                                    PILIH MAGE
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* 3. Assassin Column */}
-                                    <div className="flex justify-center pointer-events-auto">
-                                        {roleSaves.rogue ? (
-                                            <div className="w-full max-w-[215px] flex flex-col gap-1.5 animate-fade-in">
-                                                <div className="px-2 py-1 rounded-lg bg-stone-950/90 border border-emerald-500/50 text-center shadow">
-                                                    <div className="text-[11px] font-black text-emerald-300 flex items-center justify-center gap-1 flex-wrap">
-                                                        <span>Assassin • Lv. {roleSaves.rogue.stats.level} • 💰 {roleSaves.rogue.stats.gold}</span>
-                                                        {isSkinCompatibleWith(previewSkinByClass.rogue, 'rogue', selectedGender) && (
-                                                            <span className="px-1.5 rounded bg-pink-500/25 border border-pink-400/50 text-[9px] text-pink-200">
-                                                                ✨ {getSkinById(previewSkinByClass.rogue)?.name.split(' — ')[0]}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-[10px] text-stone-300 truncate">
-                                                        📍 {roleSaves.rogue.lastRegion || 'Desa Sanctuary'}
-                                                    </div>
-                                                </div>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRole('rogue');
-                                                        onSelectPreviewRole?.('rogue');
-                                                        handleContinueRole('rogue');
-                                                    }}
-                                                    onMouseEnter={() => {
-                                                        setSelectedRole('rogue');
-                                                        onSelectPreviewRole?.('rogue');
-                                                    }}
-                                                    className="w-full py-2 px-2 rounded-xl border-2 font-black text-xs sm:text-sm tracking-wider uppercase shadow-xl active:scale-95 transition cursor-pointer text-center bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-500 border-emerald-200 text-stone-950 hover:brightness-110"
-                                                >
-                                                    ▶ LANJUTKAN
-                                                </button>
-
-                                                {confirmResetRole === 'rogue' ? (
-                                                    <div className="flex items-center gap-1 animate-fade-in">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleResetRoleSave('rogue')}
-                                                            className="flex-1 py-1 px-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold uppercase transition"
-                                                        >
-                                                            Yakin Reset?
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setConfirmResetRole(null)}
-                                                            className="py-1 px-1.5 rounded-lg bg-stone-800 text-stone-300 text-[10px] font-bold uppercase transition"
-                                                        >
-                                                            Batal
-                                                        </button>
-                                                    </div>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setConfirmResetRole('rogue')}
-                                                        className="w-full py-1 px-1.5 rounded-lg border border-red-900/60 bg-stone-950/80 hover:bg-red-950/80 text-red-300 text-[10px] font-bold tracking-wide uppercase transition active:scale-95 cursor-pointer text-center"
-                                                    >
-                                                        ↺ MULAI ULANG ROLE
-                                                    </button>
-                                                )}
-                                            </div>
-                                        ) : (
-                                            <div className="w-full max-w-[215px] flex flex-col gap-1.5">
-                                                <div className="px-2 py-0.5 rounded-lg bg-stone-950/60 border border-stone-800 text-center text-[10px] text-stone-400 italic">
-                                                    Belum Ada Progres
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRole('rogue');
-                                                        onSelectPreviewRole?.('rogue');
-                                                        handleConfirmRole('rogue');
-                                                    }}
-                                                    onMouseEnter={() => {
-                                                        setSelectedRole('rogue');
-                                                        onSelectPreviewRole?.('rogue');
-                                                    }}
-                                                    className={`w-full py-2.5 px-3 rounded-xl border-2 font-black text-xs sm:text-sm tracking-wider uppercase shadow-2xl active:scale-95 transition cursor-pointer text-center ${selectedRole === 'rogue'
-                                                        ? 'bg-emerald-500/90 border-emerald-200 text-stone-950 shadow-emerald-500/40 ring-2 ring-emerald-400/60 scale-105'
-                                                        : 'bg-stone-950/85 hover:bg-stone-900 border-stone-400/60 text-white'
-                                                        }`}
-                                                >
-                                                    PILIH ASSASSIN
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Desktop 3 Skill Bars */}
-                                <div className="w-full flex items-center justify-center gap-2 sm:gap-4 md:gap-6 flex-wrap pointer-events-none">
-                                    <div
-                                        className={`pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-2xl bg-stone-950/95 border shadow-2xl transition-all cursor-pointer ${selectedRole === 'warrior'
-                                            ? 'border-amber-400 ring-1 ring-amber-400/50 scale-[1.02]'
-                                            : 'border-amber-600/30'
+                            {/* ONLY 1 Row of Skills for the currently selected role */}
+                            <div
+                                className={`pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-stone-950/95 border shadow-2xl max-w-[96vw] overflow-x-auto ${roleMeta.border} ring-1 ${roleMeta.ring}`}
+                            >
+                                {selectedRoleSkills.map((skill) => (
+                                    <button
+                                        key={skill.id}
+                                        type="button"
+                                        onMouseEnter={() => { if (!isMobileUi) setActiveTooltip(skill); }}
+                                        onMouseLeave={() => { if (!isMobileUi) setActiveTooltip((prev) => (prev?.id === skill.id ? null : prev)); }}
+                                        onClick={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : skill))}
+                                        className={`pointer-events-auto shrink-0 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer ${isMobileLandscape ? 'min-w-[58px] h-[38px] px-1.5' : 'min-w-[68px] h-[44px] px-2'} ${activeTooltip?.id === skill.id
+                                            ? 'bg-amber-500/30 border-2 border-amber-400 scale-105 shadow-md'
+                                            : 'bg-stone-900/75 hover:bg-stone-800 border border-stone-700/80'
                                             }`}
-                                        onClick={() => {
-                                            setSelectedRole('warrior');
-                                            onSelectPreviewRole?.('warrior');
-                                        }}
                                     >
-                                        {KNIGHT_SKILLS.map((skill) => (
-                                            <button
-                                                key={skill.id}
-                                                type="button"
-                                                onMouseEnter={() => setActiveTooltip(skill)}
-                                                onMouseLeave={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : prev))}
-                                                onClick={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : skill))}
-                                                className={`pointer-events-auto w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer ${activeTooltip?.id === skill.id
-                                                    ? 'bg-amber-500/30 border-2 border-amber-400 scale-105 shadow-lg shadow-amber-500/30'
-                                                    : 'bg-stone-900/60 hover:bg-stone-800 border border-stone-700/70 hover:border-amber-500/60'
-                                                    }`}
-                                            >
-                                                <span className="text-base sm:text-lg">{skill.icon}</span>
-                                                <span className="text-[7.5px] sm:text-[8px] font-bold text-stone-300 line-clamp-1 max-w-[46px] text-center">
-                                                    {skill.shortName}
-                                                </span>
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div
-                                        className={`pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-2xl bg-stone-950/95 border shadow-2xl transition-all cursor-pointer ${selectedRole === 'mage'
-                                            ? 'border-blue-400 ring-1 ring-blue-400/50 scale-[1.02]'
-                                            : 'border-blue-600/30'
-                                            }`}
-                                        onClick={() => {
-                                            setSelectedRole('mage');
-                                            onSelectPreviewRole?.('mage');
-                                        }}
-                                    >
-                                        {MAGE_SKILLS.map((skill) => (
-                                            <button
-                                                key={skill.id}
-                                                type="button"
-                                                onMouseEnter={() => setActiveTooltip(skill)}
-                                                onMouseLeave={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : prev))}
-                                                onClick={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : skill))}
-                                                className={`pointer-events-auto w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer ${activeTooltip?.id === skill.id
-                                                    ? 'bg-blue-500/30 border-2 border-blue-400 scale-105 shadow-lg shadow-blue-500/30'
-                                                    : 'bg-stone-900/60 hover:bg-stone-800 border border-stone-700/70 hover:border-blue-500/60'
-                                                    }`}
-                                            >
-                                                <span className="text-base sm:text-lg">{skill.icon}</span>
-                                                <span className="text-[7.5px] sm:text-[8px] font-bold text-stone-300 line-clamp-1 max-w-[46px] text-center">
-                                                    {skill.shortName}
-                                                </span>
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div
-                                        className={`pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-2xl bg-stone-950/95 border shadow-2xl transition-all cursor-pointer ${selectedRole === 'rogue'
-                                            ? 'border-emerald-400 ring-1 ring-emerald-400/50 scale-[1.02]'
-                                            : 'border-emerald-600/30'
-                                            }`}
-                                        onClick={() => {
-                                            setSelectedRole('rogue');
-                                            onSelectPreviewRole?.('rogue');
-                                        }}
-                                    >
-                                        {ASSASSIN_SKILLS.map((skill) => (
-                                            <button
-                                                key={skill.id}
-                                                type="button"
-                                                onMouseEnter={() => setActiveTooltip(skill)}
-                                                onMouseLeave={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : prev))}
-                                                onClick={() => setActiveTooltip((prev) => (prev?.id === skill.id ? null : skill))}
-                                                className={`pointer-events-auto w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex flex-col items-center justify-center transition-all cursor-pointer ${activeTooltip?.id === skill.id
-                                                    ? 'bg-emerald-500/30 border-2 border-emerald-400 scale-105 shadow-lg shadow-emerald-500/30'
-                                                    : 'bg-stone-900/60 hover:bg-stone-800 border border-stone-700/70 hover:border-emerald-500/60'
-                                                    }`}
-                                            >
-                                                <span className="text-base sm:text-lg">{skill.icon}</span>
-                                                <span className="text-[7.5px] sm:text-[8px] font-bold text-stone-300 line-clamp-1 max-w-[46px] text-center">
-                                                    {skill.shortName}
-                                                </span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
+                                        <span className={isMobileLandscape ? 'text-sm leading-none' : 'text-base leading-none'}>{skill.icon}</span>
+                                        <span className="text-[8.5px] font-bold text-stone-200 whitespace-nowrap leading-tight mt-0.5">
+                                            {skill.shortName}
+                                        </span>
+                                    </button>
+                                ))}
                             </div>
-                        )}
+                        </div>
                     </div>
                 );
             })()}

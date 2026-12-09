@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EnemyData } from '../types/game';
 import { BossSkill } from './monsters';
+import { ISLAND_ANCHORS } from './3d/worldLayoutConfig';
 
 export interface BossArenaZone {
   id: 'boss_titan' | 'boss_dragonfang' | 'boss_jarrus';
@@ -12,7 +13,7 @@ export interface BossArenaZone {
   aggroRange: number;
 }
 
-export const SPAWN_NAGA: [number, number] = [40, 840];
+export const SPAWN_NAGA: [number, number] = [ISLAND_ANCHORS.caldera.x, ISLAND_ANCHORS.caldera.z];
 export const NAGA_CALDERA_RADIUS = 64;
 export const STATE_FLYING_PURSUIT = 'STATE_FLYING_PURSUIT';
 
@@ -30,7 +31,7 @@ export const BOSS_ARENA_ZONES: Record<string, BossArenaZone> = {
     id: 'boss_dragonfang',
     nameId: 'Ignis, Sang Naga Purba',
     bossType: 'dragon',
-    center: { x: 40, z: 840 },
+    center: { x: ISLAND_ANCHORS.caldera.x, z: ISLAND_ANCHORS.caldera.z },
     radius: 74,
     territoryRadius: 74,
     aggroRange: 38,

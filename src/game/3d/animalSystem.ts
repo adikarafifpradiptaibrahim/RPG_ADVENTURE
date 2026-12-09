@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Item } from '../../types/game';
-import { WATER_LEVEL, getBiomeAt, isMainContinentLand } from './worldData';
+import { WATER_LEVEL, getBiomeAt, isDryLandBiome } from './worldData';
 import { COOKING_INGREDIENTS, MATERIAL_CATALOG } from '../data';
 import { soundManager } from '../audio';
 
@@ -765,8 +765,7 @@ export class AnimalSystem {
   // ============================================================================
   private isSafeLandSpot(x: number, z: number): { ok: boolean; y: number } {
     const biome = getBiomeAt(x, z);
-    if (biome === 'ocean' || biome === 'lake' || biome === 'volcano') return { ok: false, y: 0 };
-    if (!isMainContinentLand(x, z) && Math.hypot(x + 220, z - 460) > 54) return { ok: false, y: 0 };
+    if (!isDryLandBiome(biome) || biome === 'volcano') return { ok: false, y: 0 };
     const h = this.getTerrainHeight(x, z);
     if (h <= WATER_LEVEL + 0.85) return { ok: false, y: h };
     // Avoid immediate 1px water cliffs on neighbors

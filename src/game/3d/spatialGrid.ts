@@ -303,8 +303,8 @@ export class SpatialLookupGrid {
         const y = getTerrainHeight(px, pz);
         this.heightGrid[idx] = y;
 
-        // Ocean or below water line
-        if (y < 0.2 || (px < -460 && pz > 190) || getBiomeAt(px, pz) === 'ocean') {
+        // Ocean or below water line (Benua Utama + seluruh kepulauan memakai getBiomeAt secara presisi)
+        if (y < 0.2 || getBiomeAt(px, pz) === 'ocean') {
           this.flagsGrid[idx] |= (FLAG_IS_OCEAN | FLAG_BLOCKED_GENERAL);
         }
       }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BoatHudState, BoatTier, MapMarker } from '../../types/game';
 import { WATER_LEVEL, WORLD_BOUNDS, getBiomeAt, isFarOcean } from './worldData';
+import { ISLAND_ANCHORS, WERNER_PASS_ANCHOR } from './worldLayoutConfig';
 import { computeRawOceanWave, WaterQualityTier } from './waterSystem';
 import { registerWalkableSurface } from './walkableSurfaceSystem';
 import { soundManager } from '../audio';
@@ -776,16 +777,18 @@ export class BoatSystem {
       npcName: 'Bran (Penjaga Dermaga Val-Kragor)',
     });
 
-    // 5. Dermaga Pulau Mercusuar (gunakan dermaga timur [-188, 460] yang sudah dibangun di world.ts agar tidak ganda)
+    // 5. Dermaga Pulau Mercusuar (relokasi atomik via ISLAND_ANCHORS)
+    const lhDx = ISLAND_ANCHORS.lighthouse_island.dx;
+    const lhDz = ISLAND_ANCHORS.lighthouse_island.dz;
     const lhNpc = buildHarborMasterNpcMesh(this.palette);
-    lhNpc.position.set(-185.5, 1.88, 458.9);
+    lhNpc.position.set(-185.5 + lhDx, 1.88, 458.9 + lhDz);
     lhNpc.rotation.y = Math.PI * 0.15;
     this.parentGroup.add(lhNpc);
     const lhStub = new THREE.Group();
-    lhStub.position.set(-181.0, -0.35, 460.0);
+    lhStub.position.set(-181.0 + lhDx, -0.35, 460.0 + lhDz);
     lhStub.userData.dockBounds = {
-      cx: -181.0,
-      cz: 460.0,
+      cx: -181.0 + lhDx,
+      cz: 460.0 + lhDz,
       dx: 1,
       dz: 0,
       halfW: 2.1,
@@ -794,16 +797,134 @@ export class BoatSystem {
     this.docks.push({
       id: 'dock_lighthouse',
       nameId: 'Dermaga Pulau Mercusuar',
-      landX: -185.5,
-      landZ: 458.9,
-      moorX: -175.5,
-      moorZ: 464.5,
+      landX: -185.5 + lhDx,
+      landZ: 458.9 + lhDz,
+      moorX: -175.5 + lhDx,
+      moorZ: 464.5 + lhDz,
       moorRotY: Math.PI / 2,
-      npcPos: [-185.5, 1.88, 458.9],
+      npcPos: [-185.5 + lhDx, 1.88, 458.9 + lhDz],
       npcRotY: Math.PI * 0.15,
       npcName: 'Milo (Penjaga Mercusuar)',
       group: lhStub,
       npcGroup: lhNpc,
+    });
+
+    // 6. Dermaga Pulau Reruntuhan Bajak Laut (Timur Teluk)
+    const pir = ISLAND_ANCHORS.pirate_island;
+    placeShorelineDock({
+      id: 'dock_pirate',
+      nameId: 'Dermaga Teluk Bajak Laut',
+      startX: pir.x + 12,
+      startZ: pir.z,
+      dirX: 1,
+      dirZ: 0,
+      npcName: 'Kapten Vane (Bekas Perompak)',
+    });
+
+    // 7. Dermaga Kaldera Naga Utara (menghadap ke dermaga hangus utara)
+    const cal = ISLAND_ANCHORS.caldera;
+    const calNpc = buildHarborMasterNpcMesh(this.palette);
+    calNpc.position.set(cal.x + 2.6, 1.65, 718 + cal.dz);
+    calNpc.rotation.y = Math.PI;
+    this.parentGroup.add(calNpc);
+    const calStub = new THREE.Group();
+    calStub.position.set(cal.x, 0.45, 716 + cal.dz);
+    calStub.userData.dockBounds = {
+      cx: cal.x,
+      cz: 716 + cal.dz,
+      dx: 0,
+      dz: -1,
+      halfW: 2.4,
+      halfL: 8.0,
+    };
+    this.docks.push({
+      id: 'dock_caldera',
+      nameId: 'Dermaga Teluk Kaldera Naga',
+      landX: cal.x + 2.6,
+      landZ: 718 + cal.dz,
+      moorX: cal.x + 5.8,
+      moorZ: 706 + cal.dz,
+      moorRotY: Math.PI,
+      npcPos: [cal.x + 2.6, 1.65, 718 + cal.dz],
+      npcRotY: Math.PI,
+      npcName: 'Kaelen (Pengawas Kaldera)',
+      group: calStub,
+      npcGroup: calNpc,
+    });
+
+    // 8. Benua Barat Daya: Dermaga Feeders Inn (Teluk Timur) & Dermaga Elemrone (Barat Daya)
+    placeShorelineDock({
+      id: 'dock_feeders_inn',
+      nameId: 'Dermaga Feeders Inn (Benua Barat Daya)',
+      startX: -1775,
+      startZ: 320,
+      dirX: 1,
+      dirZ: 0,
+      npcName: 'Garrett (Penjaga Dermaga Feeders)',
+    });
+    placeShorelineDock({
+      id: 'dock_elemrone',
+      nameId: 'Dermaga Pesisir Elemrone',
+      startX: -2420,
+      startZ: 880,
+      dirX: 0.25,
+      dirZ: 0.97,
+      npcName: 'Lyra (Syahbandar Elemrone)',
+    });
+
+    // 9. Fortund Keep: Dermaga Teluk Selatan
+    placeShorelineDock({
+      id: 'dock_fortund',
+      nameId: 'Dermaga Teluk Fortund Keep',
+      startX: -2230,
+      startZ: -945,
+      dirX: 0,
+      dirZ: 1,
+      npcName: 'Torin (Penjaga Fortund)',
+    });
+
+    // 10. Lamanglo: Dermaga Teluk Karat Tenggara
+    placeShorelineDock({
+      id: 'dock_lamanglo',
+      nameId: 'Dermaga Pulau Lamanglo',
+      startX: -945,
+      startZ: -1105,
+      dirX: 0.45,
+      dirZ: 0.89,
+      npcName: 'Soran (Pelaut Lamanglo)',
+    });
+
+    // 11. Pulau Benteng Timur Laut: Dermaga Teluk Barat Daya
+    placeShorelineDock({
+      id: 'dock_ne_fortress',
+      nameId: 'Dermaga Pulau Benteng Timur Laut',
+      startX: 1320,
+      startZ: -740,
+      dirX: -0.78,
+      dirZ: 0.62,
+      npcName: 'Ronan (Komandan Pelabuhan Timur)',
+    });
+
+    // 12. Pulau Pos Timur (Dalger): Dermaga Barat
+    placeShorelineDock({
+      id: 'dock_dalger',
+      nameId: 'Dermaga Pos Timur (Dalger)',
+      startX: 1320,
+      startZ: 30,
+      dirX: -0.98,
+      dirZ: 0.18,
+      npcName: 'Dax (Pemantau Samudra Dalger)',
+    });
+
+    // 13. Tulwind Heights: Dermaga Barat Laut
+    placeShorelineDock({
+      id: 'dock_tulwind',
+      nameId: 'Dermaga Teluk Tulwind Heights',
+      startX: 675,
+      startZ: 805,
+      dirX: -0.45,
+      dirZ: -0.89,
+      npcName: 'Hector (Pandu Tulwind)',
     });
   }
 
@@ -1164,6 +1285,29 @@ export class BoatSystem {
           // Smooth coastal stop (prevents climbing land or sticking)
           this.forwardSpeed *= 0.25;
         }
+      }
+
+      // Werner Pass Whirlpool mild swirl & pull current (escapes easily at cruise speed)
+      const wDx = this.boatPos.x - WERNER_PASS_ANCHOR.x;
+      const wDz = this.boatPos.z - WERNER_PASS_ANCHOR.z;
+      const wDist = Math.hypot(wDx, wDz);
+      if (wDist > 3.5 && wDist < WERNER_PASS_ANCHOR.pullRadius) {
+        const pullStrength = 1 - wDist / WERNER_PASS_ANCHOR.pullRadius;
+        const invD = 1 / wDist;
+        const rx = wDx * invD;
+        const rz = wDz * invD;
+        // Clockwise tangential current (-rz, rx) + gentle radial pull toward center
+        const tangentMag = WERNER_PASS_ANCHOR.angularSpeed * 5.2 * pullStrength * delta;
+        const radialMag = WERNER_PASS_ANCHOR.radialPull * pullStrength * delta;
+        const driftX = -rz * tangentMag - rx * radialMag;
+        const driftZ = rx * tangentMag - rz * radialMag;
+        const candX = this.boatPos.x + driftX;
+        const candZ = this.boatPos.z + driftZ;
+        if (this.checkHullNavigable(candX, candZ, this.boatRotY)) {
+          this.boatPos.x = candX;
+          this.boatPos.z = candZ;
+        }
+        this.boatRotY += 0.24 * pullStrength * delta;
       }
 
       // Dynamic rudder & wheel animation

@@ -570,7 +570,7 @@ io.on('connection', (socket: Socket) => {
 const isProduction = process.env.NODE_ENV === 'production';
 const PORT = process.env.PORT || 3000;
 
-function formatWorldLayoutConfigTS(config: any): string {
+function formatWorldLayoutConfigTS(config: any, existingFileText?: string): string {
   const landmarksEntries = Object.entries(config.landmarks || {}).map(([key, item]: [string, any]) => {
     return `    ${key}: {
       id: '${item.id}',
@@ -601,6 +601,26 @@ function formatWorldLayoutConfigTS(config: any): string {
       type: '${item.type || 'stone'}',
     },`;
   }).join('\n');
+
+  const configBlock = `export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
+  version: ${config.version || 1},
+  lastUpdated: '${new Date().toISOString()}',
+  landmarks: {
+${landmarksEntries}
+  },
+  bridges: {
+${bridgesEntries}
+  },
+};`;
+
+  if (existingFileText) {
+    const startIdx = existingFileText.indexOf('export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {');
+    const helperIdx = existingFileText.indexOf('/**\n * Helper to retrieve a landmark');
+    const endIdx = helperIdx >= 0 ? helperIdx : existingFileText.indexOf('/**\r\n * Helper to retrieve a landmark');
+    if (startIdx >= 0 && endIdx > startIdx) {
+      return `${existingFileText.slice(0, startIdx)}${configBlock}\n\n${existingFileText.slice(endIdx)}`;
+    }
+  }
 
   return `/**
  * Lead 3D World Architect & Technical Tooling Engineer
@@ -644,16 +664,7 @@ export interface WorldLayoutConfig {
   bridges: Record<string, WorldBridgeLayout>;
 }
 
-export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
-  version: ${config.version || 1},
-  lastUpdated: '${new Date().toISOString()}',
-  landmarks: {
-${landmarksEntries}
-  },
-  bridges: {
-${bridgesEntries}
-  },
-};
+${configBlock}
 
 /**
  * Helper to retrieve a landmark's current layout with fallback
@@ -677,7 +688,8 @@ async function startServer() {
       try {
         const cfg = req.body?.config || req.body;
         const filePath = path.resolve(__dirname, 'src/game/3d/worldLayoutConfig.ts');
-        const tsCode = formatWorldLayoutConfigTS(cfg);
+        const existingText = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : undefined;
+        const tsCode = formatWorldLayoutConfigTS(cfg, existingText);
         fs.writeFileSync(filePath, tsCode, 'utf8');
         res.json({ success: true, message: 'Tersimpan ke worldLayoutConfig.ts — Siap git push!' });
       } catch (err: any) {

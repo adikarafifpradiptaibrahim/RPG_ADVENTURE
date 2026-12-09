@@ -10,6 +10,7 @@ import {
   getDistanceToRiver,
   distToSegment,
 } from './worldData';
+import { ISLAND_ANCHORS, WERNER_PASS_ANCHOR } from './worldLayoutConfig';
 
 export type WaterQualityTier = 'low' | 'medium' | 'high' | 'ultra';
 export type WaterType = 'ocean' | 'river' | 'lake' | 'pond' | 'none';
@@ -60,10 +61,10 @@ export interface WaterQueryOptions {
 }
 
 // ============================================================================
-// OCEAN MASK TEXTURE & BATHYMETRY LOOKUP GRID (256x256, 64KB, WebGL1+2 SAFE)
+// OCEAN MASK TEXTURE & BATHYMETRY LOOKUP GRID (512x512, 262KB, WebGL1+2 SAFE)
 // ============================================================================
-const MASK_W = 256;
-const MASK_H = 256;
+const MASK_W = 512;
+const MASK_H = 512;
 
 const RIVER_FLOW_WIDTHS: Record<string, number> = {
   river_nw: 14.5,
@@ -187,6 +188,7 @@ uniform float uTime;
 uniform float uQualityTier;
 uniform float uIsSkirt;
 uniform vec2 uOceanCenter;
+uniform vec2 uCalderaCenter;
 uniform sampler2D uOceanMapTex;
 uniform vec4 uWorldBounds; // x=minX, y=minZ, z=invWidth, w=invHeight
 
@@ -215,8 +217,8 @@ void main() {
     if (rel.x < 174.0 && rel.y < 174.0) discard;
   }
 
-  // Strictly exclude Dragonfang Caldera interior (lava moat & magma core at [40, 840])
-  if (length(vWorldPos.xz - vec2(40.0, 840.0)) < 126.0) discard;
+  // Strictly exclude Dragonfang Caldera interior (lava moat & magma core, relocated atomically)
+  if (length(vWorldPos.xz - uCalderaCenter) < 126.0) discard;
 
   // Sample 256x256 coastline & depth bathymetry mask
   vec2 mapUv = vec2(
@@ -567,6 +569,51 @@ interface SplashDropletSlot {
 // ============================================================================
 // UNIFIED WATER SYSTEM CLASS
 // ============================================================================
+const WERNER_VORTEX_VERTEX_SHADER = /* glsl */ `
+varying vec2 vLocalXZ;
+varying vec3 vWorldPos;
+void main() {
+  vLocalXZ = position.xz;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const WERNER_VORTEX_FRAGMENT_SHADER = /* glsl */ `
+uniform float uTime;
+uniform float uRadius;
+varying vec2 vLocalXZ;
+varying vec3 vWorldPos;
+
+void main() {
+  float dist = length(vLocalXZ);
+  float r = dist / uRadius;
+  if (r > 1.0) discard;
+
+  float theta = atan(vLocalXZ.y, vLocalXZ.x);
+  // 4 spiraling oceanic foam arms + inner fast rotation
+  float spin = theta + 9.5 * pow(max(0.0, 1.0 - r), 1.35) - uTime * 2.15;
+  float arm1 = pow(0.5 + 0.5 * sin(spin * 4.0 + sin(r * 14.0 - uTime * 3.0) * 0.4), 2.2);
+  float arm2 = pow(0.5 + 0.5 * cos(spin * 7.0 - r * 10.0), 3.0) * 0.55;
+  float foam = clamp(arm1 + arm2, 0.0, 1.0);
+
+  vec3 deepEye = vec3(0.015, 0.09, 0.20);
+  vec3 swirlBlue = vec3(0.05, 0.34, 0.58);
+  vec3 foamWhite = vec3(0.84, 0.96, 1.0);
+
+  vec3 col = mix(deepEye, swirlBlue, smoothstep(0.05, 0.42, r));
+  col = mix(col, foamWhite, foam * smoothstep(0.08, 0.32, r) * (1.0 - smoothstep(0.68, 1.0, r)));
+
+  float outerFade = 1.0 - smoothstep(0.64, 1.0, r);
+  float innerAlpha = smoothstep(0.0, 0.14, r) * 0.45 + 0.42;
+  float alpha = outerFade * clamp(innerAlpha * (0.45 + foam * 0.65), 0.0, 0.92);
+  if (alpha < 0.02) discard;
+
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
 export class WaterSystem {
   public readonly group: THREE.Group;
 
@@ -595,12 +642,14 @@ export class WaterSystem {
     uFogFar: { value: number };
     uIsNight: { value: number };
     uOceanCenter: { value: THREE.Vector2 };
+    uCalderaCenter: { value: THREE.Vector2 };
     uOceanMapTex: { value: THREE.DataTexture };
     uWorldBounds: { value: THREE.Vector4 };
   };
 
   private oceanHighGridMesh: THREE.Mesh | null = null;
   private oceanSkirtMesh: THREE.Mesh | null = null;
+  private wernerVortexMesh: THREE.Mesh | null = null;
   private oceanHighSegs = 48;
   private oceanSkirtSegs = 16;
   private oceanGridStep = 360 / 48;
@@ -664,6 +713,7 @@ export class WaterSystem {
       uFogFar: { value: 520 },
       uIsNight: { value: 0 },
       uOceanCenter: { value: new THREE.Vector2(0, 0) },
+      uCalderaCenter: { value: new THREE.Vector2(ISLAND_ANCHORS.caldera.x, ISLAND_ANCHORS.caldera.z) },
       uOceanMapTex: { value: this.maskTex },
       uWorldBounds: {
         value: new THREE.Vector4(
@@ -715,7 +765,7 @@ export class WaterSystem {
     }
     if (this.oceanSkirtMesh && skirtSegs !== this.oceanSkirtSegs) {
       this.oceanSkirtSegs = skirtSegs;
-      const newSkirtGeo = new THREE.PlaneGeometry(3600, 3200, skirtSegs, skirtSegs);
+      const newSkirtGeo = new THREE.PlaneGeometry(WORLD_WIDTH + 900, WORLD_HEIGHT + 900, skirtSegs, skirtSegs);
       newSkirtGeo.rotateX(-Math.PI / 2);
       const skirtCount = newSkirtGeo.attributes.position.count;
       newSkirtGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(new Float32Array(skirtCount * 3), 3));
@@ -747,8 +797,8 @@ export class WaterSystem {
         const wx = WORLD_BOUNDS.minX + nx * WORLD_WIDTH;
         const idx = iz * MASK_W + ix;
 
-        // 1. Exclusions: Caldera volcanic crater [40, 840], Titan Lake [60, -820], Natural Ponds
-        const distCaldera = Math.hypot(wx - 40, wz - 840);
+        // 1. Exclusions: Caldera volcanic crater (via ISLAND_ANCHORS), Titan Lake [60, -820], Natural Ponds
+        const distCaldera = Math.hypot(wx - ISLAND_ANCHORS.caldera.x, wz - ISLAND_ANCHORS.caldera.z);
         const distTitanLake = Math.hypot(wx - 60, wz - -820);
         let inInlandBasin = distCaldera < 130 || distTitanLake < 70;
 
@@ -830,7 +880,7 @@ export class WaterSystem {
    * CPU-exact Ocean surface height matching the Ocean Vertex Shader.
    */
   public getOceanWaveHeight(x: number, z: number, time: number): number {
-    if (Math.hypot(x - 40, z - 840) < 126) return 0;
+    if (Math.hypot(x - ISLAND_ANCHORS.caldera.x, z - ISLAND_ANCHORS.caldera.z) < 126) return 0;
     const damp = this.sampleOceanGridCPU(x, z, this.oceanWaveDampFloat);
     if (damp <= 0.005) return 0;
     return computeRawOceanWave(x, z, time, this.qualityTier) * damp;
@@ -969,7 +1019,7 @@ export class WaterSystem {
     this.group.add(this.oceanHighGridMesh);
 
     // B. Distant Ocean Skirt (low poly horizon coverage, cut out around high-detail grid)
-    const skirtGeo = new THREE.PlaneGeometry(3600, 3200, skirtSegs, skirtSegs);
+    const skirtGeo = new THREE.PlaneGeometry(WORLD_WIDTH + 900, WORLD_HEIGHT + 900, skirtSegs, skirtSegs);
     skirtGeo.rotateX(-Math.PI / 2);
     const skirtCount = skirtGeo.attributes.position.count;
     skirtGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(new Float32Array(skirtCount * 3), 3));
@@ -987,12 +1037,39 @@ export class WaterSystem {
     });
 
     this.oceanSkirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-    this.oceanSkirtMesh.position.set(-100, WATER_LEVEL, -125);
+    const oceanCenterX = (WORLD_BOUNDS.minX + WORLD_BOUNDS.maxX) * 0.5;
+    const oceanCenterZ = (WORLD_BOUNDS.minZ + WORLD_BOUNDS.maxZ) * 0.5;
+    this.oceanSkirtMesh.position.set(oceanCenterX, WATER_LEVEL, oceanCenterZ);
     this.oceanSkirtMesh.name = 'OceanDistantSkirt';
     this.oceanSkirtMesh.renderOrder = 1;
     this.oceanSkirtMesh.frustumCulled = false;
     this.oceanSkirtMesh.userData.isWaterMesh = true;
     this.group.add(this.oceanSkirtMesh);
+
+    // C. Werner Pass Whirlpool (Pusaran Air Selat Werner)
+    const vortexGeo = new THREE.CircleGeometry(WERNER_PASS_ANCHOR.visualRadius, 48);
+    vortexGeo.rotateX(-Math.PI / 2);
+    const vortexMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: this.sharedUniforms.uTime,
+        uRadius: { value: WERNER_PASS_ANCHOR.visualRadius },
+      },
+      vertexShader: WERNER_VORTEX_VERTEX_SHADER,
+      fragmentShader: WERNER_VORTEX_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.wernerVortexMesh = new THREE.Mesh(vortexGeo, vortexMat);
+    this.wernerVortexMesh.position.set(
+      WERNER_PASS_ANCHOR.x,
+      WATER_LEVEL + 0.08,
+      WERNER_PASS_ANCHOR.z
+    );
+    this.wernerVortexMesh.name = 'WernerPassWhirlpool';
+    this.wernerVortexMesh.renderOrder = 4;
+    this.wernerVortexMesh.userData.isWaterMesh = true;
+    this.group.add(this.wernerVortexMesh);
   }
 
   /**
@@ -1254,6 +1331,12 @@ export class WaterSystem {
       }
     }
 
+    if (this.wernerVortexMesh) {
+      const dxV = cameraPos.x - WERNER_PASS_ANCHOR.x;
+      const dzV = cameraPos.z - WERNER_PASS_ANCHOR.z;
+      this.wernerVortexMesh.visible = dxV * dxV + dzV * dzV < 760 * 760;
+    }
+
     // Update pooled Ripple Rings
     for (let i = 0; i < this.ripplePool.length; i++) {
       const slot = this.ripplePool[i];
@@ -1319,7 +1402,7 @@ export class WaterSystem {
     if (options?.isInInterior) return out;
 
     // Strictly exclude Dragonfang Caldera magma lake & volcano biome!
-    if (Math.hypot(x - 40, z - 840) < 128) return out;
+    if (Math.hypot(x - ISLAND_ANCHORS.caldera.x, z - ISLAND_ANCHORS.caldera.z) < 128) return out;
     const biome = getBiomeAt(x, z);
     if (biome === 'volcano') return out;
 

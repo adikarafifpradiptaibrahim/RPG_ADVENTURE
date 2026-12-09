@@ -9255,3 +9255,154 @@ export function createDesertDomeHouseMesh(variant = 0): THREE.Group {
 
   return house;
 }
+
+// ============================================================================
+// FASE 5B MODULAR ISLAND ARCHITECTURE BUILDERS
+// ============================================================================
+
+/**
+ * Menara Pesisir Putih Berkubah Hijau-Emas khas Kota Elemrone (Benua Barat Daya).
+ * Dilengkapi pondasi sub-permukaan agar aman di lereng pantai & bebas melayang.
+ */
+export function createElemroneSpireTowerMesh(heightScale = 1.0): THREE.Group {
+  const spire = new THREE.Group();
+  const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.08, flatShading: true });
+  const limestoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.72, flatShading: true });
+  const emeraldDomeMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.32, metalness: 0.35, flatShading: true });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.28, metalness: 0.78 });
+  const winGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+  const s = heightScale;
+
+  // Deep sub-terrain plinth (never floats on gentle hills)
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.3 * s, 3.8 * s, 3.2, 8), limestoneMat);
+  plinth.position.y = -1.1;
+  plinth.receiveShadow = true;
+  spire.add(plinth);
+
+  // Lower arched white hall tier
+  const baseBody = new THREE.Mesh(new THREE.CylinderGeometry(2.65 * s, 3.05 * s, 5.2 * s, 10), marbleMat);
+  baseBody.position.y = 2.6 * s;
+  baseBody.castShadow = true;
+  baseBody.receiveShadow = true;
+  spire.add(baseBody);
+
+  // Golden cornice belt + balcony ledge
+  const band1 = new THREE.Mesh(new THREE.CylinderGeometry(2.85 * s, 2.85 * s, 0.35, 10), goldMat);
+  band1.position.y = 5.2 * s;
+  spire.add(band1);
+
+  // Upper slender cylindrical lantern tower
+  const upperTower = new THREE.Mesh(new THREE.CylinderGeometry(1.85 * s, 2.25 * s, 5.8 * s, 10), marbleMat);
+  upperTower.position.y = 8.1 * s;
+  upperTower.castShadow = true;
+  spire.add(upperTower);
+
+  // Upper golden ring cornice
+  const band2 = new THREE.Mesh(new THREE.CylinderGeometry(2.15 * s, 2.15 * s, 0.38, 12), goldMat);
+  band2.position.y = 11.0 * s;
+  spire.add(band2);
+
+  // Emerald-green ribbed onion dome cupola
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(2.05 * s, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
+    emeraldDomeMat
+  );
+  dome.position.y = 11.15 * s;
+  dome.scale.set(1.0, 1.25, 1.0);
+  dome.castShadow = true;
+  spire.add(dome);
+
+  // Tall golden minaret pinnacle spire
+  const finBase = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.42 * s, 1.0 * s, 8), goldMat);
+  finBase.position.y = 13.75 * s;
+  const finTip = new THREE.Mesh(new THREE.ConeGeometry(0.18 * s, 2.2 * s, 8), goldMat);
+  finTip.position.y = 15.2 * s;
+  spire.add(finBase, finTip);
+
+  // Illuminated arched windows around upper & lower drum
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2;
+    const winLow = new THREE.Mesh(new THREE.BoxGeometry(0.65 * s, 1.4 * s, 0.18), winGlowMat);
+    winLow.position.set(Math.sin(ang) * 2.82 * s, 2.9 * s, Math.cos(ang) * 2.82 * s);
+    winLow.rotation.y = ang;
+    const winHigh = new THREE.Mesh(new THREE.BoxGeometry(0.5 * s, 1.2 * s, 0.16), winGlowMat);
+    winHigh.position.set(Math.sin(ang) * 2.02 * s, 8.2 * s, Math.cos(ang) * 2.02 * s);
+    winHigh.rotation.y = ang;
+    spire.add(winLow, winHigh);
+  }
+
+  return spire;
+}
+
+/**
+ * Gerbang Benteng Batu Beratap Merah khas Drevon Walls (Benua Barat Daya Utara).
+ */
+export function createDrevonRedGatehouseMesh(): THREE.Group {
+  const gate = createFortressGatehouseMesh();
+  const redTileMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72, flatShading: true });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.8, flatShading: true });
+
+  // Red pointed pyramidal bastion roofs crowning left & right towers
+  for (const tx of [-4.5, 4.5]) {
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(3.45, 3.1, 4), redTileMat);
+    roof.position.set(tx, 10.05, 0);
+    roof.rotation.y = Math.PI / 4;
+    roof.castShadow = true;
+    gate.add(roof);
+  }
+
+  // Red gabled roof crowning central gatehouse arch overpass
+  const centerRoof = new THREE.Mesh(new THREE.ConeGeometry(4.1, 2.6, 4), trimMat);
+  centerRoof.position.set(0, 9.75, 0);
+  centerRoof.rotation.y = Math.PI / 4;
+  centerRoof.scale.set(1.25, 1.0, 0.95);
+  centerRoof.castShadow = true;
+  gate.add(centerRoof);
+
+  return gate;
+}
+
+/**
+ * Kolam & Kawah Lava Emissive Bercahaya (Oranye-Merah) untuk dataran tenggara Tulwind Heights.
+ * Tanpa dynamic PointLight agar FPS tetap optimal.
+ */
+export function createVolcanicLavaPoolMesh(radius = 8.0): THREE.Group {
+  const pool = new THREE.Group();
+  const crustMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.94, flatShading: true });
+  const outerMagmaMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    emissive: 0xea580c,
+    emissiveIntensity: 1.25,
+    roughness: 0.35,
+  });
+  const hotCoreMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+
+  // Basalt raised jagged rim crust sitting deep into terrain so edges never float on slopes
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.18, radius * 1.32, 1.35, 14, 1, false), crustMat);
+  rim.position.y = -0.52;
+  rim.receiveShadow = true;
+  pool.add(rim);
+
+  const moltenDisc = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.96, 18), outerMagmaMat);
+  moltenDisc.rotation.x = -Math.PI / 2;
+  moltenDisc.position.y = 0.17;
+  pool.add(moltenDisc);
+
+  const coreDisc = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.56, 14), hotCoreMat);
+  coreDisc.rotation.x = -Math.PI / 2;
+  coreDisc.position.y = 0.19;
+  pool.add(coreDisc);
+
+  // Scattered basalt crust stones protruding around rim
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (i % 2) * 0.35;
+    const rRock = radius * (0.95 + (i % 2) * 0.14);
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(radius * 0.18, 0), crustMat);
+    rock.position.set(Math.cos(a) * rRock, 0.25, Math.sin(a) * rRock);
+    rock.scale.set(1.3, 0.65, 1.0);
+    pool.add(rock);
+  }
+
+  return pool;
+}

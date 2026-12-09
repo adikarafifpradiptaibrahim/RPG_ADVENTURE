@@ -5,6 +5,8 @@ import {
   getBiomeAt,
   BRIDGE_CONFIGS,
   isStrictLandForProps,
+  isDryLandBiome,
+  getSwContinentRiverDist,
   WORLD_BOUNDS,
   getProceduralContinentHeight,
   distToSegment,
@@ -31,7 +33,7 @@ import {
 import { SpatialLookupGrid } from './spatialGrid';
 import { checkFrameBudget, yieldIfBudgetExceeded, yieldToChrome, yieldIfNeeded, cooperativeYield, hardYield } from './frameBudget';
 import { getDeviceProfile } from '../utils/deviceProfiler';
-import { getLandmarkLayout } from './worldLayoutConfig';
+import { getLandmarkLayout, ISLAND_ANCHORS } from './worldLayoutConfig';
 import { SmoothLoadScheduler, yieldToMain } from '../utils/asyncLoader';
 import type { WorldCachePayload } from '../storage/worldCacheManager';
 import type { WaterSystem } from './waterSystem';
@@ -99,18 +101,12 @@ function isPointDryLand(px: number, pz: number, extraMargin = 0): boolean {
   if (isFarOcean(px, pz)) return false;
   if (isInsideWalledCityBounds(px, pz, extraMargin)) return false;
   const biome = getBiomeAt(px, pz);
-  if (biome === 'ocean' || biome === 'lake') return false;
+  if (!isDryLandBiome(biome)) return false;
   if (getWorldDistanceToRiver(px, pz) < 12.0 + extraMargin) return false;
+  if (getSwContinentRiverDist(px, pz) < 11.5 + extraMargin) return false;
   if (Math.hypot(px - 60, pz - -820) < 58 + extraMargin) return false;
   for (const pond of NATURAL_POND_SITES) {
     if (Math.hypot(px - pond.x, pz - pond.z) < pond.radius + 1.5 + extraMargin) return false;
-  }
-  if (biome !== 'volcano' && !isMainContinentLand(px, pz)) {
-    const onOffshoreIsland =
-      Math.hypot(px - -220, pz - 460) < 54 ||
-      Math.hypot(px - -520, pz - 620) < 66 ||
-      Math.hypot(px - -780, pz - 280) < 60;
-    if (!onOffshoreIsland) return false;
   }
   const h = getExactMeshGroundHeight(px, pz, true);
   return h > WATER_LEVEL + 1.2;
@@ -2798,7 +2794,7 @@ export async function buildWorldEnvironmentAsync(
     const tZ = titanLayout?.z ?? -560;
     if (Math.hypot(x - tX, z - tZ) < dist) return true;
     // 3. Boss Dragon Ignis (Kepulauan Kaldera Naga)
-    if (Math.hypot(x - 40, z - 840) < dist) return true;
+    if (Math.hypot(x - ISLAND_ANCHORS.caldera.x, z - ISLAND_ANCHORS.caldera.z) < dist) return true;
     return false;
   }
 
@@ -5186,6 +5182,326 @@ export async function buildWorldEnvironmentAsync(
     }
   }
 
+  // ============================================================================
+  // NEW ARCHIPELAGO ISLAND FLORA, CRAGS & PER-ISLAND DISTANCE-CULLED ZONE GROUPS (FASE 5B)
+  // ============================================================================
+  const islandEnvZoneGroups: Array<{ id: string; group: THREE.Group; centerX: number; centerZ: number; radius?: number }> = [];
+  const matCragRock = getSharedMaterial(0x6b6761, 0.92, 0.08, true);
+  const matRustRock = getSharedMaterial(0x9a4626, 0.90, 0.06, true);
+  const matBasaltRock = getSharedMaterial(0x272020, 0.88, 0.16, true);
+  const matAutumnFoliage = getSharedMaterial(0xd94e1f, 0.84, 0.05, true);
+  const matEmberCrystal = getSharedMaterial(0xf97316, 0.25, 0.35, true, 0xea580c, 1.45);
+  const islandRockGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const islandEmberCrystalGeo = new THREE.OctahedronGeometry(0.95, 0);
+
+  const buildIslandEnvSector = (cfg: {
+    id: string;
+    cx: number;
+    cz: number;
+    radius: number;
+    step: number;
+    treeMode: 'pine' | 'oak' | 'autumn' | 'snow_pine' | 'none';
+    rockMode: 'boulder' | 'crag' | 'crag_snow' | 'rust' | 'basalt';
+    maxTrees: number;
+    maxRocks: number;
+    emberCrystals?: number;
+    excludeSpots?: Array<[number, number, number]>;
+  }) => {
+    const grp = new THREE.Group();
+    grp.name = `EnvZone_${cfg.id}`;
+    const tCap = Math.max(1, cfg.maxTrees);
+    const rCap = Math.max(1, cfg.maxRocks);
+    const tTrunk = new THREE.InstancedMesh(eastGroveTrunkGeo, matWoodRustic, tCap);
+    const tCrownMat =
+      cfg.treeMode === 'snow_pine'
+        ? matSnowPineFoliage
+        : cfg.treeMode === 'autumn'
+        ? matAutumnFoliage
+        : cfg.treeMode === 'oak'
+        ? matOakFoliage
+        : matPineFoliage;
+    const tCrown = new THREE.InstancedMesh(eastGroveCrownGeo, tCrownMat, tCap);
+    const snowCapMesh =
+      cfg.treeMode === 'snow_pine'
+        ? new THREE.InstancedMesh(snowPineCapGeo, matSnowPineCap, tCap)
+        : null;
+
+    const rMat =
+      cfg.rockMode === 'rust'
+        ? matRustRock
+        : cfg.rockMode === 'crag' || cfg.rockMode === 'crag_snow'
+        ? matCragRock
+        : cfg.rockMode === 'basalt'
+        ? matBasaltRock
+        : matMossStone;
+    const rMesh = new THREE.InstancedMesh(islandRockGeo, rMat, rCap);
+    const snowRockMesh =
+      cfg.rockMode === 'crag_snow'
+        ? new THREE.InstancedMesh(islandRockGeo, matSnowBoulder, rCap)
+        : null;
+    const cCap = cfg.emberCrystals ?? 0;
+    const emberMesh =
+      cCap > 0
+        ? new THREE.InstancedMesh(islandEmberCrystalGeo, matEmberCrystal, cCap)
+        : null;
+
+    let tCnt = 0;
+    let rCnt = 0;
+    let srCnt = 0;
+    let cCnt = 0;
+    const xStart = cfg.cx - cfg.radius;
+    const xEnd = cfg.cx + cfg.radius;
+    const zStart = cfg.cz - cfg.radius;
+    const zEnd = cfg.cz + cfg.radius;
+
+    for (let sx = xStart; sx <= xEnd; sx += cfg.step) {
+      for (let sz = zStart; sz <= zEnd; sz += cfg.step) {
+        if ((sx - cfg.cx) ** 2 + (sz - cfg.cz) ** 2 > cfg.radius * cfg.radius) continue;
+        const px = sx + (((Math.abs(sx) * 7 + Math.abs(sz) * 11) % 13) - 6);
+        const pz = sz + (((Math.abs(sx) * 13 + Math.abs(sz) * 5) % 13) - 6);
+        let skipEx = false;
+        if (cfg.excludeSpots) {
+          for (const [ex, ez, er] of cfg.excludeSpots) {
+            if ((px - ex) ** 2 + (pz - ez) ** 2 < er * er) {
+              skipEx = true;
+              break;
+            }
+          }
+        }
+        if (skipEx || !isValidDryLand(px, pz, 2.0)) continue;
+        const py = getTerrainHeight(px, pz);
+        if (py < 0.7 || py > 28) continue;
+
+        const hash = Math.abs(Math.round(px * 3 + pz * 7)) % 6;
+        if (cfg.treeMode !== 'none' && hash < 3 && tCnt < cfg.maxTrees) {
+          const s = 0.86 + (tCnt % 4) * 0.14;
+          dummy.position.set(px, py - 0.12, pz);
+          dummy.rotation.set(0, px * 0.37 + pz * 0.21, 0);
+          dummy.scale.set(s, s * 1.12, s);
+          dummy.updateMatrix();
+          tTrunk.setMatrixAt(tCnt, dummy.matrix);
+          tCrown.setMatrixAt(tCnt, dummy.matrix);
+          if (snowCapMesh) {
+            dummy.position.set(px, py + s * 2.15, pz);
+            dummy.scale.set(s * 0.92, s * 0.75, s * 0.92);
+            dummy.updateMatrix();
+            snowCapMesh.setMatrixAt(tCnt, dummy.matrix);
+          }
+          colliders.push({ type: 'circle', x: px, z: pz, radius: 0.72 * s, label: 'Pohon Kepulauan' });
+          tCnt++;
+        } else if (emberMesh && hash === 5 && cCnt < cCap) {
+          const cs = 0.9 + (cCnt % 4) * 0.32;
+          dummy.position.set(px, py + cs * 0.52, pz);
+          dummy.rotation.set(0.15 * (cCnt % 3), px * 0.29, 0.12 * (cCnt % 2));
+          dummy.scale.set(cs * 0.65, cs * 1.45, cs * 0.65);
+          dummy.updateMatrix();
+          emberMesh.setMatrixAt(cCnt, dummy.matrix);
+          colliders.push({ type: 'circle', x: px, z: pz, radius: cs * 0.75, label: 'Kristal Bara Api Tulwind' });
+          cCnt++;
+        } else {
+          const isSnowZone = snowRockMesh && getBiomeAt(px, pz) === 'snow';
+          if (isSnowZone && srCnt < cfg.maxRocks) {
+            const rs = 0.95 + (srCnt % 4) * 0.32;
+            dummy.position.set(px, py + rs * 0.3, pz);
+            dummy.rotation.set(0.18 * (srCnt % 3), px * 0.41, 0.15 * (srCnt % 2));
+            dummy.scale.set(rs * 1.28, rs * 0.86, rs);
+            dummy.updateMatrix();
+            snowRockMesh!.setMatrixAt(srCnt, dummy.matrix);
+            colliders.push({ type: 'circle', x: px, z: pz, radius: rs * 0.95, label: 'Batu Bersalju Timur Laut' });
+            srCnt++;
+          } else if (rCnt < cfg.maxRocks) {
+            const rs =
+              cfg.rockMode === 'crag' || cfg.rockMode === 'crag_snow' || cfg.rockMode === 'basalt'
+                ? 1.1 + (rCnt % 4) * 0.45
+                : 0.85 + (rCnt % 4) * 0.3;
+            dummy.position.set(px, py + rs * 0.32, pz);
+            dummy.rotation.set(0.2 * (rCnt % 3), px * 0.41, 0.18 * (rCnt % 2));
+            dummy.scale.set(rs * 1.25, rs * (cfg.rockMode === 'crag' || cfg.rockMode === 'basalt' ? 1.35 : 0.82), rs);
+            dummy.updateMatrix();
+            rMesh.setMatrixAt(rCnt, dummy.matrix);
+            colliders.push({ type: 'circle', x: px, z: pz, radius: rs * 1.0, label: 'Batu Kepulauan' });
+            rCnt++;
+          }
+        }
+      }
+    }
+
+    for (const im of [tTrunk, tCrown, snowCapMesh, rMesh, snowRockMesh, emberMesh]) {
+      if (!im) continue;
+      im.castShadow = false;
+      im.userData.noCastShadow = true;
+      im.userData.isFarFoliage = true;
+    }
+    tTrunk.count = tCnt;
+    tCrown.count = tCnt;
+    if (snowCapMesh) snowCapMesh.count = tCnt;
+    rMesh.count = rCnt;
+    if (snowRockMesh) snowRockMesh.count = srCnt;
+    if (emberMesh) emberMesh.count = cCnt;
+
+    if (tCnt > 0) {
+      tTrunk.instanceMatrix.needsUpdate = true;
+      tCrown.instanceMatrix.needsUpdate = true;
+      tTrunk.computeBoundingSphere();
+      tCrown.computeBoundingSphere();
+      grp.add(tTrunk, tCrown);
+      if (snowCapMesh) {
+        snowCapMesh.instanceMatrix.needsUpdate = true;
+        snowCapMesh.computeBoundingSphere();
+        grp.add(snowCapMesh);
+      }
+    }
+    if (rCnt > 0) {
+      rMesh.instanceMatrix.needsUpdate = true;
+      rMesh.computeBoundingSphere();
+      grp.add(rMesh);
+    }
+    if (snowRockMesh && srCnt > 0) {
+      snowRockMesh.instanceMatrix.needsUpdate = true;
+      snowRockMesh.computeBoundingSphere();
+      grp.add(snowRockMesh);
+    }
+    if (emberMesh && cCnt > 0) {
+      emberMesh.instanceMatrix.needsUpdate = true;
+      emberMesh.computeBoundingSphere();
+      grp.add(emberMesh);
+    }
+    envGroup.add(grp);
+    islandEnvZoneGroups.push({ id: cfg.id, group: grp, centerX: cfg.cx, centerZ: cfg.cz, radius: cfg.radius + 55 });
+  };
+
+  const swDrev = ISLAND_ANCHORS.drevon_walls;
+  const swFeed = ISLAND_ANCHORS.feeders_inn;
+  const swElem = ISLAND_ANCHORS.elemrone;
+  const swCobb = ISLAND_ANCHORS.cobblers_way;
+  const fkAnc = ISLAND_ANCHORS.fortund_keep;
+  const lamAnc = ISLAND_ANCHORS.lamanglo;
+  const nefAnc = ISLAND_ANCHORS.ne_fortress_island;
+  const dalAnc = ISLAND_ANCHORS.dalger_outpost;
+  const tulAnc = ISLAND_ANCHORS.tulwind_heights;
+
+  buildIslandEnvSector({
+    id: 'env_sw_drevon',
+    cx: swDrev.x,
+    cz: swDrev.z + 60,
+    radius: 220,
+    step: 32,
+    treeMode: 'pine',
+    rockMode: 'crag',
+    maxTrees: 64,
+    maxRocks: 36,
+    excludeSpots: [[swDrev.x, swDrev.z, 40]],
+  });
+  buildIslandEnvSector({
+    id: 'env_sw_feeders',
+    cx: swFeed.x - 160,
+    cz: swFeed.z,
+    radius: 260,
+    step: 34,
+    treeMode: 'pine',
+    rockMode: 'boulder',
+    maxTrees: 74,
+    maxRocks: 36,
+    excludeSpots: [[swFeed.x, swFeed.z, 38], [swFeed.x + 104, swFeed.z, 18]],
+  });
+  buildIslandEnvSector({
+    id: 'env_sw_elemrone',
+    cx: swElem.x,
+    cz: swElem.z - 60,
+    radius: 260,
+    step: 34,
+    treeMode: 'oak',
+    rockMode: 'boulder',
+    maxTrees: 72,
+    maxRocks: 34,
+    excludeSpots: [[swElem.x, swElem.z, 44]],
+  });
+  buildIslandEnvSector({
+    id: 'env_sw_cobblers',
+    cx: swCobb.x,
+    cz: swCobb.z - 80,
+    radius: 230,
+    step: 34,
+    treeMode: 'oak',
+    rockMode: 'boulder',
+    maxTrees: 58,
+    maxRocks: 30,
+    excludeSpots: [[swCobb.x, swCobb.z - 25, 75]],
+  });
+  buildIslandEnvSector({
+    id: 'env_fortund',
+    cx: fkAnc.x,
+    cz: fkAnc.z,
+    radius: 360,
+    step: 36,
+    treeMode: 'pine',
+    rockMode: 'crag',
+    maxTrees: 74,
+    maxRocks: 44,
+    excludeSpots: [
+      [fkAnc.x + 120, fkAnc.z - 115, 42],
+      [fkAnc.x + 10, fkAnc.z - 24, 28],
+      [fkAnc.x - 135, fkAnc.z - 90, 26],
+    ],
+  });
+  buildIslandEnvSector({
+    id: 'env_lamanglo',
+    cx: lamAnc.x,
+    cz: lamAnc.z,
+    radius: 195,
+    step: 28,
+    treeMode: 'autumn',
+    rockMode: 'rust',
+    maxTrees: 36,
+    maxRocks: 38,
+    excludeSpots: [[lamAnc.x, lamAnc.z, 32]],
+  });
+  buildIslandEnvSector({
+    id: 'env_ne_fortress',
+    cx: nefAnc.x,
+    cz: nefAnc.z,
+    radius: 340,
+    step: 34,
+    treeMode: 'snow_pine',
+    rockMode: 'crag_snow',
+    maxTrees: 62,
+    maxRocks: 44,
+    excludeSpots: [
+      [nefAnc.x - 10, nefAnc.z + 25, 42],
+      [nefAnc.x - 15, nefAnc.z - 115, 24],
+      [nefAnc.x + 20, nefAnc.z + 225, 22],
+    ],
+  });
+  buildIslandEnvSector({
+    id: 'env_dalger',
+    cx: dalAnc.x,
+    cz: dalAnc.z,
+    radius: 155,
+    step: 28,
+    treeMode: 'pine',
+    rockMode: 'crag',
+    maxTrees: 22,
+    maxRocks: 28,
+    excludeSpots: [[dalAnc.x - 45, dalAnc.z - 16, 28]],
+  });
+  buildIslandEnvSector({
+    id: 'env_tulwind',
+    cx: tulAnc.x,
+    cz: tulAnc.z,
+    radius: 390,
+    step: 36,
+    treeMode: 'none',
+    rockMode: 'basalt',
+    maxTrees: 4,
+    maxRocks: 68,
+    emberCrystals: 44,
+    excludeSpots: [
+      [tulAnc.x, tulAnc.z, 32],
+      [tulAnc.x + 160, tulAnc.z + 185, 58],
+    ],
+  });
+  await checkEnvYield();
+
   return {
     group: envGroup,
     zoneGroups: [
@@ -5201,6 +5517,7 @@ export async function buildWorldEnvironmentAsync(
       { id: 'west_poi', group: westPOIGroup, centerX: -360, centerZ: -125, radius: 130 },
       { id: 'meadow_west_astraea', group: openMeadowWestGroup, centerX: 385, centerZ: -455, radius: 130 },
       { id: 'meadow_valkragor', group: openMeadowValGroup, centerX: 580, centerZ: 130, radius: 155 },
+      ...islandEnvZoneGroups,
     ],
     colliders,
     update,
@@ -5256,15 +5573,15 @@ export const TERRAIN_GRID = {
   maxX: WORLD_BOUNDS.maxX,
   minZ: WORLD_BOUNDS.minZ,
   maxZ: WORLD_BOUNDS.maxZ,
-  width: WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, // 3100
-  depth: WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, // 2650
-  cellSize: 2.5,
-  segmentsX: 1240, // 3100 / 2.5
-  segmentsZ: 1060, // 2650 / 2.5
-  gridW: 1241,     // segmentsX + 1
-  gridH: 1061,     // segmentsZ + 1
-  centerX: (WORLD_BOUNDS.minX + WORLD_BOUNDS.maxX) / 2, // -100
-  centerZ: (WORLD_BOUNDS.minZ + WORLD_BOUNDS.maxZ) / 2, // -125
+  width: WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX, // 4650
+  depth: WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ, // 3000
+  cellSize: 3.0,
+  segmentsX: Math.round((WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) / 3.0), // 1550
+  segmentsZ: Math.round((WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ) / 3.0), // 1000
+  gridW: Math.round((WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX) / 3.0) + 1,
+  gridH: Math.round((WORLD_BOUNDS.maxZ - WORLD_BOUNDS.minZ) / 3.0) + 1,
+  centerX: (WORLD_BOUNDS.minX + WORLD_BOUNDS.maxX) / 2, // -575
+  centerZ: (WORLD_BOUNDS.minZ + WORLD_BOUNDS.maxZ) / 2, // +100
 };
 
 let activeMeshGroundHeights: Float32Array | null = null;

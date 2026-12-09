@@ -77,7 +77,7 @@ import {
   getExactMeshGroundHeight,
 } from './worldEnvironment';
 import { getSolidGroundHeight } from './walkableSurfaceSystem';
-import { getBiomeAt, WATER_LEVEL, isFarOcean, isMainContinentLand } from './worldData';
+import { getBiomeAt, WATER_LEVEL, isFarOcean, isDryLandBiome } from './worldData';
 import { BoatSystem, BoatCoastDock, BOAT_CARAVEL_COST } from './boatSystem';
 import { AnimalSystem } from './animalSystem';
 import { MountPetSystem } from './mountPetSystem';
@@ -132,6 +132,7 @@ import {
   SAVANNA_HILL_SPAWNS,
   COASTAL_BEACH_SPAWNS,
   PLAINS_WOLF_SPAWNS,
+  ARCHIPELAGO_6_ISLANDS_SPAWNS,
 } from '../monsters';
 import {
   clampCameraPitch,
@@ -153,6 +154,7 @@ import {
   SAFE_SETTLEMENTS,
   BOSS_SAFE_ENTRANCES,
   getSettlementById,
+  ISLAND_ANCHORS,
 } from './worldLayoutConfig';
 import { WORLD_BOUNDS, isPointOnBridgeDeck } from './worldData';
 import {
@@ -1571,6 +1573,32 @@ export class GameEngine {
   private previewActionRole: 'warrior' | 'mage' | 'rogue' | null = null;
   private isDraggingPreview = false;
   private prevPreviewMouseX = 0;
+  private prevPreviewMouseY = 0;
+  private isCharacterInspectMode = false;
+  private previewCameraLookAt = new THREE.Vector3(0, 1.15, 0);
+  private inspectOrbitYaw = 0;
+  private inspectOrbitYawTarget = 0;
+  private inspectOrbitPitch = 0.14;
+  private inspectOrbitPitchTarget = 0.14;
+  private inspectOrbitDist = 3.15;
+  private inspectOrbitDistTarget = 3.15;
+  private inspectPinchDist = 0;
+  private inspectPinchStartDist = 3.15;
+
+  public setCharacterInspectMode(enabled: boolean) {
+    const next = Boolean(enabled);
+    if (this.isCharacterInspectMode === next) return;
+    this.isCharacterInspectMode = next;
+    this.isDraggingPreview = false;
+    if (next) {
+      this.inspectOrbitYaw = 0;
+      this.inspectOrbitYawTarget = 0;
+      this.inspectOrbitPitch = 0.14;
+      this.inspectOrbitPitchTarget = 0.14;
+      this.inspectOrbitDist = 3.15;
+      this.inspectOrbitDistTarget = 3.15;
+    }
+  }
 
   public setSelectedPreviewRole(role: 'warrior' | 'mage' | 'rogue') {
     this.selectedPreviewRole = role;
@@ -1590,6 +1618,27 @@ export class GameEngine {
     }
   }
 
+  private swapPreviewMesh(
+    oldMesh: PlayerMeshObjects | null,
+    cls: CharacterClass,
+    gender: GenderType,
+    posX: number
+  ): PlayerMeshObjects {
+    const targetY = 0.43;
+    const targetZ = oldMesh?.group.position.z ?? 0;
+    const rotY = oldMesh?.group.rotation.y ?? 0;
+    if (oldMesh?.group) this.disposePreviewGroup(oldMesh.group);
+    const skinId = this.getResolvedPreviewSkin(cls, gender);
+    const next = createPlayerMesh(cls, 1, gender, skinId, false);
+    const activeInspect = this.isCharacterInspectMode && cls === this.selectedPreviewRole;
+    next.group.position.set(activeInspect ? 0 : posX, targetY, activeInspect ? 0 : targetZ);
+    next.group.rotation.set(0, rotY, 0);
+    next.group.visible = this.isCharacterInspectMode ? cls === this.selectedPreviewRole : true;
+    this.preparePreviewMaterials(next.group);
+    this.scene.add(next.group);
+    return next;
+  }
+
   public setPreviewSkins(skins: Partial<Record<CharacterClass, string | null>>) {
     const prevK = this.getResolvedPreviewSkin('warrior', this.previewGender);
     const prevM = this.getResolvedPreviewSkin('mage', this.previewGender);
@@ -1598,8 +1647,16 @@ export class GameEngine {
     const nextK = this.getResolvedPreviewSkin('warrior', this.previewGender);
     const nextM = this.getResolvedPreviewSkin('mage', this.previewGender);
     const nextR = this.getResolvedPreviewSkin('rogue', this.previewGender);
-    if (this.menuMode === 'character_select' && (prevK !== nextK || prevM !== nextM || prevR !== nextR)) {
-      this.setupCharacterSelectScene();
+    if (this.menuMode === 'character_select') {
+      if (prevK !== nextK || (this.knightPreview?.skinId ?? null) !== nextK) {
+        this.knightPreview = this.swapPreviewMesh(this.knightPreview, 'warrior', this.previewGender, -1.8);
+      }
+      if (prevM !== nextM || (this.magePreview?.skinId ?? null) !== nextM) {
+        this.magePreview = this.swapPreviewMesh(this.magePreview, 'mage', this.previewGender, 0);
+      }
+      if (prevR !== nextR || (this.assassinPreview?.skinId ?? null) !== nextR) {
+        this.assassinPreview = this.swapPreviewMesh(this.assassinPreview, 'rogue', this.previewGender, 1.8);
+      }
     }
   }
 
@@ -1607,22 +1664,9 @@ export class GameEngine {
     if (this.previewGender === gender) return;
     this.previewGender = gender;
     if (this.menuMode === 'character_select') {
-      const targetY = 0.43;
-      const targetZ = 0;
-      const swapPreview = (oldMesh: PlayerMeshObjects | null, cls: CharacterClass, posX: number): PlayerMeshObjects => {
-        const rotY = oldMesh?.group.rotation.y ?? 0;
-        if (oldMesh?.group) this.disposePreviewGroup(oldMesh.group);
-        const skinId = this.getResolvedPreviewSkin(cls, gender);
-        const next = createPlayerMesh(cls, 1, gender, skinId);
-        next.group.position.set(posX, targetY, targetZ);
-        next.group.rotation.set(0, rotY, 0);
-        this.preparePreviewMaterials(next.group);
-        this.scene.add(next.group);
-        return next;
-      };
-      this.knightPreview = swapPreview(this.knightPreview, 'warrior', -1.8);
-      this.magePreview = swapPreview(this.magePreview, 'mage', 0);
-      this.assassinPreview = swapPreview(this.assassinPreview, 'rogue', 1.8);
+      this.knightPreview = this.swapPreviewMesh(this.knightPreview, 'warrior', gender, -1.8);
+      this.magePreview = this.swapPreviewMesh(this.magePreview, 'mage', gender, 0);
+      this.assassinPreview = this.swapPreviewMesh(this.assassinPreview, 'rogue', gender, 1.8);
     }
   }
 
@@ -1677,6 +1721,7 @@ export class GameEngine {
   }
 
   public setMenuMode(mode: 'main_menu' | 'character_select' | 'gameplay') {
+    const prevMode = this.menuMode;
     this.menuMode = mode;
     if (mode === 'main_menu') {
       this.clearCharacterSelectScene();
@@ -1724,7 +1769,9 @@ export class GameEngine {
       }
       this.worldEnvironment?.setVegetationVisible(false);
       this.enemies.forEach((e) => { e.mesh.visible = false; });
-      this.setupCharacterSelectScene();
+      if (prevMode !== 'character_select' || !this.characterSelectStudioGroup) {
+        this.setupCharacterSelectScene();
+      }
       this.setControlsLocked(true);
     } else if (mode === 'gameplay') {
       if (!this.isWorldLoaded) {
@@ -1876,7 +1923,8 @@ export class GameEngine {
       'warrior',
       1,
       this.previewGender,
-      this.getResolvedPreviewSkin('warrior', this.previewGender)
+      this.getResolvedPreviewSkin('warrior', this.previewGender),
+      false
     );
     this.knightPreview.group.position.set(-1.8, targetY, targetZ);
     this.knightPreview.group.rotation.set(0, 0, 0);
@@ -1888,7 +1936,8 @@ export class GameEngine {
       'mage',
       1,
       this.previewGender,
-      this.getResolvedPreviewSkin('mage', this.previewGender)
+      this.getResolvedPreviewSkin('mage', this.previewGender),
+      false
     );
     this.magePreview.group.position.set(0, targetY, targetZ);
     this.magePreview.group.rotation.set(0, 0, 0);
@@ -1900,7 +1949,8 @@ export class GameEngine {
       'rogue',
       1,
       this.previewGender,
-      this.getResolvedPreviewSkin('rogue', this.previewGender)
+      this.getResolvedPreviewSkin('rogue', this.previewGender),
+      false
     );
     this.assassinPreview.group.position.set(1.8, targetY, targetZ);
     this.assassinPreview.group.rotation.set(0, 0, 0);
@@ -1927,9 +1977,10 @@ export class GameEngine {
     this.selectionPedestal.position.set(initialOffset, targetY + 0.015, targetZ);
     this.scene.add(this.selectionPedestal);
 
-    // Setup camera position framing
-    this.camera.position.set(0, 1.55, 4.8);
-    this.camera.lookAt(0, 1.1, 0);
+    // Setup calibrated camera position framing (fits tall hats like Merlin down to boots between top & bottom UI)
+    this.camera.position.set(0, 1.62, 5.55);
+    this.previewCameraLookAt.set(0, 1.15, 0);
+    this.camera.lookAt(this.previewCameraLookAt);
   }
 
   public clearCharacterSelectScene() {
@@ -1972,6 +2023,7 @@ export class GameEngine {
     this.previewActionRole = null;
     this.previewActionTimer = 0;
     this.isDraggingPreview = false;
+    this.isCharacterInspectMode = false;
   }
 
   private preparePreviewMaterials(group: THREE.Group) {
@@ -2004,8 +2056,11 @@ export class GameEngine {
     const lerpAlpha = Math.min(1.0, delta * 10.0);
 
     // Keep all 3 heroes 100% solid & constant scale = 1.0; highlight selected hero by stepping forward (+Z)
-    const targetPosZ = isSelected ? 0.85 : -0.35;
+    const targetPosZ = this.isCharacterInspectMode ? 0 : isSelected ? 0.85 : -0.35;
     group.position.z = THREE.MathUtils.lerp(group.position.z, targetPosZ, lerpAlpha);
+    if (Math.abs(targetPosZ - group.position.z) < 0.0005) {
+      group.position.z = targetPosZ;
+    }
     group.scale.set(1.0, 1.0, 1.0);
 
     group.traverse((child) => {
@@ -2038,12 +2093,12 @@ export class GameEngine {
   private disposePreviewGroup(group: THREE.Group | null) {
     if (!group) return;
     group.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
-        } else if (mesh.material) {
-          mesh.material.dispose();
+      if ((child as THREE.Mesh).isMesh || (child as THREE.Points).isPoints) {
+        const renderable = child as THREE.Mesh | THREE.Points;
+        if (Array.isArray(renderable.material)) {
+          renderable.material.forEach((m) => m.dispose());
+        } else if (renderable.material) {
+          renderable.material.dispose();
         }
       }
     });
@@ -4499,11 +4554,13 @@ export class GameEngine {
     // 14. Kaldera Naga Api: Magma Drakes & Ancient Dragon Titan Guardian (Lv. 30-33)
     onProgress?.(66, 'Membangkitkan Penguasa Kaldera & Pasukan Monster Gurun (66%)...');
     await cooperativeYield(4);
+    const calDx = ISLAND_ANCHORS.caldera.dx;
+    const calDz = ISLAND_ANCHORS.caldera.dz;
     const dragonPositions: [number, number][] = [
-      [33, 740],   // Penjaga Kepala Utara Jembatan Obsidian
-      [47, 740],   // Penjaga Kepala Utara Jembatan Obsidian
-      [-138, 892], // Pulau Satelit Barat Daya
-      [-128, 772], // Pulau Satelit Barat Laut
+      [33 + calDx, 740 + calDz],   // Penjaga Kepala Utara Jembatan Obsidian
+      [47 + calDx, 740 + calDz],   // Penjaga Kepala Utara Jembatan Obsidian
+      [-138 + calDx, 892 + calDz], // Pulau Satelit Barat Daya
+      [-128 + calDx, 772 + calDz], // Pulau Satelit Barat Laut
     ];
     await spawnGroupAsync(dragonPositions, (pos, idx) => {
       const { group, parts } = createEnemyMesh('magma_slime');
@@ -4593,10 +4650,10 @@ export class GameEngine {
       });
     });
 
-    // Dragonfang Super Boss: Ignis, Sang Naga Purba (Colossal Winged Dragon: [40, 840] - Pusat Altar Kaldera Naga)
+    // Dragonfang Super Boss: Ignis, Sang Naga Purba (Pusat Altar Kaldera Naga via SPAWN_NAGA)
     onProgress?.(63, 'Membangkitkan World Boss: Ignis, Sang Naga Purba (63%)...');
     await cooperativeYield(8);
-    const wyrmPos: [number, number] = [40, 840];
+    const wyrmPos: [number, number] = [SPAWN_NAGA[0], SPAWN_NAGA[1]];
     const { group: wyrmGroup, parts: wyrmParts } = createEnemyMesh('dragon');
     const wyrmY = this.world.getTerrainHeight(wyrmPos[0], wyrmPos[1]);
     wyrmGroup.position.set(wyrmPos[0], wyrmY, wyrmPos[1]);
@@ -4916,6 +4973,60 @@ export class GameEngine {
       });
     });
 
+    // 23. Populasi Monster Bertingkat pada 6 Pulau/Benua Baru (Fase 5B: Lv. 11 - 55)
+    onProgress?.(68, 'Menempatkan Populasi Monster Kepulauan Baru (68%)...');
+    await spawnGroupAsync(ARCHIPELAGO_6_ISLANDS_SPAWNS, (sp) => {
+      const { group, parts } = createEnemyMesh(sp.type);
+      const ey = this.world.getTerrainHeight(sp.pos[0], sp.pos[1]);
+      group.position.set(sp.pos[0], ey, sp.pos[1]);
+      if (sp.scale && sp.scale !== 1) {
+        group.scale.setScalar(sp.scale);
+      }
+      this.scene.add(group);
+
+      const monsterDropPool = MONSTER_MATERIALS[sp.type];
+      const dropItems: EnemyData['dropItems'] = [
+        { item: CHEST_LOOT_POOL[sp.level >= 28 ? 1 : 0], chance: 0.25 },
+        { item: CHEST_LOOT_POOL[3], chance: 0.35 },
+      ];
+      if (monsterDropPool) {
+        dropItems.unshift({ item: monsterDropPool, chance: 0.65 });
+      }
+
+      const enemyData: EnemyData = {
+        id: sp.id,
+        name: sp.name,
+        nameId: sp.nameId,
+        type: sp.type,
+        level: sp.level,
+        hp: sp.hp,
+        maxHp: sp.maxHp,
+        attack: sp.attack,
+        defense: sp.defense,
+        expReward: sp.expReward,
+        goldReward: sp.goldReward,
+        speed: sp.speed ?? (sp.type === 'frost_wolf' ? 3.8 : sp.type === 'golem' ? 2.5 : 3.2),
+        attackRange: sp.scale && sp.scale > 1.4 ? 3.4 : sp.type === 'golem' ? 2.6 : 2.2,
+        detectRange: sp.aggroRange,
+        position: [sp.pos[0], ey, sp.pos[1]],
+        isDead: false,
+        dropItems,
+      };
+
+      this.enemies.push({
+        data: enemyData,
+        mesh: group,
+        parts,
+        baseY: ey,
+        attackCooldown: 0,
+        walkCycle: Math.random() * 10,
+        spawnPos: new THREE.Vector3(sp.pos[0], ey, sp.pos[1]),
+        leashRadius: Math.max(18, sp.patrolRadius + 8),
+        isReturning: false,
+        deathTimer: 0,
+      });
+    });
+
     // Spawn Mage Tower Level 2 Indoor Energy Training Dummies (Immortal Combat Practice)
     const mtRoom = this.world?.interiorManager?.rooms.get('mage_tower_interior');
     if (mtRoom) {
@@ -5090,8 +5201,10 @@ export class GameEngine {
     const px = this.playerPos.x;
     const pz = this.playerPos.z;
     const groundY = getSolidGroundHeight(px, pz, this.playerPos.y);
-    const inLavaMoat = Math.hypot(px - 40, pz - 840) >= 52 && Math.hypot(px - 40, pz - 840) <= 90 && groundY < 1.2;
-    const inDeepOcean = isFarOcean(px, pz) || (!isMainContinentLand(px, pz) && getBiomeAt(px, pz) !== 'volcano' && groundY <= WATER_LEVEL + 0.3);
+    const distDragon = Math.hypot(px - SPAWN_NAGA[0], pz - SPAWN_NAGA[1]);
+    const inLavaMoat = distDragon >= 52 && distDragon <= 90 && groundY < 1.2;
+    const biomeHere = getBiomeAt(px, pz);
+    const inDeepOcean = isFarOcean(px, pz) || (!isDryLandBiome(biomeHere) && groundY <= WATER_LEVEL + 0.3);
 
     if (!inLavaMoat && !inDeepOcean && groundY > WATER_LEVEL + 0.3 && !this.boatSystem?.isSailing) {
       return {
@@ -5176,11 +5289,12 @@ export class GameEngine {
       } else {
         // 3. Validate dry walkable terrain outdoors (reject caldera lava moat & deep sea)
         const groundY = getSolidGroundHeight(safeX, safeZ);
-        const distDragon = Math.hypot(safeX - 40, safeZ - 840);
+        const distDragon = Math.hypot(safeX - SPAWN_NAGA[0], safeZ - SPAWN_NAGA[1]);
         const inLavaMoat = distDragon >= 52 && distDragon <= 90 && groundY < 1.2;
+        const safeBiome = getBiomeAt(safeX, safeZ);
         const inOceanOrInvalid =
           isFarOcean(safeX, safeZ) ||
-          (!isMainContinentLand(safeX, safeZ) && getBiomeAt(safeX, safeZ) !== 'volcano' && groundY <= WATER_LEVEL + 0.35) ||
+          (!isDryLandBiome(safeBiome) && groundY <= WATER_LEVEL + 0.35) ||
           groundY <= WATER_LEVEL + 0.35;
 
         if (inLavaMoat || inOceanOrInvalid) {
@@ -5233,7 +5347,7 @@ export class GameEngine {
       targetX = 270;
       targetZ = -236;
       redirectRotY = Math.PI;
-    } else if (Math.hypot(targetX - 40, targetZ - 840) < 25) {
+    } else if (Math.hypot(targetX - SPAWN_NAGA[0], targetZ - SPAWN_NAGA[1]) < 25) {
       targetX = BOSS_SAFE_ENTRANCES.boss_dragonfang.x;
       targetZ = BOSS_SAFE_ENTRANCES.boss_dragonfang.z;
       redirectRotY = BOSS_SAFE_ENTRANCES.boss_dragonfang.rotationY;
@@ -5957,18 +6071,21 @@ export class GameEngine {
     if (e.button === 0 || e.pointerType === 'touch') {
       this.isDraggingPreview = true;
       this.prevPreviewMouseX = e.clientX;
+      this.prevPreviewMouseY = e.clientY;
 
-      // Detect if clicked directly on one of the character columns in the viewport
-      const normalizedX = e.clientX / window.innerWidth;
-      if (normalizedX < 0.38) {
-        this.setSelectedPreviewRole('warrior');
-        this.callbacks.onPreviewRoleSelected?.('warrior');
-      } else if (normalizedX > 0.62) {
-        this.setSelectedPreviewRole('rogue');
-        this.callbacks.onPreviewRoleSelected?.('rogue');
-      } else {
-        this.setSelectedPreviewRole('mage');
-        this.callbacks.onPreviewRoleSelected?.('mage');
+      if (!this.isCharacterInspectMode) {
+        // Detect if clicked directly on one of the character columns in the viewport
+        const normalizedX = e.clientX / window.innerWidth;
+        if (normalizedX < 0.38) {
+          this.setSelectedPreviewRole('warrior');
+          this.callbacks.onPreviewRoleSelected?.('warrior');
+        } else if (normalizedX > 0.62) {
+          this.setSelectedPreviewRole('rogue');
+          this.callbacks.onPreviewRoleSelected?.('rogue');
+        } else {
+          this.setSelectedPreviewRole('mage');
+          this.callbacks.onPreviewRoleSelected?.('mage');
+        }
       }
     }
   };
@@ -5978,7 +6095,20 @@ export class GameEngine {
     if (!this.isDraggingPreview) return;
 
     const deltaX = e.clientX - this.prevPreviewMouseX;
+    const deltaY = e.clientY - this.prevPreviewMouseY;
     this.prevPreviewMouseX = e.clientX;
+    this.prevPreviewMouseY = e.clientY;
+
+    if (this.isCharacterInspectMode) {
+      this.inspectOrbitYawTarget -= deltaX * 0.0085;
+      // Vertical pitch: from floor clamp (~-0.16 rad) up to ~88 deg overhead (1.535 rad)
+      this.inspectOrbitPitchTarget = THREE.MathUtils.clamp(
+        this.inspectOrbitPitchTarget + deltaY * 0.0075,
+        -0.16,
+        1.535
+      );
+      return;
+    }
 
     const activeMesh =
       this.selectedPreviewRole === 'warrior'
@@ -6054,18 +6184,7 @@ export class GameEngine {
 
   private handleMouseMove = (e: MouseEvent) => {
     if (this.menuMode === 'character_select') {
-      if (this.isDraggingPreview) {
-        const deltaX = e.clientX - this.prevPreviewMouseX;
-        this.prevPreviewMouseX = e.clientX;
-        const activeMesh = this.selectedPreviewRole === 'warrior'
-          ? this.knightPreview
-          : this.selectedPreviewRole === 'mage'
-            ? this.magePreview
-            : this.assassinPreview;
-        if (activeMesh?.group) {
-          activeMesh.group.rotation.y += deltaX * 0.015;
-        }
-      }
+      // Handled by PointerEvents (handlePointerMove) to avoid double-rotation jitter
       return;
     }
 
@@ -6176,6 +6295,16 @@ export class GameEngine {
 
   private handleWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (this.menuMode === 'character_select') {
+      if (this.isCharacterInspectMode) {
+        this.inspectOrbitDistTarget = THREE.MathUtils.clamp(
+          this.inspectOrbitDistTarget + Math.sign(e.deltaY) * 0.25,
+          1.9,
+          5.6
+        );
+      }
+      return;
+    }
     if (this.menuMode !== 'gameplay') return;
     if (this.isSpectatorMode) {
       const delta = -Math.sign(e.deltaY) * SPECTATOR_CONFIG.SCROLL_STEP;
@@ -6859,20 +6988,13 @@ export class GameEngine {
 
   private handleTouchStart = (e: TouchEvent) => {
     if (this.menuMode === 'character_select') {
-      if (e.touches.length > 0) {
-        this.isDraggingPreview = true;
-        this.prevPreviewMouseX = e.touches[0].clientX;
-        const normalizedX = e.touches[0].clientX / window.innerWidth;
-        if (normalizedX < 0.38) {
-          this.setSelectedPreviewRole('warrior');
-          this.callbacks.onPreviewRoleSelected?.('warrior');
-        } else if (normalizedX > 0.62) {
-          this.setSelectedPreviewRole('rogue');
-          this.callbacks.onPreviewRoleSelected?.('rogue');
-        } else {
-          this.setSelectedPreviewRole('mage');
-          this.callbacks.onPreviewRoleSelected?.('mage');
-        }
+      if (this.isCharacterInspectMode && e.touches.length === 2) {
+        this.isDraggingPreview = false;
+        this.inspectPinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        this.inspectPinchStartDist = this.inspectOrbitDistTarget;
       }
       return;
     }
@@ -6920,17 +7042,18 @@ export class GameEngine {
 
   private handleTouchMove = (e: TouchEvent) => {
     if (this.menuMode === 'character_select') {
-      if (this.isDraggingPreview && e.touches.length > 0) {
-        const deltaX = e.touches[0].clientX - this.prevPreviewMouseX;
-        this.prevPreviewMouseX = e.touches[0].clientX;
-        const activeMesh = this.selectedPreviewRole === 'warrior'
-          ? this.knightPreview
-          : this.selectedPreviewRole === 'mage'
-            ? this.magePreview
-            : this.assassinPreview;
-        if (activeMesh?.group) {
-          activeMesh.group.rotation.y += deltaX * 0.015;
-        }
+      if (this.isCharacterInspectMode && e.touches.length === 2 && this.inspectPinchDist > 10) {
+        if (e.cancelable) e.preventDefault();
+        const currDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const pinchDelta = (this.inspectPinchDist - currDist) * 0.01;
+        this.inspectOrbitDistTarget = THREE.MathUtils.clamp(
+          this.inspectPinchStartDist + pinchDelta,
+          1.9,
+          5.6
+        );
       }
       return;
     }
@@ -6973,7 +7096,12 @@ export class GameEngine {
 
   private handleTouchEnd = (e: TouchEvent) => {
     if (this.menuMode === 'character_select') {
-      this.isDraggingPreview = false;
+      if (e.touches.length < 2) {
+        this.inspectPinchDist = 0;
+      }
+      if (e.touches.length === 0) {
+        this.isDraggingPreview = false;
+      }
       return;
     }
 
@@ -7002,6 +7130,15 @@ export class GameEngine {
    */
   public rotateCameraByDelta(deltaX: number, deltaY: number) {
     if (this.menuMode === 'character_select') {
+      if (this.isCharacterInspectMode) {
+        this.inspectOrbitYawTarget -= deltaX * 0.0085;
+        this.inspectOrbitPitchTarget = THREE.MathUtils.clamp(
+          this.inspectOrbitPitchTarget + deltaY * 0.0075,
+          -0.16,
+          1.535
+        );
+        return;
+      }
       const activeMesh = this.selectedPreviewRole === 'warrior'
         ? this.knightPreview
         : this.selectedPreviewRole === 'mage'
@@ -17487,10 +17624,22 @@ export class GameEngine {
       }
     }, 30);
 
-    // Pick a random reward from chest pool
+    // Pick a random reward from chest pool & scale gold by expedition region tier
     const itemIndex = Math.floor(Math.random() * CHEST_LOOT_POOL.length);
     const rewardItem = CHEST_LOOT_POOL[itemIndex];
-    const goldFound = 35 + Math.floor(Math.random() * 50);
+    const chestBonusMap: Record<string, number> = {
+      chest_tulwind_heights: 340,
+      chest_ne_fortress: 240,
+      chest_fortund_keep: 210,
+      chest_lamanglo: 170,
+      chest_dalger_outpost: 145,
+      chest_drevon_walls: 155,
+      chest_elemrone: 135,
+      chest_cobblers_way: 115,
+      chest_feeders_inn: 100,
+    };
+    const bonusGold = chestBonusMap[chest.id] ?? 0;
+    const goldFound = 35 + bonusGold + Math.floor(Math.random() * 55);
 
     this.callbacks.onAddItem(rewardItem);
     this.callbacks.onUpdateStats((stats) => ({ ...stats, gold: stats.gold + goldFound }));
@@ -17980,10 +18129,12 @@ export class GameEngine {
     }
 
     // Cek zona Danau Lahar Kaldera Naga (radius 53.3..89.2 di luar jembatan & koridor masuk utara)
-    const distCalderaLava = Math.hypot(this.playerPos.x - 40, this.playerPos.z - 840);
+    const distCalderaLava = Math.hypot(this.playerPos.x - SPAWN_NAGA[0], this.playerPos.z - SPAWN_NAGA[1]);
     const onCalderaBridge = isPointOnBridgeDeck(this.playerPos.x, this.playerPos.z, 0.3);
     const inNorthBridgeEntry =
-      Math.abs(this.playerPos.x - 40) <= 5.4 && this.playerPos.z >= 742 && this.playerPos.z <= 795;
+      Math.abs(this.playerPos.x - SPAWN_NAGA[0]) <= 5.4 &&
+      this.playerPos.z >= 742 + ISLAND_ANCHORS.caldera.dz &&
+      this.playerPos.z <= 795 + ISLAND_ANCHORS.caldera.dz;
     const inLavaMoatZone =
       distCalderaLava >= 53.3 &&
       distCalderaLava <= 89.2 &&
@@ -20780,6 +20931,7 @@ export class GameEngine {
   }
 
   private updateCharacterSelectPreviews(delta: number) {
+    const dt = Math.min(delta, 0.05);
     const t = this.clock.getElapsedTime();
     const breathe = Math.sin(t * 3.0) * 0.025;
     const targetZ = 0;
@@ -20791,6 +20943,71 @@ export class GameEngine {
         : this.selectedPreviewRole === 'mage'
           ? this.magePreview
           : this.assassinPreview;
+
+    // 0. Center-stage focus in Inspect Mode (hide other 2 roles & center active character at X=0)
+    const previewEntries: Array<{ mesh: PlayerMeshObjects | null; role: 'warrior' | 'mage' | 'rogue'; defaultX: number }> = [
+      { mesh: this.knightPreview, role: 'warrior', defaultX: -1.8 },
+      { mesh: this.magePreview, role: 'mage', defaultX: 0 },
+      { mesh: this.assassinPreview, role: 'rogue', defaultX: 1.8 },
+    ];
+    const posLerp = Math.min(1.0, dt * 10.0);
+    for (const entry of previewEntries) {
+      if (!entry.mesh?.group) continue;
+      const isSelected = entry.role === this.selectedPreviewRole;
+      entry.mesh.group.visible = this.isCharacterInspectMode ? isSelected : true;
+      const destX = this.isCharacterInspectMode ? 0 : entry.defaultX;
+      entry.mesh.group.position.x = THREE.MathUtils.lerp(entry.mesh.group.position.x, destX, posLerp);
+      if (Math.abs(destX - entry.mesh.group.position.x) < 0.0005) {
+        entry.mesh.group.position.x = destX;
+      }
+    }
+
+    // 0b. Jitter-free Studio Camera & Full Spherical Orbit (Inspect Mode)
+    const camLerp = Math.min(1.0, dt * 10.0);
+    if (this.isCharacterInspectMode) {
+      this.inspectOrbitYaw = THREE.MathUtils.lerp(this.inspectOrbitYaw, this.inspectOrbitYawTarget, camLerp);
+      if (Math.abs(this.inspectOrbitYawTarget - this.inspectOrbitYaw) < 0.0001) {
+        this.inspectOrbitYaw = this.inspectOrbitYawTarget;
+      }
+      this.inspectOrbitPitch = THREE.MathUtils.lerp(this.inspectOrbitPitch, this.inspectOrbitPitchTarget, camLerp);
+      if (Math.abs(this.inspectOrbitPitchTarget - this.inspectOrbitPitch) < 0.0001) {
+        this.inspectOrbitPitch = this.inspectOrbitPitchTarget;
+      }
+      this.inspectOrbitDist = THREE.MathUtils.lerp(this.inspectOrbitDist, this.inspectOrbitDistTarget, camLerp);
+      if (Math.abs(this.inspectOrbitDistTarget - this.inspectOrbitDist) < 0.0001) {
+        this.inspectOrbitDist = this.inspectOrbitDistTarget;
+      }
+
+      const cosP = Math.cos(this.inspectOrbitPitch);
+      const sinP = Math.sin(this.inspectOrbitPitch);
+      const orbitCenterY = 1.05;
+      const floorMinY = targetY + 0.12;
+      const desiredX = this.inspectOrbitDist * cosP * Math.sin(this.inspectOrbitYaw);
+      const desiredZ = this.inspectOrbitDist * cosP * Math.cos(this.inspectOrbitYaw);
+      const desiredY = Math.max(floorMinY, orbitCenterY + this.inspectOrbitDist * sinP);
+
+      this.camera.position.lerp(this._scratchCamTarget.set(desiredX, desiredY, desiredZ), camLerp);
+      if (this.camera.position.distanceTo(this._scratchCamTarget) < 0.0001) {
+        this.camera.position.copy(this._scratchCamTarget);
+      }
+      this.previewCameraLookAt.lerp(this._scratchCamLook.set(0, orbitCenterY, 0), camLerp);
+      if (this.previewCameraLookAt.distanceTo(this._scratchCamLook) < 0.0001) {
+        this.previewCameraLookAt.copy(this._scratchCamLook);
+      }
+      this.camera.lookAt(this.previewCameraLookAt);
+    } else {
+      const normalPos = this._scratchCamTarget.set(0, 1.62, 5.55);
+      const normalLook = this._scratchCamLook.set(0, 1.15, 0);
+      this.camera.position.lerp(normalPos, camLerp);
+      if (this.camera.position.distanceTo(normalPos) < 0.0001) {
+        this.camera.position.copy(normalPos);
+      }
+      this.previewCameraLookAt.lerp(normalLook, camLerp);
+      if (this.previewCameraLookAt.distanceTo(normalLook) < 0.0001) {
+        this.previewCameraLookAt.copy(normalLook);
+      }
+      this.camera.lookAt(this.previewCameraLookAt);
+    }
 
     // 1. Update Magic Rune Pedestal Ring (di bawah kaki karakter yang aktif dipilih)
     if (this.selectionPedestal && activePreview?.group) {
@@ -21069,7 +21286,6 @@ export class GameEngine {
     if (this.menuMode !== 'gameplay') {
       if (this.menuMode === 'character_select') {
         this.updateCharacterSelectPreviews(delta);
-        this.updateCamera(delta);
         this.renderer.render(this.scene, this.camera);
         return;
       }

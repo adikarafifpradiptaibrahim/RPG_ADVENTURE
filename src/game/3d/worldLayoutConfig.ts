@@ -6,6 +6,206 @@
  * via the Vite Dev Server middleware endpoint (POST /__api/save-world-layout).
  */
 
+export interface IslandAnchorDef {
+  id: string;
+  name: string;
+  nameId: string;
+  baseX: number;
+  baseZ: number;
+  dx: number;
+  dz: number;
+  x: number;
+  z: number;
+  radius: number;
+}
+
+function makeIslandAnchor(
+  id: string,
+  name: string,
+  nameId: string,
+  baseX: number,
+  baseZ: number,
+  dx: number,
+  dz: number,
+  radius: number
+): IslandAnchorDef {
+  return { id, name, nameId, baseX, baseZ, dx, dz, x: baseX + dx, z: baseZ + dz, radius };
+}
+
+/**
+ * SINGLE SOURCE OF TRUTH: Pusat koordinat & delta relokasi atomik seluruh kepulauan
+ * di luar Benua Utama (Benua Utama tetap terkunci pada koordinat aslinya).
+ */
+export const ISLAND_ANCHORS = {
+  // 4 Kepulauan Selatan eksisting (direlokasi atomik bersama seluruh prop, dermaga, & Boss Naga)
+  caldera: makeIslandAnchor(
+    'caldera',
+    'Dragonfang Caldera (The Kalton Lands)',
+    'Kepulauan Kaldera Naga',
+    40,
+    840,
+    -140,
+    220,
+    185
+  ),
+  lighthouse_island: makeIslandAnchor(
+    'lighthouse_island',
+    'House Werner (Lighthouse Island)',
+    'Pulau Mercusuar & Karang Pelaut',
+    -220,
+    460,
+    -120,
+    80,
+    78
+  ),
+  pirate_island: makeIslandAnchor(
+    'pirate_island',
+    'Pirate Ruins Island',
+    'Pulau Reruntuhan Bajak Laut',
+    -520,
+    620,
+    -200,
+    180,
+    92
+  ),
+  rocky_reef_island: makeIslandAnchor(
+    'rocky_reef_island',
+    'Craggy Reef Stacks',
+    'Pulau Karang Terjal',
+    -780,
+    280,
+    -160,
+    120,
+    82
+  ),
+
+  // 6 Wilayah Kepulauan / Benua Baru (Samudra Dawmer & Samudra Dalger)
+  sw_continent: makeIslandAnchor(
+    'sw_continent',
+    'Dawmer Western Mainland',
+    'Benua Barat Daya',
+    -2140,
+    440,
+    0,
+    0,
+    780
+  ),
+  drevon_walls: makeIslandAnchor(
+    'drevon_walls',
+    'Drevon Walls',
+    'Benteng Drevon Walls',
+    -2060,
+    -100,
+    0,
+    0,
+    140
+  ),
+  feeders_inn: makeIslandAnchor(
+    'feeders_inn',
+    'Feeders Inn Bay',
+    'Teluk Feeders Inn',
+    -1780,
+    320,
+    0,
+    0,
+    130
+  ),
+  elemrone: makeIslandAnchor(
+    'elemrone',
+    'Elemrone Harbor',
+    'Pesisir Elemrone',
+    -2460,
+    740,
+    0,
+    0,
+    150
+  ),
+  cobblers_way: makeIslandAnchor(
+    'cobblers_way',
+    'Cobblers Way',
+    'Jalur Selatan Cobblers Way',
+    -2040,
+    1020,
+    0,
+    0,
+    140
+  ),
+  fortund_keep: makeIslandAnchor(
+    'fortund_keep',
+    'Fortund Keep',
+    'Benteng Utara Fortund Keep',
+    -2240,
+    -900,
+    0,
+    0,
+    435
+  ),
+  lamanglo: makeIslandAnchor(
+    'lamanglo',
+    'Lamanglo',
+    'Pulau Karat Lamanglo',
+    -980,
+    -1100,
+    0,
+    0,
+    225
+  ),
+  ne_fortress_island: makeIslandAnchor(
+    'ne_fortress_island',
+    'Northeast Bastion Island',
+    'Pulau Benteng Timur Laut',
+    1340,
+    -860,
+    0,
+    0,
+    390
+  ),
+  dalger_outpost: makeIslandAnchor(
+    'dalger_outpost',
+    'Dalger Outpost',
+    'Pulau Pos Timur (Dalger)',
+    1340,
+    40,
+    0,
+    0,
+    180
+  ),
+  tulwind_heights: makeIslandAnchor(
+    'tulwind_heights',
+    'Tulwind Heights',
+    'Pegunungan Tulwind Heights',
+    860,
+    920,
+    0,
+    0,
+    450
+  ),
+} as const;
+
+export type IslandAnchorId = keyof typeof ISLAND_ANCHORS;
+
+export function getIslandAnchor(id: IslandAnchorId): IslandAnchorDef {
+  return ISLAND_ANCHORS[id];
+}
+
+export interface WernerPassAnchorDef {
+  x: number;
+  z: number;
+  visualRadius: number;
+  pullRadius: number;
+  angularSpeed: number;
+  radialPull: number;
+}
+
+export const WERNER_PASS_ANCHOR: WernerPassAnchorDef = {
+  x: -285,
+  z: 290,
+  visualRadius: 42,
+  pullRadius: 76,
+  angularSpeed: 0.72,
+  radialPull: 1.55,
+};
+
 export interface WorldLandmarkLayout {
   id: string;
   name: string;
@@ -252,9 +452,9 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'caldera',
       name: 'Dragonfang Caldera Main Island (Altar)',
       nameId: 'Kepulauan Kaldera Naga (Lv. 12)',
-      x: 40,
+      x: ISLAND_ANCHORS.caldera.x,
       y: 2.50,
-      z: 840,
+      z: ISLAND_ANCHORS.caldera.z,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 54,
@@ -264,9 +464,9 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'caldera_sw_satellite',
       name: 'Caldera SW Satellite Island',
       nameId: 'Pulau Satelit Barat Daya Kaldera',
-      x: -138,
+      x: -138 + ISLAND_ANCHORS.caldera.dx,
       y: 6.50,
-      z: 892,
+      z: 892 + ISLAND_ANCHORS.caldera.dz,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 25,
@@ -276,9 +476,9 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'caldera_nw_satellite',
       name: 'Caldera NW Satellite Island',
       nameId: 'Pulau Satelit Barat Laut Kaldera',
-      x: -128,
+      x: -128 + ISLAND_ANCHORS.caldera.dx,
       y: 5.50,
-      z: 772,
+      z: 772 + ISLAND_ANCHORS.caldera.dz,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 22,
@@ -288,9 +488,9 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'caldera_dock',
       name: 'Caldera North Bay Charred Dock',
       nameId: 'Dermaga Kayu Hangus Teluk Utara',
-      x: 40,
+      x: 40 + ISLAND_ANCHORS.caldera.dx,
       y: 0.45,
-      z: 716,
+      z: 716 + ISLAND_ANCHORS.caldera.dz,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 15,
@@ -300,9 +500,9 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'lighthouse_island',
       name: 'Sailor Reef & Lighthouse Island',
       nameId: 'Pulau Mercusuar & Karang Pelaut',
-      x: -220,
+      x: ISLAND_ANCHORS.lighthouse_island.x,
       y: 6.20,
-      z: 460,
+      z: ISLAND_ANCHORS.lighthouse_island.z,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 28,
@@ -312,9 +512,9 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'pirate_island',
       name: 'Pirate Ruins Island',
       nameId: 'Pulau Reruntuhan Bajak Laut',
-      x: -520,
+      x: ISLAND_ANCHORS.pirate_island.x,
       y: 0.50,
-      z: 620,
+      z: ISLAND_ANCHORS.pirate_island.z,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 32,
@@ -324,12 +524,120 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'rocky_reef_island',
       name: 'Craggy Reef Stacks',
       nameId: 'Pulau Karang Terjal',
-      x: -780,
+      x: ISLAND_ANCHORS.rocky_reef_island.x,
       y: 4.50,
-      z: 280,
+      z: ISLAND_ANCHORS.rocky_reef_island.z,
       rotationY: 0,
       scale: 1.0,
       flattenRadius: 25,
+      category: 'island',
+    },
+    drevon_walls: {
+      id: 'drevon_walls',
+      name: 'Drevon Walls',
+      nameId: 'Benteng Utara Drevon Walls',
+      x: ISLAND_ANCHORS.drevon_walls.x,
+      y: 5.40,
+      z: ISLAND_ANCHORS.drevon_walls.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 36,
+      category: 'island',
+    },
+    feeders_inn: {
+      id: 'feeders_inn',
+      name: 'Feeders Inn Bay',
+      nameId: 'Teluk Feeders Inn',
+      x: ISLAND_ANCHORS.feeders_inn.x,
+      y: 2.20,
+      z: ISLAND_ANCHORS.feeders_inn.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 30,
+      category: 'island',
+    },
+    elemrone: {
+      id: 'elemrone',
+      name: 'Elemrone Harbor',
+      nameId: 'Pesisir Elemrone',
+      x: ISLAND_ANCHORS.elemrone.x,
+      y: 2.60,
+      z: ISLAND_ANCHORS.elemrone.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 36,
+      category: 'island',
+    },
+    cobblers_way: {
+      id: 'cobblers_way',
+      name: 'Cobblers Way',
+      nameId: 'Jalur Selatan Cobblers Way',
+      x: ISLAND_ANCHORS.cobblers_way.x,
+      y: 3.80,
+      z: ISLAND_ANCHORS.cobblers_way.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 28,
+      category: 'island',
+    },
+    fortund_keep: {
+      id: 'fortund_keep',
+      name: 'Fortund Keep',
+      nameId: 'Benteng Fortund Keep',
+      x: ISLAND_ANCHORS.fortund_keep.x,
+      y: 5.50,
+      z: ISLAND_ANCHORS.fortund_keep.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 34,
+      category: 'island',
+    },
+    lamanglo: {
+      id: 'lamanglo',
+      name: 'Lamanglo Rust Isle',
+      nameId: 'Pulau Karat Lamanglo',
+      x: ISLAND_ANCHORS.lamanglo.x,
+      y: 5.00,
+      z: ISLAND_ANCHORS.lamanglo.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 24,
+      category: 'island',
+    },
+    ne_fortress_island: {
+      id: 'ne_fortress_island',
+      name: 'Northeast Bastion Island',
+      nameId: 'Pulau Benteng Timur Laut',
+      x: ISLAND_ANCHORS.ne_fortress_island.x,
+      y: 5.20,
+      z: ISLAND_ANCHORS.ne_fortress_island.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 32,
+      category: 'island',
+    },
+    dalger_outpost: {
+      id: 'dalger_outpost',
+      name: 'Dalger Outpost',
+      nameId: 'Pulau Pos Timur (Dalger)',
+      x: ISLAND_ANCHORS.dalger_outpost.x,
+      y: 3.40,
+      z: ISLAND_ANCHORS.dalger_outpost.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 22,
+      category: 'island',
+    },
+    tulwind_heights: {
+      id: 'tulwind_heights',
+      name: 'Tulwind Heights',
+      nameId: 'Pegunungan Tulwind Heights',
+      x: ISLAND_ANCHORS.tulwind_heights.x,
+      y: 7.50,
+      z: ISLAND_ANCHORS.tulwind_heights.z,
+      rotationY: 0,
+      scale: 1.0,
+      flattenRadius: 36,
       category: 'island',
     },
   },
@@ -390,10 +698,10 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'bridge_caldera_north',
       name: 'Caldera Grand Obsidian Lava Bridge',
       nameId: 'Jembatan Obsidian Agung Kaldera Naga',
-      x: 40,
+      x: 40 + ISLAND_ANCHORS.caldera.dx,
       y: 2.85,
-      z: 769,
-      rotationY: Math.PI / 2, // Membentang lurus Utara -> Selatan melintasi Danau Lahar [40, 749] -> [40, 789]
+      z: 769 + ISLAND_ANCHORS.caldera.dz,
+      rotationY: Math.PI / 2, // Membentang lurus Utara -> Selatan melintasi Danau Lahar
       length: 40,
       width: 9.0,
       scale: 1.0,
@@ -403,10 +711,10 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'bridge_caldera_sw',
       name: 'Caldera SW Volcanic Chain Bridge',
       nameId: 'Jembatan Rantai Vulkanik Barat Daya',
-      x: -97,
+      x: -97 + ISLAND_ANCHORS.caldera.dx,
       y: 3.10,
-      z: 873,
-      rotationY: 0.3218, // Vektor [-112, 878] -> [-82, 868] di luar tebing barat kaldera
+      z: 873 + ISLAND_ANCHORS.caldera.dz,
+      rotationY: 0.3218, // Vektor di luar tebing barat kaldera
       length: 34,
       width: 4.6,
       scale: 1.0,
@@ -416,10 +724,10 @@ export const WORLD_LAYOUT_CONFIG: WorldLayoutConfig = {
       id: 'bridge_caldera_nw',
       name: 'Caldera NW Volcanic Chain Bridge',
       nameId: 'Jembatan Rantai Vulkanik Barat Laut',
-      x: -87,
+      x: -87 + ISLAND_ANCHORS.caldera.dx,
       y: 3.10,
-      z: 790,
-      rotationY: -0.3218, // Vektor [-102, 785] -> [-72, 795] di luar tebing barat laut kaldera
+      z: 790 + ISLAND_ANCHORS.caldera.dz,
+      rotationY: -0.3218, // Vektor di luar tebing barat laut kaldera
       length: 34,
       width: 4.6,
       scale: 1.0,
@@ -561,9 +869,9 @@ export const BOSS_SAFE_ENTRANCES: Record<'boss_dragonfang' | 'boss_titan' | 'bos
     bossId: 'boss_dragonfang',
     presetId: 'ignis',
     waypointId: 'wp_dragoncaldera',
-    label: 'Gerbang Luar Jembatan Obsidian Kaldera [40, 738]',
-    x: 40,
-    z: 738,
+    label: `Gerbang Luar Jembatan Obsidian Kaldera [${40 + ISLAND_ANCHORS.caldera.dx}, ${738 + ISLAND_ANCHORS.caldera.dz}]`,
+    x: 40 + ISLAND_ANCHORS.caldera.dx,
+    z: 738 + ISLAND_ANCHORS.caldera.dz,
     rotationY: 0, // Facing South straight across Obsidian Bridge toward Ignis
   },
   boss_titan: {

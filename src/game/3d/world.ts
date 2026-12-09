@@ -95,13 +95,25 @@ import {
   createSandVortexSwirlMesh,
   createMedievalTownhouseMesh,
   createDesertDomeHouseMesh,
+  createElemroneSpireTowerMesh,
+  createDrevonRedGatehouseMesh,
+  createVolcanicLavaPoolMesh,
 } from './models';
 import { InteriorManager, EntrancePortalConfig } from './interiorSystem';
 import { buildWorldRoadNetwork, isPointOnRoad } from '../RoadSystem';
 import { checkFrameBudget, yieldIfBudgetExceeded, yieldToChrome, cooperativeYield, hardYield } from './frameBudget';
 import { SpatialLookupGrid } from './spatialGrid';
-import { BRIDGE_CONFIGS, isStrictLandForProps, WATER_LEVEL, distToSegment, getDistanceToNearestRoad } from './worldData';
-import { getLandmarkLayout } from './worldLayoutConfig';
+import {
+  BRIDGE_CONFIGS,
+  isStrictLandForProps,
+  WATER_LEVEL,
+  WORLD_BOUNDS,
+  WORLD_WIDTH,
+  WORLD_HEIGHT,
+  distToSegment,
+  getDistanceToNearestRoad,
+} from './worldData';
+import { getLandmarkLayout, ISLAND_ANCHORS } from './worldLayoutConfig';
 import { SmoothLoadScheduler, yieldToMain } from '../utils/asyncLoader';
 import type { WorldCachePayload } from '../storage/worldCacheManager';
 import { getCachedOrBuildPbrTexture } from './pbrMaterials';
@@ -660,7 +672,7 @@ export async function buildHarbor(
   // ==========================================
   let oceanMesh = waterSystem?.getOceanPrimaryMesh() ?? null;
   if (!oceanMesh) {
-    const oceanGeo = new THREE.PlaneGeometry(3600, 3200, 32, 32);
+    const oceanGeo = new THREE.PlaneGeometry(WORLD_WIDTH + 900, WORLD_HEIGHT + 900, 32, 32);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = new THREE.MeshStandardMaterial({
       color: 0x0096c7,
@@ -670,7 +682,11 @@ export async function buildHarbor(
       opacity: 0.82,
     });
     oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-    oceanMesh.position.set(-100, -0.25, -125);
+    oceanMesh.position.set(
+      (WORLD_BOUNDS.minX + WORLD_BOUNDS.maxX) * 0.5,
+      -0.25,
+      (WORLD_BOUNDS.minZ + WORLD_BOUNDS.maxZ) * 0.5
+    );
     scene.add(oceanMesh);
   }
 
@@ -3044,7 +3060,8 @@ export async function buildDragonCaldera(
   pointLights: THREE.PointLight[],
   onProgress?: (percent: number, statusText: string) => void,
   chestParent?: THREE.Object3D,
-  archipelagoParent?: THREE.Object3D
+  archipelagoParent?: THREE.Object3D,
+  islandZoneGroupsOut?: WorldZoneGroup[]
 ): Promise<{
   chests: WorldObjects['chests'];
   lavaSurfaceMat?: THREE.MeshStandardMaterial;
@@ -3060,7 +3077,10 @@ export async function buildDragonCaldera(
   };
 
   await hardYield();
-  const dragonArenaCenter = { x: 40, z: 840 };
+  const cal = ISLAND_ANCHORS.caldera;
+  const calDx = cal.dx;
+  const calDz = cal.dz;
+  const dragonArenaCenter = { x: cal.x, z: cal.z };
   const dragonArenaBaseY = 2.50;
 
   // ============================================================================
@@ -3391,15 +3411,15 @@ export async function buildDragonCaldera(
   basaltInstMesh.computeBoundingSphere();
   scene.add(basaltInstMesh);
 
-  // Jalan Batu Hitam Pendek dari Dermaga Utara [40, 722] menuju Kepala Jembatan Obsidian [40, 749]
+  // Jalan Batu Hitam Pendek dari Dermaga Utara menuju Kepala Jembatan Obsidian
   const northRoadSlab = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.28, 22.0), basaltPlatformMat);
-  northRoadSlab.position.set(40, 2.38, 738);
+  northRoadSlab.position.set(cal.x, 2.38, 738 + calDz);
   northRoadSlab.receiveShadow = true;
   northRoadSlab.userData.walkableSurface = true;
   scene.add(northRoadSlab);
   registerWalkableSurface(northRoadSlab, { label: 'Jalan Batu Gerbang Kaldera Utara' });
 
-  // F. Dermaga Kayu Hangus di Teluk Utara Pulau [40, 716] (Titik Labuh Kapal menuju Jembatan Obsidian)
+  // F. Dermaga Kayu Hangus di Teluk Utara Pulau (Titik Labuh Kapal menuju Jembatan Obsidian)
   const charredDockMat = new THREE.MeshStandardMaterial({
     color: 0x27272a,
     roughness: 0.9,
@@ -3407,15 +3427,15 @@ export async function buildDragonCaldera(
     flatShading: true,
   });
   const dockPier = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.45, 18.0), charredDockMat);
-  dockPier.position.set(40, 0.55, 716);
+  dockPier.position.set(cal.x, 0.55, 716 + calDz);
   dockPier.userData.walkableSurface = true;
   scene.add(dockPier);
   registerWalkableSurface(dockPier, { label: 'Dermaga Kayu Hangus Kaldera' });
 
-  // Tangga miring penghubung halus dari jalan batu kaldera (y=2.52, z=727) turun ke dermaga hangus (y=0.78, z=724.5)
+  // Tangga miring penghubung halus dari jalan batu kaldera turun ke dermaga hangus
   const dockRoadBridgeGeo = new THREE.BoxGeometry(5.6, 0.34, 4.4);
   const dockRoadBridge = new THREE.Mesh(dockRoadBridgeGeo, charredDockMat);
-  dockRoadBridge.position.set(40, 1.56, 725.8);
+  dockRoadBridge.position.set(cal.x, 1.56, 725.8 + calDz);
   dockRoadBridge.rotation.x = -Math.atan2(1.74, 3.6);
   dockRoadBridge.userData.walkableSurface = true;
   scene.add(dockRoadBridge);
@@ -3426,13 +3446,13 @@ export async function buildDragonCaldera(
   dockPileMesh.userData.nonWalkable = true;
   let pileIdx = 0;
   const pileDummy = new THREE.Object3D();
-  for (let pz = 709; pz <= 723; pz += 4.5) {
+  for (let pz = 709 + calDz; pz <= 723 + calDz; pz += 4.5) {
     await checkCalderaYield();
-    pileDummy.position.set(36.8, -1.2, pz);
+    pileDummy.position.set(cal.x - 3.2, -1.2, pz);
     pileDummy.updateMatrix();
     dockPileMesh.setMatrixAt(pileIdx++, pileDummy.matrix);
 
-    pileDummy.position.set(43.2, -1.2, pz);
+    pileDummy.position.set(cal.x + 3.2, -1.2, pz);
     pileDummy.updateMatrix();
     dockPileMesh.setMatrixAt(pileIdx++, pileDummy.matrix);
   }
@@ -3441,28 +3461,41 @@ export async function buildDragonCaldera(
   dockPileMesh.computeBoundingSphere();
   scene.add(dockPileMesh);
   colliders.push(
-    { type: 'box', minX: 36.5, maxX: 37.0, minZ: 707, maxZ: 725, label: 'Tepi Barat Dermaga Kayu Hangus' },
-    { type: 'box', minX: 43.0, maxX: 43.5, minZ: 707, maxZ: 725, label: 'Tepi Timur Dermaga Kayu Hangus' }
+    { type: 'box', minX: cal.x - 3.5, maxX: cal.x - 3.0, minZ: 707 + calDz, maxZ: 725 + calDz, label: 'Tepi Barat Dermaga Kayu Hangus' },
+    { type: 'box', minX: cal.x + 3.0, maxX: cal.x + 3.5, minZ: 707 + calDz, maxZ: 725 + calDz, label: 'Tepi Timur Dermaga Kayu Hangus' }
   );
 
-  // H. Lingkungan Pulau Satelit Barat Daya [-138, 892]
+  // H. Lingkungan Pulau Satelit Barat Daya
+  const swSatX = -138 + calDx;
+  const swSatZ = 892 + calDz;
   const swRock = createVolcanicBasaltRockMesh(2.2);
-  swRock.position.set(-138, 6.50, 892);
+  swRock.position.set(swSatX, 6.50, swSatZ);
   scene.add(swRock);
-  colliders.push({ type: 'circle', x: -138, z: 892, radius: 2.8, label: 'Puncak Satelit Vulkanik Barat Daya' });
+  colliders.push({ type: 'circle', x: swSatX, z: swSatZ, radius: 2.8, label: 'Puncak Satelit Vulkanik Barat Daya' });
 
-  // I. Lingkungan Pulau Satelit Barat Laut [-128, 772]
+  // I. Lingkungan Pulau Satelit Barat Laut
+  const nwSatX = -128 + calDx;
+  const nwSatZ = 772 + calDz;
   const nwSpire = createVolcanicPillarMesh();
-  nwSpire.position.set(-128, 5.50, 772);
+  nwSpire.position.set(nwSatX, 5.50, nwSatZ);
   scene.add(nwSpire);
-  colliders.push({ type: 'circle', x: -128, z: 772, radius: 2.2, label: 'Pilar Obsidian Satelit Barat Laut' });
+  colliders.push({ type: 'circle', x: nwSatX, z: nwSatZ, radius: 2.2, label: 'Pilar Obsidian Satelit Barat Laut' });
 
   // ============================================================================
-  // 2. KEPULAUAN PERANTARA SELATAN & BARAT (ARCHIPELAGO PHASE 1)
+  // 2. KEPULAUAN PERANTARA SELATAN & BARAT (RELOKASI ATOMIK) + 6 WILAYAH BARU
   // ============================================================================
   const archTarget = archipelagoParent ?? scene;
+  const addIslandZone = (id: string, cx: number, cz: number, radius: number): THREE.Group => {
+    const g = new THREE.Group();
+    g.name = `Zone_${id}`;
+    archTarget.add(g);
+    islandZoneGroupsOut?.push({ id, group: g, centerX: cx, centerZ: cz, radius });
+    return g;
+  };
 
-  // 1. Pulau Mercusuar & Karang Pelaut [-220, 460]
+  // 1. Pulau Mercusuar & Karang Pelaut (House Werner)
+  const lhAnchor = ISLAND_ANCHORS.lighthouse_island;
+  const lhZone = addIslandZone('island_lighthouse', lhAnchor.x, lhAnchor.z, 105);
   const lighthouseGroup = new THREE.Group();
   lighthouseGroup.name = 'LighthouseIsland';
 
@@ -3501,62 +3534,360 @@ export async function buildDragonCaldera(
   lighthouseGroup.add(lhLight);
   pointLights.push(lhLight);
 
-  lighthouseGroup.position.set(-220, 6.20, 460);
-  archTarget.add(lighthouseGroup);
-  colliders.push({ type: 'circle', x: -220, z: 460, radius: 3.8, label: 'Menara Mercusuar Karang Pelaut' });
+  lighthouseGroup.position.set(lhAnchor.x, 6.20, lhAnchor.z);
+  lhZone.add(lighthouseGroup);
+  colliders.push({ type: 'circle', x: lhAnchor.x, z: lhAnchor.z, radius: 3.8, label: 'Menara Mercusuar Karang Pelaut' });
 
-  // Dermaga Singgah di Sisi Timur Pulau Mercusuar [-188, 460]
-  const lhShoreY = getTerrainHeight(-193.5, 460);
+  // Dermaga Singgah di Sisi Timur Pulau Mercusuar (relokasi atomik via dx/dz)
+  const lhShoreX = -193.5 + lhAnchor.dx;
+  const lhDockZ = lhAnchor.z;
+  const lhShoreY = getTerrainHeight(lhShoreX, lhDockZ);
   const lhRampRise = Math.max(0.35, 1.88 - lhShoreY);
   const lhRamp = createDockStairRampMesh(4.0, 6.2, lhRampRise);
-  lhRamp.position.set(-193.8, lhShoreY - 0.04, 460);
+  lhRamp.position.set(-193.8 + lhAnchor.dx, lhShoreY - 0.04, lhDockZ);
   lhRamp.rotation.y = Math.PI / 2;
-  archTarget.add(lhRamp);
+  lhZone.add(lhRamp);
   registerWalkableSurface(lhRamp, { label: 'Tangga Dermaga Pulau Mercusuar' });
 
   const lhDock = createPierDockMesh({ length: 14.0, width: 4.2, pileDepth: 7.2, hasMooringBollards: true });
-  lhDock.position.set(-188, -0.35, 460);
+  lhDock.position.set(-188 + lhAnchor.dx, -0.35, lhDockZ);
   lhDock.rotation.y = Math.PI / 2;
-  archTarget.add(lhDock);
+  lhZone.add(lhDock);
   registerWalkableSurface(lhDock, { label: 'Dermaga Pulau Mercusuar' });
   colliders.push(
-    { type: 'box', minX: -195, maxX: -181, minZ: 457.6, maxZ: 458.1, label: 'Tepi Utara Dermaga Mercusuar' },
-    { type: 'box', minX: -195, maxX: -181, minZ: 461.9, maxZ: 462.4, label: 'Tepi Selatan Dermaga Mercusuar' }
+    { type: 'box', minX: -195 + lhAnchor.dx, maxX: -181 + lhAnchor.dx, minZ: lhDockZ - 2.4, maxZ: lhDockZ - 1.9, label: 'Tepi Utara Dermaga Mercusuar' },
+    { type: 'box', minX: -195 + lhAnchor.dx, maxX: -181 + lhAnchor.dx, minZ: lhDockZ + 1.9, maxZ: lhDockZ + 2.4, label: 'Tepi Selatan Dermaga Mercusuar' }
   );
 
   // Rumpun Palem di Pulau Mercusuar
   const lhPalm1 = createDesertPalmMesh();
-  lhPalm1.position.set(-214, getTerrainHeight(-214, 452), 452);
-  archTarget.add(lhPalm1);
+  const lhP1X = lhAnchor.x + 6;
+  const lhP1Z = lhAnchor.z - 8;
+  lhPalm1.position.set(lhP1X, getTerrainHeight(lhP1X, lhP1Z), lhP1Z);
+  lhZone.add(lhPalm1);
   const lhPalm2 = createDesertPalmMesh();
-  lhPalm2.position.set(-226, getTerrainHeight(-226, 468), 468);
-  archTarget.add(lhPalm2);
+  const lhP2X = lhAnchor.x - 6;
+  const lhP2Z = lhAnchor.z + 8;
+  lhPalm2.position.set(lhP2X, getTerrainHeight(lhP2X, lhP2Z), lhP2Z);
+  lhZone.add(lhPalm2);
 
-  // 2. Pulau Reruntuhan Bajak Laut [-520, 620]
-  // Bangkai kapal karam di teluk bulan sabit [-490, 620]
+  // 2. Pulau Reruntuhan Bajak Laut (relokasi atomik via ISLAND_ANCHORS)
+  const pirAnchor = ISLAND_ANCHORS.pirate_island;
+  const pirZone = addIslandZone('island_pirate', pirAnchor.x, pirAnchor.z, 115);
+  const pirWreckX = pirAnchor.x + 30;
+  const pirWreckZ = pirAnchor.z;
   const pirateWreck = createShipwreckMesh();
-  pirateWreck.position.set(-490, 0.40, 620);
+  pirateWreck.position.set(pirWreckX, getTerrainHeight(pirWreckX, pirWreckZ), pirWreckZ);
   pirateWreck.rotation.y = 0.65;
   pirateWreck.rotation.z = 0.22; // Kandas miring di pasir
-  archTarget.add(pirateWreck);
-  colliders.push({ type: 'box', minX: -497, maxX: -483, minZ: 613, maxZ: 627, label: 'Bangkai Kapal Bajak Laut' });
+  pirZone.add(pirateWreck);
+  colliders.push({
+    type: 'box',
+    minX: pirWreckX - 7,
+    maxX: pirWreckX + 7,
+    minZ: pirWreckZ - 7,
+    maxZ: pirWreckZ + 7,
+    label: 'Bangkai Kapal Bajak Laut',
+  });
 
   // Perkemahan Bajak Laut di Tepi Teluk
+  const pirCampX = pirAnchor.x + 18;
+  const pirCampZ = pirAnchor.z + 4;
   const pirateCampfire = createBonfireMesh();
-  pirateCampfire.position.set(-502, getTerrainHeight(-502, 624), 624);
-  archTarget.add(pirateCampfire);
+  pirateCampfire.position.set(pirCampX, getTerrainHeight(pirCampX, pirCampZ), pirCampZ);
+  pirZone.add(pirateCampfire);
 
   const barrel1 = createBarrelMesh();
-  barrel1.position.set(-504, getTerrainHeight(-504, 622), 622);
-  archTarget.add(barrel1);
+  const pirBarX = pirAnchor.x + 16;
+  const pirBarZ = pirAnchor.z + 2;
+  barrel1.position.set(pirBarX, getTerrainHeight(pirBarX, pirBarZ), pirBarZ);
+  pirZone.add(barrel1);
 
-  // 3. Pulau Karang Terjal [-780, 280]
-  // Gugusan pilar karang alami & gerbang batu di samudra barat
+  // 3. Pulau Karang Terjal (relokasi atomik via ISLAND_ANCHORS)
+  const reefAnchor = ISLAND_ANCHORS.rocky_reef_island;
+  const reefZone = addIslandZone('island_reef', reefAnchor.x, reefAnchor.z, 105);
   const reefArch = createAncientArchMesh();
-  reefArch.position.set(-780, getTerrainHeight(-780, 280), 280);
+  reefArch.position.set(reefAnchor.x, getTerrainHeight(reefAnchor.x, reefAnchor.z), reefAnchor.z);
   reefArch.scale.set(1.5, 1.8, 1.5);
-  archTarget.add(reefArch);
-  colliders.push({ type: 'circle', x: -780, z: 280, radius: 4.5, label: 'Gerbang Karang Terjal Samudra Barat' });
+  reefZone.add(reefArch);
+  colliders.push({ type: 'circle', x: reefAnchor.x, z: reefAnchor.z, radius: 4.5, label: 'Gerbang Karang Terjal Samudra Barat' });
+
+  // ============================================================================
+  // 2B. LANDMARK IKONIK 6 WILAYAH BARU + 4 SUB-WILAYAH BENUA BARAT DAYA (FASE 5B)
+  // Semua koordinat diturunkan relatif dari ISLAND_ANCHORS & dikunci ke getTerrainHeight(x, z)
+  // ============================================================================
+  const placeOnTerrain = (
+    zone: THREE.Group,
+    mesh: THREE.Object3D,
+    x: number,
+    z: number,
+    rotY = 0,
+    scale = 1,
+    dy = 0
+  ) => {
+    const gy = getTerrainHeight(x, z);
+    mesh.position.set(x, gy + dy, z);
+    if (rotY !== 0) mesh.rotation.y = rotY;
+    if (scale !== 1) mesh.scale.setScalar(scale);
+    zone.add(mesh);
+    return gy + dy;
+  };
+
+  // (a) Drevon Walls (Benua Barat Daya Utara — Tembok batu & gerbang benteng beratap merah)
+  const drev = ISLAND_ANCHORS.drevon_walls;
+  const drevZone = addIslandZone('island_sw_drevon', drev.x, drev.z, 145);
+  const drevKeep = createFortressKeepMesh();
+  // Tambah mahkota atap genteng merah pada keep utama Drevon
+  const drevKeepCap = new THREE.Mesh(
+    new THREE.ConeGeometry(6.6, 3.6, 4),
+    new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.72, flatShading: true })
+  );
+  drevKeepCap.position.y = 10.6;
+  drevKeepCap.rotation.y = Math.PI / 4;
+  drevKeepCap.scale.set(1.22, 1.0, 1.02);
+  drevKeep.add(drevKeepCap);
+  placeOnTerrain(drevZone, drevKeep, drev.x, drev.z - 14);
+  placeOnTerrain(drevZone, createDrevonRedGatehouseMesh(), drev.x, drev.z + 16);
+  placeOnTerrain(drevZone, createFortressWallMesh(22), drev.x - 16, drev.z + 16);
+  placeOnTerrain(drevZone, createFortressWallMesh(22), drev.x + 16, drev.z + 16);
+  placeOnTerrain(drevZone, createFortressWatchtowerMesh(), drev.x - 27, drev.z + 16);
+  placeOnTerrain(drevZone, createFortressWatchtowerMesh(), drev.x + 27, drev.z + 16);
+  placeOnTerrain(drevZone, createBarracksMesh(), drev.x - 14, drev.z - 2, Math.PI * 0.5);
+  placeOnTerrain(drevZone, createTrainingDummyMesh(), drev.x + 12, drev.z + 1);
+  placeOnTerrain(drevZone, createWeaponRackMesh(), drev.x + 15, drev.z - 3, -0.4);
+  colliders.push(
+    { type: 'circle', x: drev.x, z: drev.z - 14, radius: 6.2, label: 'Kastil Drevon Walls' },
+    { type: 'circle', x: drev.x - 14, z: drev.z - 2, radius: 4.8, label: 'Barak Penjaga Drevon' },
+    { type: 'box', minX: drev.x - 28, maxX: drev.x - 5, minZ: drev.z + 14.4, maxZ: drev.z + 17.6, label: 'Tembok Barat Drevon Walls' },
+    { type: 'box', minX: drev.x + 5, maxX: drev.x + 28, minZ: drev.z + 14.4, maxZ: drev.z + 17.6, label: 'Tembok Timur Drevon Walls' }
+  );
+
+  // (b) Feeders Inn (Benua Barat Daya Teluk Timur — Penginapan kayu tepi dermaga & perahu sandar)
+  const feeders = ISLAND_ANCHORS.feeders_inn;
+  const feedersZone = addIslandZone('island_sw_feeders', feeders.x + 40, feeders.z, 155);
+  placeOnTerrain(feedersZone, createTavernMesh(), feeders.x - 10, feeders.z - 4, Math.PI * 0.5);
+  placeOnTerrain(feedersZone, createBlacksmithMesh(), feeders.x - 18, feeders.z + 16, Math.PI * 0.25);
+  placeOnTerrain(feedersZone, createVillageHouseMesh(), feeders.x + 8, feeders.z + 14, -Math.PI * 0.4);
+  placeOnTerrain(feedersZone, createBonfireMesh(), feeders.x + 2, feeders.z + 4);
+  placeOnTerrain(feedersZone, createStreetLampMesh(), feeders.x + 6, feeders.z - 5);
+  placeOnTerrain(feedersZone, createBarrelMesh(), feeders.x + 4, feeders.z + 10);
+  placeOnTerrain(feedersZone, createBarrelMesh(), feeders.x + 5.5, feeders.z + 11.2);
+  const feedersBoardwalk = createDockShorelineBoardwalkMesh(14, 3.6);
+  const fwBx = feeders.x + 104;
+  const fwBz = feeders.z;
+  const fwBy = Math.max(WATER_LEVEL + 0.55, getTerrainHeight(fwBx, fwBz));
+  feedersBoardwalk.position.set(fwBx, fwBy, fwBz);
+  feedersBoardwalk.rotation.y = Math.PI / 2;
+  feedersZone.add(feedersBoardwalk);
+  registerWalkableSurface(feedersBoardwalk, { label: 'Pelataran Kayu Teluk Feeders Inn' });
+  const feedersBoat = createBoatMesh();
+  feedersBoat.position.set(feeders.x + 135, WATER_LEVEL + 0.08, feeders.z - 5);
+  feedersBoat.rotation.y = -0.35;
+  feedersZone.add(feedersBoat);
+  colliders.push(
+    { type: 'circle', x: feeders.x - 10, z: feeders.z - 4, radius: 5.5, label: 'Penginapan Feeders Inn' },
+    { type: 'circle', x: feeders.x - 18, z: feeders.z + 16, radius: 4.5, label: 'Bengkel Teluk Feeders' },
+    { type: 'circle', x: feeders.x + 8, z: feeders.z + 14, radius: 4.0, label: 'Rumah Pelaut Feeders' }
+  );
+
+  // (c) Elemrone (Benua Barat Daya Pesisir Barat Daya — Kota pesisir menara putih berkubah hijau-emas)
+  const elem = ISLAND_ANCHORS.elemrone;
+  const elemZone = addIslandZone('island_sw_elemrone', elem.x, elem.z + 40, 210);
+  const elemPlaza = createCircularPlazaMesh(22, 6.5);
+  placeOnTerrain(elemZone, elemPlaza, elem.x, elem.z);
+  registerWalkableSurface(elemPlaza, { label: 'Alun-Alun Kota Elemrone' });
+  // Menara Utama Pusat & 4 Menara Putih Berkubah Hijau-Emas mengitari kota pesisir
+  placeOnTerrain(elemZone, createElemroneSpireTowerMesh(1.38), elem.x, elem.z - 20);
+  placeOnTerrain(elemZone, createElemroneSpireTowerMesh(1.08), elem.x - 19, elem.z - 11);
+  placeOnTerrain(elemZone, createElemroneSpireTowerMesh(1.08), elem.x + 19, elem.z - 11);
+  placeOnTerrain(elemZone, createElemroneSpireTowerMesh(0.95), elem.x - 20, elem.z + 14);
+  placeOnTerrain(elemZone, createElemroneSpireTowerMesh(0.95), elem.x + 18, elem.z + 13);
+  placeOnTerrain(elemZone, createMedievalTownhouseMesh(), elem.x - 15, elem.z + 1, Math.PI * 0.45);
+  placeOnTerrain(elemZone, createVillageHouseMesh(), elem.x + 15, elem.z + 1, -Math.PI * 0.45);
+  placeOnTerrain(elemZone, createMarketStallMesh(0x10b981), elem.x - 7, elem.z + 14);
+  placeOnTerrain(elemZone, createMarketStallMesh(0xd97706), elem.x + 7, elem.z + 14);
+  placeOnTerrain(elemZone, createStreetLampMesh(), elem.x - 10, elem.z - 8);
+  placeOnTerrain(elemZone, createStreetLampMesh(), elem.x + 10, elem.z - 8);
+  const elemBoat = createBoatMesh();
+  elemBoat.position.set(elem.x + 100, WATER_LEVEL + 0.08, elem.z + 295);
+  elemBoat.rotation.y = 0.55;
+  elemZone.add(elemBoat);
+  colliders.push(
+    { type: 'circle', x: elem.x, z: elem.z - 20, radius: 5.2, label: 'Menara Kubah Agung Elemrone' },
+    { type: 'circle', x: elem.x - 19, z: elem.z - 11, radius: 4.0, label: 'Menara Barat Laut Elemrone' },
+    { type: 'circle', x: elem.x + 19, z: elem.z - 11, radius: 4.0, label: 'Menara Timur Laut Elemrone' },
+    { type: 'circle', x: elem.x - 15, z: elem.z + 1, radius: 4.2, label: 'Rumah Kota Elemrone' },
+    { type: 'circle', x: elem.x + 15, z: elem.z + 1, radius: 4.0, label: 'Balai Pesisir Elemrone' }
+  );
+
+  // (d) Cobblers Way (Benua Barat Daya Selatan — Jalan berbatu melintasi perbukitan & rumah pedesaan)
+  const cobb = ISLAND_ANCHORS.cobblers_way;
+  const cobbZone = addIslandZone('island_sw_cobblers', cobb.x, cobb.z, 165);
+  const cobbRoadPoints: Array<[number, number]> = [
+    [cobb.x - 18, cobb.z - 90],
+    [cobb.x - 10, cobb.z - 62],
+    [cobb.x - 2, cobb.z - 32],
+    [cobb.x, cobb.z],
+    [cobb.x + 6, cobb.z + 28],
+    [cobb.x + 12, cobb.z + 55],
+  ];
+  const cobbRoad = createStoneRoadRibbonMesh(cobbRoadPoints, 4.2, getTerrainHeight, 0x9c8f7d, 0x574c41);
+  cobbZone.add(cobbRoad);
+  placeOnTerrain(cobbZone, createVillageArchMesh('COBBLERS WAY'), cobb.x - 2, cobb.z - 30);
+  placeOnTerrain(cobbZone, createVillageHouseMesh(), cobb.x - 14, cobb.z - 36, Math.PI * 0.42);
+  placeOnTerrain(cobbZone, createVillageHouseMesh(), cobb.x + 14, cobb.z - 16, -Math.PI * 0.55);
+  placeOnTerrain(cobbZone, createVillageHouseMesh(), cobb.x - 12, cobb.z + 16, Math.PI * 0.38);
+  placeOnTerrain(cobbZone, createVillageHouseMesh(), cobb.x + 15, cobb.z + 32, -Math.PI * 0.48);
+  placeOnTerrain(cobbZone, createMarketStallMesh(0x84cc16), cobb.x + 10, cobb.z + 4);
+  placeOnTerrain(cobbZone, createBonfireMesh(), cobb.x - 8, cobb.z - 8);
+  placeOnTerrain(cobbZone, createBarrelMesh(), cobb.x - 10, cobb.z - 5);
+  placeOnTerrain(cobbZone, createStreetLampMesh(), cobb.x + 4, cobb.z - 16);
+  colliders.push(
+    { type: 'circle', x: cobb.x - 14, z: cobb.z - 36, radius: 4.0, label: 'Pondok Utara Cobblers Way' },
+    { type: 'circle', x: cobb.x + 14, z: cobb.z - 16, radius: 4.0, label: 'Pondok Timur Cobblers Way' },
+    { type: 'circle', x: cobb.x - 12, z: cobb.z + 16, radius: 4.0, label: 'Pondok Barat Cobblers Way' },
+    { type: 'circle', x: cobb.x + 15, z: cobb.z + 32, radius: 4.0, label: 'Pondok Selatan Cobblers Way' }
+  );
+
+  // (e) Fortund Keep (Barat Laut — Kastil benteng besar, jembatan batu barat, & pelabuhan kecil selatan)
+  const fkAnchor = ISLAND_ANCHORS.fortund_keep;
+  const fkZone = addIslandZone('island_fortund', fkAnchor.x - 10, fkAnchor.z - 30, 270);
+  const fkCitadelX = fkAnchor.x + 120; // -2120
+  const fkCitadelZ = fkAnchor.z - 115; // -1015
+  placeOnTerrain(fkZone, createFortressKeepMesh(), fkCitadelX, fkCitadelZ, 0, 1.2);
+  placeOnTerrain(fkZone, createDrevonRedGatehouseMesh(), fkCitadelX, fkCitadelZ + 25);
+  placeOnTerrain(fkZone, createFortressWatchtowerMesh(), fkCitadelX - 24, fkCitadelZ + 4);
+  placeOnTerrain(fkZone, createFortressWatchtowerMesh(), fkCitadelX + 24, fkCitadelZ + 4);
+  placeOnTerrain(fkZone, createFortressWallMesh(22), fkCitadelX - 18, fkCitadelZ + 22);
+  placeOnTerrain(fkZone, createFortressWallMesh(22), fkCitadelX + 18, fkCitadelZ + 22);
+  placeOnTerrain(fkZone, createBarracksMesh(), fkCitadelX + 16, fkCitadelZ - 12, -Math.PI * 0.5);
+  placeOnTerrain(fkZone, createTrainingDummyMesh(), fkCitadelX - 13, fkCitadelZ + 12);
+
+  // Jembatan Batu Penghubung di sisi barat Fortund Keep (menghubungkan semenanjung barat ke bukit kastil)
+  const fkBridgeX = fkAnchor.x - 135; // -2375
+  const fkBridgeZ = fkAnchor.z - 90;  // -990
+  const fkLeftY = getTerrainHeight(fkBridgeX - 18, fkBridgeZ);
+  const fkRightY = getTerrainHeight(fkBridgeX + 18, fkBridgeZ);
+  const fkDeckY = Math.max(fkLeftY, fkRightY) + 0.35;
+  const fkBridge = createStoneArchBridgeMesh(34, 5.2, 8.0, {
+    leftBankDropY: Math.max(-2.2, Math.min(0.05, fkLeftY - fkDeckY)),
+    rightBankDropY: Math.max(-2.2, Math.min(0.05, fkRightY - fkDeckY)),
+    rampLength: 4.5,
+  });
+  fkBridge.position.set(fkBridgeX, fkDeckY, fkBridgeZ);
+  fkZone.add(fkBridge);
+  registerWalkableSurface(fkBridge, { label: 'Jembatan Batu Barat Fortund Keep' });
+
+  // Pelabuhan kecil di sisi selatan Fortund Keep
+  const fkHarborX = fkAnchor.x + 10;  // -2230
+  const fkHarborZ = fkAnchor.z - 24;  // -924
+  placeOnTerrain(fkZone, createVillageHouseMesh(), fkHarborX, fkHarborZ);
+  placeOnTerrain(fkZone, createVillageHouseMesh(), fkHarborX - 14, fkHarborZ + 4, Math.PI * 0.3);
+  placeOnTerrain(fkZone, createStreetLampMesh(), fkHarborX + 7, fkHarborZ + 8);
+  placeOnTerrain(fkZone, createBarrelMesh(), fkHarborX + 6, fkHarborZ + 10);
+  const fkBoat = createBoatMesh();
+  fkBoat.position.set(fkAnchor.x + 25, WATER_LEVEL + 0.08, fkAnchor.z + 40);
+  fkBoat.rotation.y = 0.25;
+  fkZone.add(fkBoat);
+  colliders.push(
+    { type: 'circle', x: fkCitadelX, z: fkCitadelZ, radius: 9.2, label: 'Kastil Utama Fortund Keep' },
+    { type: 'circle', x: fkHarborX, z: fkHarborZ, radius: 4.2, label: 'Rumah Pelabuhan Fortund' },
+    { type: 'circle', x: fkHarborX - 14, z: fkHarborZ + 4, radius: 4.0, label: 'Pos Nelayan Fortund' }
+  );
+
+  // (f) Lamanglo (Utara — Reruntuhan batu merah karat & pos perkemahan pemburu)
+  const lam = ISLAND_ANCHORS.lamanglo;
+  const lamZone = addIslandZone('island_lamanglo', lam.x, lam.z, 145);
+  const { group: lamMono } = createCrystalMonolithMesh();
+  placeOnTerrain(lamZone, lamMono, lam.x, lam.z);
+  placeOnTerrain(lamZone, createAncientArchMesh(), lam.x + 14, lam.z + 8, 0.35);
+  placeOnTerrain(lamZone, createCrackedSandstoneObeliskMesh(), lam.x - 14, lam.z - 12, 0.2);
+  placeOnTerrain(lamZone, createCrackedSandstoneObeliskMesh(), lam.x + 18, lam.z - 14, -0.5);
+  placeOnTerrain(lamZone, createAncientPillarMesh(), lam.x + 9, lam.z - 16);
+  placeOnTerrain(lamZone, createAncientPillarMesh(), lam.x - 6, lam.z - 16);
+  // Pos Perkemahan Pemburu Lamanglo
+  placeOnTerrain(lamZone, createDesertTentMesh(0x9a3412), lam.x - 16, lam.z + 14, 0.45);
+  placeOnTerrain(lamZone, createDesertTentMesh(0x7c2d12), lam.x - 24, lam.z + 5, 1.1);
+  placeOnTerrain(lamZone, createBonfireMesh(), lam.x - 12, lam.z + 9);
+  placeOnTerrain(lamZone, createArcheryTargetMesh(), lam.x - 21, lam.z + 18, -0.6);
+  placeOnTerrain(lamZone, createWeaponRackMesh(), lam.x - 19, lam.z + 10, 0.3);
+  placeOnTerrain(lamZone, createBarrelMesh(), lam.x - 14, lam.z + 6);
+  colliders.push(
+    { type: 'circle', x: lam.x, z: lam.z, radius: 3.5, label: 'Monolit Karat Lamanglo' },
+    { type: 'circle', x: lam.x - 16, z: lam.z + 14, radius: 3.2, label: 'Tenda Pemburu Lamanglo' }
+  );
+
+  // (g) Pulau Benteng Timur Laut (Tembok benteng memanjang di punggung bukit, menara pengawas & dermaga barat)
+  const nef = ISLAND_ANCHORS.ne_fortress_island;
+  const nefZone = addIslandZone('island_ne_fortress', nef.x, nef.z + 20, 265);
+  placeOnTerrain(nefZone, createFortressKeepMesh(), nef.x - 10, nef.z + 25, -Math.PI * 0.5, 1.15);
+  placeOnTerrain(nefZone, createFortressWallMesh(26), nef.x - 12, nef.z - 80, Math.PI * 0.5);
+  placeOnTerrain(nefZone, createFortressWallMesh(26), nef.x - 12, nef.z - 15, Math.PI * 0.5);
+  placeOnTerrain(nefZone, createFortressWallMesh(24), nef.x - 8, nef.z + 55, Math.PI * 0.5);
+  placeOnTerrain(nefZone, createFortressWatchtowerMesh(), nef.x - 15, nef.z - 115);
+  placeOnTerrain(nefZone, createFortressWatchtowerMesh(), nef.x - 15, nef.z - 45);
+  placeOnTerrain(nefZone, createFortressWatchtowerMesh(), nef.x - 6, nef.z + 82);
+  placeOnTerrain(nefZone, createIceCrystalSpireMesh(), nef.x + 15, nef.z + 225, 0.4);
+  placeOnTerrain(nefZone, createIceCrystalSpireMesh(), nef.x + 36, nef.z + 236, -0.3, 0.85);
+  const nefPierBoard = createDockShorelineBoardwalkMesh(12, 3.4);
+  const nefPx = nef.x - 78;
+  const nefPz = nef.z + 170;
+  nefPierBoard.position.set(nefPx, Math.max(WATER_LEVEL + 0.55, getTerrainHeight(nefPx, nefPz)), nefPz);
+  nefPierBoard.rotation.y = -0.65;
+  nefZone.add(nefPierBoard);
+  registerWalkableSurface(nefPierBoard, { label: 'Pelataran Dermaga Barat Benteng Timur Laut' });
+  const nefBoat = createBoatMesh();
+  nefBoat.position.set(nef.x - 112, WATER_LEVEL + 0.08, nef.z + 200);
+  nefBoat.rotation.y = 0.8;
+  nefZone.add(nefBoat);
+  colliders.push(
+    { type: 'circle', x: nef.x - 10, z: nef.z + 25, radius: 8.5, label: 'Kastil Benteng Timur Laut' },
+    { type: 'circle', x: nef.x - 15, z: nef.z - 115, radius: 3.4, label: 'Menara Utara Benteng Timur Laut' },
+    { type: 'circle', x: nef.x - 6, z: nef.z + 82, radius: 3.4, label: 'Menara Selatan Benteng Timur Laut' }
+  );
+
+  // (h) Pulau Pos Timur / Dalger (Menara pengintai karang & peti suplai pelaut)
+  const dal = ISLAND_ANCHORS.dalger_outpost;
+  const dalZone = addIslandZone('island_dalger', dal.x, dal.z, 130);
+  placeOnTerrain(dalZone, createFortressWatchtowerMesh(), dal.x - 48, dal.z - 18, 0, 1.15);
+  placeOnTerrain(dalZone, createVillageHouseMesh(), dal.x - 34, dal.z - 22, Math.PI * 0.25);
+  placeOnTerrain(dalZone, createMarketStallMesh(0x0284c7), dal.x - 38, dal.z - 6);
+  placeOnTerrain(dalZone, createBonfireMesh(), dal.x - 54, dal.z - 10);
+  placeOnTerrain(dalZone, createBarrelMesh(), dal.x - 42, dal.z - 4);
+  placeOnTerrain(dalZone, createBarrelMesh(), dal.x - 43.5, dal.z - 5.2);
+  placeOnTerrain(dalZone, createBarrelMesh(), dal.x - 41.2, dal.z - 5.8);
+  const dalBoat = createBoatMesh();
+  dalBoat.position.set(dal.x - 105, WATER_LEVEL + 0.08, dal.z + 2);
+  dalBoat.rotation.y = 1.45;
+  dalZone.add(dalBoat);
+  colliders.push(
+    { type: 'circle', x: dal.x - 48, z: dal.z - 18, radius: 4.5, label: 'Menara Pengintai Pos Dalger' },
+    { type: 'circle', x: dal.x - 34, z: dal.z - 22, radius: 3.8, label: 'Kabin Pelaut Dalger' }
+  );
+
+  // (i) Tulwind Heights (Tenggara — Puncak tebing basalt terjal & kolam/retakan lava bercahaya tenggara)
+  const tul = ISLAND_ANCHORS.tulwind_heights;
+  const tulZone = addIslandZone('island_tulwind', tul.x + 20, tul.z + 70, 275);
+  placeOnTerrain(tulZone, createAncientRitualTowerMesh(), tul.x, tul.z);
+  placeOnTerrain(tulZone, createVolcanicPillarMesh(10.5), tul.x - 48, tul.z - 75, 0.2);
+  placeOnTerrain(tulZone, createVolcanicPillarMesh(9.0), tul.x + 52, tul.z - 42, -0.4);
+  placeOnTerrain(tulZone, createVolcanicPillarMesh(11.5), tul.x - 165, tul.z - 90, 0.7);
+  placeOnTerrain(tulZone, createVolcanicPillarMesh(8.0), tul.x - 90, tul.z + 45, 0.1);
+  placeOnTerrain(tulZone, createVolcanicBasaltRockMesh(2.4), tul.x - 28, tul.z - 24);
+  placeOnTerrain(tulZone, createVolcanicBasaltRockMesh(2.8), tul.x + 38, tul.z + 18);
+  placeOnTerrain(tulZone, createDragonSkullBonesMesh(), tul.x + 145, tul.z + 175, -0.4);
+  // Kolam & retakan lava emissive oranye-merah di dataran tenggara Tulwind Heights
+  placeOnTerrain(tulZone, createVolcanicLavaPoolMesh(7.2), tul.x + 130, tul.z + 155);
+  placeOnTerrain(tulZone, createVolcanicLavaPoolMesh(8.5), tul.x + 195, tul.z + 190);
+  placeOnTerrain(tulZone, createVolcanicLavaPoolMesh(6.2), tul.x + 155, tul.z + 215);
+  placeOnTerrain(tulZone, createLavaCrackMesh(5.8), tul.x + 160, tul.z + 185, 0, 1, 0.08);
+  placeOnTerrain(tulZone, createLavaCrackMesh(5.0), tul.x + 108, tul.z + 172, 0.8, 1, 0.08);
+  placeOnTerrain(tulZone, createLavaCrackMesh(5.5), tul.x + 225, tul.z + 172, 1.4, 1, 0.08);
+  colliders.push(
+    { type: 'circle', x: tul.x, z: tul.z, radius: 4.5, label: 'Puncak Kuno Tulwind Heights' },
+    { type: 'circle', x: tul.x - 48, z: tul.z - 75, radius: 2.5, label: 'Pilar Basalt Tulwind' },
+    { type: 'circle', x: tul.x + 52, z: tul.z - 42, radius: 2.5, label: 'Tebing Basalt Timur Tulwind' }
+  );
 
   // ==========================================
   // 3. TREASURE CHESTS (Across all active continent & archipelago zones)
@@ -3572,13 +3903,23 @@ export async function buildDragonCaldera(
     { id: 'chest_solaria_palace', pos: [340, 2.0, -280] as [number, number, number] }, // Solaria Sultan Vault
     { id: 'chest_solaria', pos: [-358, 2.2, -456] as [number, number, number] }, // Kompleks Piramida Agung Solaria
     { id: 'chest_solaria_oasis', pos: [20, 0.5, -240] as [number, number, number] }, // Solaria Hidden Oasis
-    { id: 'chest_dragoncaldera', pos: [40, 3.0, 829] as [number, number, number] }, // Dragon Caldera Hoard (Tepi Altar Rune)
-    { id: 'chest_lighthouse', pos: [-218, 6.2, 462] as [number, number, number] }, // Peti Harta Karun Pulau Mercusuar
-    { id: 'chest_pirate', pos: [-495, 0.5, 620] as [number, number, number] }, // Peti Harta Karun Bajak Laut
+    { id: 'chest_dragoncaldera', pos: [cal.x, 3.0, 829 + calDz] as [number, number, number] }, // Dragon Caldera Hoard (Tepi Altar Rune)
+    { id: 'chest_lighthouse', pos: [-218 + lhAnchor.dx, 6.2, 462 + lhAnchor.dz] as [number, number, number] }, // Peti Harta Karun Pulau Mercusuar
+    { id: 'chest_pirate', pos: [-495 + pirAnchor.dx, 0.5, 620 + pirAnchor.dz] as [number, number, number] }, // Peti Harta Karun Bajak Laut
     { id: 'chest_astraea', pos: [-220, 2.0, -220] as [number, number, number] }, // Astraea Imperial Vault
     { id: 'chest_harbor_galleon', pos: [20, 1.85, 36] as [number, number, number] }, // Harbor Galleon Stash
     { id: 'chest_bridge', pos: [95, 2.0, -50] as [number, number, number] }, // Eastern River Approach Cache
     { id: 'chest_sandworm_cache', pos: [-840, 0.5, -260] as [number, number, number] }, // Ancient Sandworm Sinkhole Cache
+    // Peti Harta Karun Eksplorasi 6 Kepulauan / Sub-Wilayah Baru (relatif terhadap ISLAND_ANCHORS)
+    { id: 'chest_drevon_walls', pos: [drev.x + 16, 5.4, drev.z - 8] as [number, number, number] },
+    { id: 'chest_feeders_inn', pos: [feeders.x - 2, 2.2, feeders.z - 12] as [number, number, number] },
+    { id: 'chest_elemrone', pos: [elem.x, 2.6, elem.z - 6] as [number, number, number] },
+    { id: 'chest_cobblers_way', pos: [cobb.x + 4, 3.8, cobb.z - 8] as [number, number, number] },
+    { id: 'chest_fortund_keep', pos: [fkAnchor.x + 112, 6.4, fkAnchor.z - 125] as [number, number, number] },
+    { id: 'chest_lamanglo', pos: [lam.x + 8, 5.0, lam.z - 6] as [number, number, number] },
+    { id: 'chest_ne_fortress', pos: [nef.x - 2, 5.2, nef.z + 32] as [number, number, number] },
+    { id: 'chest_dalger_outpost', pos: [dal.x - 40, 3.4, dal.z - 12] as [number, number, number] },
+    { id: 'chest_tulwind_heights', pos: [tul.x + 8, 7.5, tul.z - 8] as [number, number, number] },
   ];
 
   const chestTarget = chestParent ?? scene;
@@ -3720,10 +4061,11 @@ async function populateWorldEntities(
   );
 
   // ==========================================
-  // 6. DRAGON CALDERA ARCHIPELAGO (52% - 56%)
+  // 6. DRAGON CALDERA ARCHIPELAGO & 6 WILAYAH KEPULAUAN BARU (52% - 56%)
   // ==========================================
-  onProgress?.(52, 'Membangun Gugusan Kepulauan Kaldera Naga (52%)...');
+  onProgress?.(52, 'Membangun Gugusan Kepulauan Kaldera Naga & Nusantara (52%)...');
   await hardYield();
+  const islandZoneGroups: WorldZoneGroup[] = [];
   const {
     chests,
     lavaSurfaceMat,
@@ -3736,7 +4078,8 @@ async function populateWorldEntities(
     pointLights,
     onProgress,
     scene,
-    archipelagoGroup
+    archipelagoGroup,
+    islandZoneGroups
   );
 
   // ==========================================
@@ -4218,25 +4561,79 @@ async function populateWorldEntities(
         id: 'wp_dragoncaldera',
         name: 'Dragonfang Caldera Archipelago',
         nameId: 'Kepulauan Kaldera Naga (Lv. 12)',
-        pos: [40, 738],
+        pos: [ISLAND_ANCHORS.caldera.x, 738 + ISLAND_ANCHORS.caldera.dz],
       },
       {
         id: 'wp_lighthouse_island',
         name: 'Sailor Reef & Lighthouse Island',
         nameId: 'Pulau Mercusuar & Karang Pelaut',
-        pos: [-220, 460],
+        pos: [ISLAND_ANCHORS.lighthouse_island.x + 8, ISLAND_ANCHORS.lighthouse_island.z],
       },
       {
         id: 'wp_pirate_island',
         name: 'Pirate Ruins Island',
         nameId: 'Pulau Reruntuhan Bajak Laut',
-        pos: [-520, 620],
+        pos: [ISLAND_ANCHORS.pirate_island.x + 12, ISLAND_ANCHORS.pirate_island.z],
       },
       {
         id: 'wp_rocky_reef',
         name: 'Craggy Reef Stacks',
         nameId: 'Pulau Karang Terjal',
-        pos: [-780, 280],
+        pos: [ISLAND_ANCHORS.rocky_reef_island.x + 8, ISLAND_ANCHORS.rocky_reef_island.z],
+      },
+      {
+        id: 'wp_drevon_walls',
+        name: 'Drevon Walls',
+        nameId: 'Benteng Drevon Walls',
+        pos: [ISLAND_ANCHORS.drevon_walls.x, ISLAND_ANCHORS.drevon_walls.z + 24],
+      },
+      {
+        id: 'wp_feeders_inn',
+        name: 'Feeders Inn Bay',
+        nameId: 'Teluk Feeders Inn',
+        pos: [ISLAND_ANCHORS.feeders_inn.x, ISLAND_ANCHORS.feeders_inn.z + 4],
+      },
+      {
+        id: 'wp_elemrone',
+        name: 'Elemrone Harbor',
+        nameId: 'Pesisir Elemrone',
+        pos: [ISLAND_ANCHORS.elemrone.x, ISLAND_ANCHORS.elemrone.z],
+      },
+      {
+        id: 'wp_cobblers_way',
+        name: 'Cobblers Way',
+        nameId: 'Jalur Cobblers Way',
+        pos: [ISLAND_ANCHORS.cobblers_way.x + 6, ISLAND_ANCHORS.cobblers_way.z],
+      },
+      {
+        id: 'wp_fortund_keep',
+        name: 'Fortund Keep',
+        nameId: 'Benteng Fortund Keep',
+        pos: [-2230, -915],
+      },
+      {
+        id: 'wp_lamanglo',
+        name: 'Lamanglo',
+        nameId: 'Pulau Karat Lamanglo',
+        pos: [ISLAND_ANCHORS.lamanglo.x - 10, ISLAND_ANCHORS.lamanglo.z + 14],
+      },
+      {
+        id: 'wp_ne_fortress',
+        name: 'Northeast Bastion Island',
+        nameId: 'Pulau Benteng Timur Laut',
+        pos: [1330, -800],
+      },
+      {
+        id: 'wp_dalger_outpost',
+        name: 'Dalger Outpost',
+        nameId: 'Pulau Pos Timur (Dalger)',
+        pos: [1290, 26],
+      },
+      {
+        id: 'wp_tulwind_heights',
+        name: 'Tulwind Heights',
+        nameId: 'Pegunungan Tulwind Heights',
+        pos: [ISLAND_ANCHORS.tulwind_heights.x, ISLAND_ANCHORS.tulwind_heights.z + 10],
       },
       {
         id: 'wp_boss_crater',
@@ -4415,8 +4812,14 @@ async function populateWorldEntities(
     { id: 'piramida_solaria', group: piramidaSolariaGroup, centerX: -358, centerZ: -492, radius: 75 },
     { id: 'mage_tower', group: mageTowerGroup, centerX: 270, centerZ: -260, radius: 65 },
     { id: 'sandworm_crater', group: sandwormCraterGroup, centerX: -840, centerZ: -260, radius: 100 },
-    { id: 'kaldera', group: kalderaGroup, centerX: 40, centerZ: 840, radius: 145 },
-    { id: 'archipelago', group: archipelagoGroup, centerX: -480, centerZ: 480, radius: 155 },
+    {
+      id: 'kaldera',
+      group: kalderaGroup,
+      centerX: ISLAND_ANCHORS.caldera.x,
+      centerZ: ISLAND_ANCHORS.caldera.z,
+      radius: 210,
+    },
+    ...islandZoneGroups,
     { id: 'castle_ruins', group: castleRuinsGroup, centerX: 456, centerZ: -62, radius: 70 },
   ];
 

@@ -20,7 +20,15 @@ export interface BiomeSample {
 import { isPointOnRoad, isPointNearRoad, getRoadVertexColorBlend } from './RoadSystem';
 export { isPointOnRoad, isPointNearRoad };
 
-export type BiomeZoneId = 'ocean' | 'volcano' | 'desert' | 'plains';
+export type BiomeZoneId =
+  | 'ocean'
+  | 'volcano'
+  | 'desert'
+  | 'plains'
+  | 'rust_red'
+  | 'crag'
+  | 'volcanic_ash'
+  | 'snow';
 
 export interface BiomeZoneInfo {
   id: BiomeZoneId;
@@ -178,6 +186,46 @@ export function getBiomeAt(x: number, z: number): BiomeZoneInfo {
       color: [234, 179, 8],
     };
   }
+  if (b === 'rust_red') {
+    return {
+      id: 'rust_red',
+      name: 'Lamanglo Rust Highlands',
+      nameId: 'Dataran Merah Karat Lamanglo',
+      minY: 1.0,
+      maxY: 12.0,
+      color: [180, 83, 42],
+    };
+  }
+  if (b === 'crag') {
+    return {
+      id: 'crag',
+      name: 'Rocky Crag Peaks',
+      nameId: 'Pegunungan Batu Kelabu',
+      minY: 2.0,
+      maxY: 28.0,
+      color: [107, 103, 97],
+    };
+  }
+  if (b === 'volcanic_ash') {
+    return {
+      id: 'volcanic_ash',
+      name: 'Dark Volcanic Apron',
+      nameId: 'Dataran Vulkanik Gelap',
+      minY: 1.5,
+      maxY: 8.0,
+      color: [75, 56, 50],
+    };
+  }
+  if (b === 'snow') {
+    return {
+      id: 'snow',
+      name: 'Snow & Pale Shore',
+      nameId: 'Wilayah Salju & Pantai Pucat',
+      minY: 0.5,
+      maxY: 18.0,
+      color: [235, 242, 248],
+    };
+  }
   return {
     id: 'plains',
     name: 'Eldoria Central Plains',
@@ -261,7 +309,7 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
   // 4. Pita Pasir Pantai Tipis (#e6d296 / [230, 210, 150]) & Pantai Landai Pelabuhan Sanctuary
   const nearHarborBeach = Math.abs(worldX - 20) <= 56 && worldZ >= 4 && worldZ <= 36;
   const maxBeachHeight = nearHarborBeach ? 1.15 : 0.45;
-  if (height > SEA_LEVEL && height <= SEA_LEVEL + maxBeachHeight && snowWeight < 0.25) {
+  if (height > SEA_LEVEL && height <= SEA_LEVEL + maxBeachHeight && snowWeight < 0.25 && b !== 'snow') {
     const sandT = nearHarborBeach ? clamp(1 - Math.max(0, height - 0.55) / 0.65, 0.35, 1) : 1;
     const beachSand: [number, number, number] = [230, 210, 150];
     if (sandT >= 0.99) return beachSand;
@@ -269,6 +317,41 @@ export function getTerrainVertexColor(worldX: number, worldZ: number, height: nu
       Math.round(grassColor[0] * (1 - sandT) + beachSand[0] * sandT),
       Math.round(grassColor[1] * (1 - sandT) + beachSand[1] * sandT),
       Math.round(grassColor[2] * (1 - sandT) + beachSand[2] * sandT),
+    ];
+  }
+
+  // 4B. Bioma Spesifik Kepulauan Baru (Tanah Merah Karat, Pegunungan Batu Kelabu, Dataran Vulkanik, Pantai Pucat)
+  if (b === 'rust_red') {
+    const rustNoise = 0.5 + 0.5 * Math.sin(worldX * 0.045 - worldZ * 0.038);
+    return [
+      Math.round(156 + rustNoise * 36),
+      Math.round(68 + rustNoise * 24),
+      Math.round(36 + rustNoise * 16),
+    ];
+  }
+  if (b === 'crag') {
+    const cragNoise = 0.5 + 0.5 * Math.sin(worldX * 0.055 + worldZ * 0.042);
+    const elev = clamp((height - 3.0) / 22.0, 0, 1);
+    return [
+      Math.round(88 + cragNoise * 26 + elev * 28),
+      Math.round(84 + cragNoise * 24 + elev * 26),
+      Math.round(80 + cragNoise * 22 + elev * 26),
+    ];
+  }
+  if (b === 'volcanic_ash') {
+    const ashNoise = 0.5 + 0.5 * Math.cos(worldX * 0.06 + worldZ * 0.05);
+    return [
+      Math.round(62 + ashNoise * 28),
+      Math.round(44 + ashNoise * 16),
+      Math.round(38 + ashNoise * 12),
+    ];
+  }
+  if (b === 'snow' && snowWeight <= 0.01) {
+    const paleNoise = 0.5 + 0.5 * Math.sin(worldX * 0.04 + worldZ * 0.035);
+    return [
+      Math.round(224 + paleNoise * 18),
+      Math.round(232 + paleNoise * 15),
+      Math.round(238 + paleNoise * 13),
     ];
   }
 
