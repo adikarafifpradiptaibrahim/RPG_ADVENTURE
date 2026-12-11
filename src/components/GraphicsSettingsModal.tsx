@@ -33,7 +33,7 @@ import {
   loadGraphicsSettings,
   saveGraphicsSettings,
 } from '../game/graphicsSettings';
-import { WeatherCondition } from '../types/game';
+import { CharacterClass, GenderType, WeatherCondition } from '../types/game';
 import { soundManager } from '../game/audio';
 import {
   TouchControlMode,
@@ -82,6 +82,10 @@ interface GraphicsSettingsModalProps {
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
   onUnlockAllSkins?: () => { ok: boolean; message: string } | void;
+  currentClass?: CharacterClass;
+  currentGender?: GenderType;
+  currentEquippedSkin?: string | null;
+  onSelectSkin?: (skinId: string | null) => { ok: boolean; message: string } | void;
   onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
@@ -103,6 +107,10 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
   onGrantCraftingPack,
   onUnlockMountsPets,
   onUnlockAllSkins,
+  currentClass,
+  currentGender,
+  currentEquippedSkin,
+  onSelectSkin,
   onSetWeatherOverride,
 }) => {
   const { isMobileLandscape } = useMobileViewport();
@@ -1288,6 +1296,10 @@ export const GraphicsSettingsModal: React.FC<GraphicsSettingsModalProps> = ({
                 onGrantCraftingPack={onGrantCraftingPack}
                 onUnlockMountsPets={onUnlockMountsPets}
                 onUnlockAllSkins={onUnlockAllSkins}
+                currentClass={currentClass}
+                currentGender={currentGender}
+                currentEquippedSkin={currentEquippedSkin}
+                onSelectSkin={onSelectSkin}
                 onSetWeatherOverride={onSetWeatherOverride}
               />
             </div>

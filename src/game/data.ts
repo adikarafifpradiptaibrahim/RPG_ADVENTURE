@@ -1,3 +1,4 @@
+import { BERNADETTE_SKILL_OVERRIDES, isBernadetteSkin } from './3d/bernadetteSkillKit';
 import { Item, Quest, DialogueNode } from '../types/game';
 import { buildInitialQuestsFromRegistry } from './data/questRegistry';
 import { EXTRA_NPC_DIALOGUES } from './data/npcs';
@@ -987,6 +988,39 @@ export interface RoleConfig {
   skill2: RoleSkillDef;
   skill3: RoleSkillDef;
   jump: RoleSkillDef;
+}
+
+export function getEffectiveRoleConfig(
+  charClass: 'warrior' | 'mage' | 'rogue',
+  skinId?: string | null
+): RoleConfig {
+  const base = ROLE_CONFIGS[charClass];
+  if (!isBernadetteSkin(skinId)) return base;
+
+  return {
+    ...base,
+    basicAttack: {
+      ...base.basicAttack,
+      nameId: BERNADETTE_SKILL_OVERRIDES.basicAttack.nameId,
+      descId: BERNADETTE_SKILL_OVERRIDES.basicAttack.descId,
+      icon: BERNADETTE_SKILL_OVERRIDES.basicAttack.icon ?? base.basicAttack.icon,
+    },
+    skill1: {
+      ...base.skill1,
+      nameId: BERNADETTE_SKILL_OVERRIDES.skill1.nameId,
+      descId: BERNADETTE_SKILL_OVERRIDES.skill1.descId,
+    },
+    skill2: {
+      ...base.skill2,
+      nameId: BERNADETTE_SKILL_OVERRIDES.skill2.nameId,
+      descId: BERNADETTE_SKILL_OVERRIDES.skill2.descId,
+    },
+    skill3: {
+      ...base.skill3,
+      nameId: BERNADETTE_SKILL_OVERRIDES.skill3.nameId,
+      descId: BERNADETTE_SKILL_OVERRIDES.skill3.descId,
+    },
+  };
 }
 
 export const ROLE_CONFIGS: Record<'warrior' | 'mage' | 'rogue', RoleConfig> = {

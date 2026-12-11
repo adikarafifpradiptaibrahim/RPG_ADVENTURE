@@ -3,11 +3,12 @@ import { PlayerMeshObjects } from './models';
 import { createHeroicKnightMesh } from './KnightModel';
 import { createHeroicMageMesh } from './MageModel';
 import { createBlockyHunterMesh } from './playerModel';
+import { buildDravonDetailedSkinModel } from './dravonSkinModel';
 import { buildMerlinDetailedSkinModel } from './merlinSkinModel';
 import { buildAliaDetailedSkinModel } from './aliaSkinModel';
 import { buildAshaDetailedSkinModel } from './ashaSkinModel';
 import { buildBernadetteDetailedSkinModel } from './bernadetteSkinModel';
-
+import { updateBernadetteCombatPose } from './bernadetteSkillKit';
 
 export const ALIA_SPARK_COUNT = 24;
 
@@ -44,9 +45,15 @@ function updateSparkleCluster(
 export function animateSkinVisuals(
   playerMesh: PlayerMeshObjects | null | undefined,
   elapsedTime: number,
-  isSwimming = false
+  isSwimming = false,
+  scene?: THREE.Scene
 ): void {
   if (!playerMesh) return;
+
+  if (!isSwimming) {
+    updateBernadetteCombatPose(playerMesh, elapsedTime, scene);
+  }
+  // ... (kode sparkle & sigWeapon yang sudah ada tetap dipertahankan)
 
   const pts = playerMesh.skinParticles;
   if (pts) {
@@ -213,14 +220,7 @@ export function buildBernadetteSkinModel(tier: number = 1): PlayerMeshObjects {
 }
 
 export function buildDravonSkinModel(tier: number = 1): PlayerMeshObjects {
-  const mesh = createHeroicKnightMesh(tier, 'male');
-  mesh.skinId = 'dravon_warrior_male';
-  mesh.gender = 'male';
-  mesh.charClass = 'warrior';
-  mesh.tier = tier;
-  const sigWeapon = createSignatureWeaponPlaceholder('dravon_greatsword');
-  attachSignatureWeaponToRightSocket(mesh, sigWeapon, 'dravon_greatsword');
-  return mesh;
+  return buildDravonDetailedSkinModel(tier);
 }
 
 export function buildSkinModelById(skinId: string, tier: number = 1): PlayerMeshObjects | null {

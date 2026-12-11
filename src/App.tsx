@@ -56,9 +56,13 @@ import {
 } from './game/guildSystem';
 import {
   CHARACTER_SKINS,
+  getAllSkinIds,
   getSkinById,
+  isGlobalUnlockAllSkinsEnabled,
   isSkinCompatibleWith,
+  isSkinUnlockedFor,
   resolveCompatibleSkinId,
+  setGlobalUnlockAllSkinsEnabled,
 } from './game/skinData';
 import {
   MAX_LEVEL,
@@ -721,28 +725,42 @@ export default function App() {
           4
         )
       );
-      let resolvedEquippedSkin = sanitizedStats.equippedSkin ?? null;
+      let resolvedEquippedSkin = resolveCompatibleSkinId(
+        sanitizedStats.equippedSkin ?? null,
+        selectedClass,
+        resolvedGender
+      );
       if (selectedSkin === null) {
         resolvedEquippedSkin = null;
       } else if (
         typeof selectedSkin === 'string' &&
-        (sanitizedStats.unlockedSkins || []).includes(selectedSkin) &&
+        isSkinUnlockedFor(selectedSkin, sanitizedStats.unlockedSkins) &&
         isSkinCompatibleWith(selectedSkin, selectedClass, resolvedGender)
       ) {
         resolvedEquippedSkin = selectedSkin;
       }
+      const nextUnlockedSkins = isGlobalUnlockAllSkinsEnabled()
+        ? Array.from(new Set([...(sanitizedStats.unlockedSkins || []), ...getAllSkinIds()]))
+        : sanitizedStats.unlockedSkins;
 
       const cleanStats = computeGearRecalculatedStats(
-        { ...sanitizedStats, gender: resolvedGender, equippedSkin: resolvedEquippedSkin },
+        {
+          ...sanitizedStats,
+          gender: resolvedGender,
+          equippedSkin: resolvedEquippedSkin,
+          unlockedSkins: nextUnlockedSkins,
+        },
         migratedInv
       );
       if (
         savedRole.stats.gender !== resolvedGender ||
-        (savedRole.stats.equippedSkin ?? null) !== resolvedEquippedSkin
+        (savedRole.stats.equippedSkin ?? null) !== resolvedEquippedSkin ||
+        isGlobalUnlockAllSkinsEnabled()
       ) {
         saveRoleProgress(selectedClass, {
           ...savedRole,
           equippedSkin: resolvedEquippedSkin,
+          unlockedSkins: nextUnlockedSkins,
           stats: cleanStats,
         });
       }
@@ -772,14 +790,36 @@ export default function App() {
       sharedConsumableBuffManager.reset();
       const starterInv = getStarterItemsForClass(selectedClass);
       setCharacterClass(selectedClass);
+      const prevSavedUnlocked = savedRole?.unlockedSkins ?? savedRole?.stats?.unlockedSkins ?? [];
+      const compatibleNewSkin = resolveCompatibleSkinId(selectedSkin, selectedClass, resolvedGender);
+      const launchEquippedSkin =
+        compatibleNewSkin && isSkinUnlockedFor(compatibleNewSkin, prevSavedUnlocked)
+          ? compatibleNewSkin
+          : null;
+      const initialUnlockedSkins = isGlobalUnlockAllSkinsEnabled()
+        ? getAllSkinIds()
+        : Array.from(
+            new Set([
+              ...prevSavedUnlocked,
+              ...(launchEquippedSkin ? [launchEquippedSkin] : []),
+            ])
+          );
       const freshBase = createInitialPlayerStats(selectedClass, resolvedGender);
-      const starterStats = computeGearRecalculatedStats(freshBase, starterInv);
+      const starterStats = computeGearRecalculatedStats(
+        {
+          ...freshBase,
+          equippedSkin: launchEquippedSkin,
+          unlockedSkins: initialUnlockedSkins,
+        },
+        starterInv
+      );
       finalLaunchStats = starterStats;
       setStats(starterStats);
       statsRef.current = starterStats;
       setPreviewGender(resolvedGender);
       engineRef.current?.setPlayerGender(resolvedGender);
-      engineRef.current?.setPlayerSkin(null);
+      engineRef.current?.setShowWeaponOnSkin(Boolean(starterStats.showWeaponOnSkin));
+      engineRef.current?.setPlayerSkin(launchEquippedSkin);
       engineRef.current?.syncPlayerStats(starterStats);
       setInventory(starterInv);
       inventoryRef.current = starterInv;
@@ -825,6 +865,9 @@ export default function App() {
       engineRef.current.setPlayerGender(resolvedGender);
       engineRef.current.syncPlayerStats(finalLaunchStats);
       engineRef.current.setCharacterClass(selectedClass);
+      engineRef.current.setPlayerSkin(
+        resolveCompatibleSkinId(finalLaunchStats.equippedSkin, selectedClass, resolvedGender)
+      );
       engineRef.current.syncEquippedWeapons(inventoryRef.current);
       engineRef.current.clearRemotePlayers();
       engineRef.current.setMenuMode('gameplay');
@@ -1295,17 +1338,19 @@ export default function App() {
 
       const skin = getSkinById(skinId);
       if (!skin) return;
-      if (!(statsRef.current.unlockedSkins || []).includes(skinId)) {
+      if (!isSkinUnlockedFor(skinId, statsRef.current.unlockedSkins)) {
         addFloatingText('Beli skin ini terlebih dahulu untuk memasangnya.', '#f59e0b', 'info');
         return;
       }
       if (!isSkinCompatibleWith(skinId, statsRef.current.characterClass, statsRef.current.gender)) {
-        addFloatingText(`Skin ${skin.name} khusus untuk Mage Wanita ♀.`, '#f59e0b', 'info');
+        addFloatingText(`Skin ${skin.name} tidak cocok dengan role/gender aktif.`, '#f59e0b', 'info');
         return;
       }
 
+      const nextUnlocked = Array.from(new Set([...(statsRef.current.unlockedSkins || []), skinId]));
       const nextStats: PlayerStats = {
         ...statsRef.current,
+        unlockedSkins: nextUnlocked,
         equippedSkin: skinId,
       };
       setStats(nextStats);
@@ -1379,10 +1424,11 @@ export default function App() {
   );
 
   const handleDevUnlockAllSkins = useCallback(() => {
+    setGlobalUnlockAllSkinsEnabled(true);
     if (!hasStarted) {
-      return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+      return { ok: true, message: 'Semua skin kosmetik dibuka secara global! Pilih di layar Karakter atau di dalam game.' };
     }
-    const allSkinIds = CHARACTER_SKINS.map((s) => s.id);
+    const allSkinIds = getAllSkinIds();
     const nextUnlocked = Array.from(new Set([...(statsRef.current.unlockedSkins || []), ...allSkinIds]));
     const currentCompatible = resolveCompatibleSkinId(
       statsRef.current.equippedSkin,
@@ -1420,6 +1466,70 @@ export default function App() {
         : `Semua skin kosmetik (${allSkinIds.length}) terbuka di lemari [C] → ✨ Skin Kosmetik!`,
     };
   }, [hasStarted, addFloatingText, handleSaveRoleProgress]);
+
+  const handleDevSelectSkin = useCallback(
+    (skinId: string | null) => {
+      if (!hasStarted) {
+        return { ok: false, message: 'Masuki dunia permainan terlebih dahulu.' };
+      }
+      if (skinId === null) {
+        const nextStats: PlayerStats = {
+          ...statsRef.current,
+          equippedSkin: null,
+        };
+        setStats(nextStats);
+        statsRef.current = nextStats;
+        engineRef.current?.setPlayerSkin(null);
+        engineRef.current?.syncPlayerStats(nextStats);
+        engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+        addFloatingText('🎭 Penampilan kembali ke Default Role.', '#cbd5e1', 'info');
+        setTimeout(() => handleSaveRoleProgress(false, 'dev_select_skin'), 50);
+        return { ok: true, message: 'Penampilan diubah ke Default Role.' };
+      }
+
+      const skin = getSkinById(skinId);
+      if (!skin) {
+        return { ok: false, message: `Skin "${skinId}" tidak ditemukan.` };
+      }
+
+      const targetClass = skin.allowedClass;
+      const targetGender = skin.allowedGender;
+      const classChanged = targetClass !== statsRef.current.characterClass;
+      const genderChanged = targetGender !== (statsRef.current.gender ?? previewGender);
+      const nextUnlocked = Array.from(new Set([...(statsRef.current.unlockedSkins || []), skinId]));
+
+      const nextStats: PlayerStats = {
+        ...statsRef.current,
+        characterClass: targetClass,
+        gender: targetGender,
+        unlockedSkins: nextUnlocked,
+        equippedSkin: skinId,
+      };
+      setStats(nextStats);
+      statsRef.current = nextStats;
+      if (classChanged) {
+        setCharacterClass(targetClass);
+      }
+      if (genderChanged) {
+        setPreviewGender(targetGender);
+        engineRef.current?.setPlayerGender(targetGender);
+      }
+      engineRef.current?.syncPlayerStats(nextStats);
+      if (classChanged) {
+        engineRef.current?.setCharacterClass(targetClass);
+      }
+      engineRef.current?.setPlayerSkin(skinId);
+      engineRef.current?.syncEquippedWeapons(inventoryRef.current);
+      soundManager.playLevelUp();
+      addFloatingText(`✨ Dev Skin Terpasang: ${skin.name}!`, '#f472b6', 'crit');
+      setTimeout(() => handleSaveRoleProgress(false, 'dev_select_skin'), 50);
+      return {
+        ok: true,
+        message: `Skin ${skin.name.split(' — ')[0]} langsung terpasang!`,
+      };
+    },
+    [hasStarted, previewGender, addFloatingText, handleSaveRoleProgress]
+  );
 
   const applyGuildProgressEvent = useCallback(
     (eventTag: string, amount = 1) => {
@@ -3245,6 +3355,10 @@ export default function App() {
         onGrantCraftingPack={handleDevGrantCraftingPack}
         onUnlockMountsPets={handleDevUnlockMountsPets}
         onUnlockAllSkins={handleDevUnlockAllSkins}
+        currentClass={stats.characterClass}
+        currentGender={stats.gender ?? previewGender}
+        currentEquippedSkin={stats.equippedSkin ?? null}
+        onSelectSkin={handleDevSelectSkin}
         onSetWeatherOverride={handleDevSetWeatherOverride}
       />
 
@@ -3274,6 +3388,10 @@ export default function App() {
         onGrantCraftingPack={handleDevGrantCraftingPack}
         onUnlockMountsPets={handleDevUnlockMountsPets}
         onUnlockAllSkins={handleDevUnlockAllSkins}
+        currentClass={stats.characterClass}
+        currentGender={stats.gender ?? previewGender}
+        currentEquippedSkin={stats.equippedSkin ?? null}
+        onSelectSkin={handleDevSelectSkin}
         onSetWeatherOverride={handleDevSetWeatherOverride}
       />
 

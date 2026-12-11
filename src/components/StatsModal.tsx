@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { GenderType, MountId, PetId, PlayerStats, SkillSlotKey, SubclassId } from '../types/game';
 import { MOUNT_LIST, PET_LIST } from '../game/3d/mountPetSystem';
 import { GUILD_RANKS } from '../game/guildSystem';
-import { CHARACTER_SKINS, isSkinCompatibleWith, resolveCompatibleSkinId } from '../game/skinData';
+import {
+  CHARACTER_SKINS,
+  isSkinCompatibleWith,
+  isSkinUnlockedFor,
+  resolveCompatibleSkinId,
+} from '../game/skinData';
 import { X, Plus, Sparkles, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { soundManager } from '../game/audio';
 import {
@@ -814,7 +819,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
 
                 {/* Katalog Skin Kosmetik */}
                 {CHARACTER_SKINS.map((skin) => {
-                  const isOwned = unlockedSet.has(skin.id);
+                  const isOwned = isSkinUnlockedFor(skin.id, stats.unlockedSkins) || unlockedSet.has(skin.id);
                   const isCompatible = isSkinCompatibleWith(skin.id, stats.characterClass, currentGender);
                   const isEquipped = effectiveActiveSkin === skin.id;
                   const canAfford = (stats.gold || 0) >= skin.price;

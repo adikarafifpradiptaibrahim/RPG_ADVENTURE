@@ -101,3 +101,55 @@ export function resolveCompatibleSkinId(
 export function getSkinsForClass(charClass: CharacterClass): CharacterSkinDef[] {
   return CHARACTER_SKINS.filter((skin) => skin.allowedClass === charClass);
 }
+
+export const GLOBAL_UNLOCK_ALL_SKINS_KEY = 'eldoria_unlock_all_skins_v1';
+const globalSkinListeners = new Set<(enabled: boolean) => void>();
+
+export function isGlobalUnlockAllSkinsEnabled(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  try {
+    return window.localStorage.getItem(GLOBAL_UNLOCK_ALL_SKINS_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setGlobalUnlockAllSkinsEnabled(enabled: boolean): boolean {
+  const next = Boolean(enabled);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(GLOBAL_UNLOCK_ALL_SKINS_KEY, next ? 'true' : 'false');
+    } catch { }
+  }
+  globalSkinListeners.forEach((cb) => {
+    try {
+      cb(next);
+    } catch { }
+  });
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent('eldoria_unlock_all_skins_changed', { detail: next }));
+    } catch { }
+  }
+  return next;
+}
+
+export function subscribeGlobalUnlockAllSkins(listener: (enabled: boolean) => void): () => void {
+  globalSkinListeners.add(listener);
+  return () => {
+    globalSkinListeners.delete(listener);
+  };
+}
+
+export function getAllSkinIds(): string[] {
+  return CHARACTER_SKINS.map((s) => s.id);
+}
+
+export function isSkinUnlockedFor(
+  skinId: string | null | undefined,
+  roleUnlockedSkins?: string[] | null
+): boolean {
+  if (!skinId) return false;
+  if (isGlobalUnlockAllSkinsEnabled()) return true;
+  return Array.isArray(roleUnlockedSkins) && roleUnlockedSkins.includes(skinId);
+}

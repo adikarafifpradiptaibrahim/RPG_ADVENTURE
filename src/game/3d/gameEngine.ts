@@ -85,7 +85,44 @@ import { WeatherSystem } from './weatherSystem';
 import { GuildOutpostSystem } from './guildOutpost';
 import { computeGuildRankBonuses } from '../guildSystem';
 import { resolveCompatibleSkinId } from '../skinData';
+import {
+  isBernadetteSkin,
+  isBernadetteCustomPoseActive,
+  IAIDO_HOLD_THRESHOLD,
+  IAIDO_BLINK_DISTANCE,
+  IAIDO_CORRIDOR_WIDTH,
+  REVOLVER_HOLD_THRESHOLD,
+  REVOLVER_FIRE_RATE_INTERVAL,
+  triggerBernadetteBasicSlash,
+  startBernadetteIaidoCharge,
+  getBernadetteIaidoChargeRatio,
+  cancelBernadetteIaidoCharge,
+  triggerBernadetteBlinkSlashFinish,
+  ensureBernadetteRevolverInHand,
+  getBernadetteRevolverMuzzleWorldPos,
+  triggerBernadetteRevolverTap,
+  startBernadetteRevolverAimCharge,
+  getBernadetteRevolverChargeRatio,
+  triggerBernadetteRevolverRecoil,
+  releaseBernadetteRevolverAim,
+  forceHolsterBernadetteRevolver,
+  consumeBernadetteCombatStepDelta,
+  getBernadetteVisualYawOffset,
+  bernadetteVfxManager,
+} from './bernadetteSkillKit';
+import {
+  updateBernadetteLocomotion,
+  resetBernadetteLocomotion,
+} from './bernadetteLocomotion';
 import { animateSkinVisuals } from './skinModels';
+import {
+  sanitizePlayerPitchRollCached,
+  canCreateNameplateThisFrame,
+  markNameplateCreatedThisFrame,
+  collectExteriorPointLights,
+  applyPointLightBudget,
+  updatePerfDebugSnapshot,
+} from './perfHelpers';
 import { DynamicSkySystem } from './skyDomeSystem';
 import { PostProcessingManager } from '../postProcessing';
 import { BossManager } from '../BossManager';
@@ -447,6 +484,9 @@ export class GameEngine {
     | 'basic_slash_1'
     | 'basic_slash_2'
     | 'basic_spin_360'
+    | 'bernadette_slash'
+    | 'bernadette_spin_360'
+    | 'bernadette_iaido_blink'
     | 'bow_shot'
     | 'bow_barrage'
     | 'whirlwind'
@@ -488,6 +528,30 @@ export class GameEngine {
     | null = null;
   // Assassin Dagger Mode Revamp state & Pre-Allocated Object Pools (0 PointLights, frustumCulled = false)
   private daggerQHoldState = { isHolding: false, pressStartTime: 0, cancelled: false };
+  private bernadetteHoldState = {
+    isHolding: false,
+    pressStartTime: 0,
+    iaidoStarted: false,
+  };
+  private bernadetteSpeedRamp = 0;
+  private bernadetteRevolverState = {
+    isHolding: false,
+    pressStartTime: 0,
+    isAiming: false,
+    lastShotTime: -99,
+    isTouchHold: false,
+  };
+  private bernadetteBullets: Array<{
+    group: THREE.Group;
+    vel: THREE.Vector3;
+    traveled: number;
+    maxRange: number;
+    chargeRatio: number;
+    dmgMultiplier: number;
+    isAmbush: boolean;
+    coreMat: THREE.MeshBasicMaterial;
+    tailMat: THREE.MeshBasicMaterial;
+  }> = [];
   private fanKnifePool: Array<{
     root: THREE.Group;
     mat: THREE.MeshBasicMaterial;
@@ -536,18 +600,18 @@ export class GameEngine {
     reappeared: boolean;
     savedPlayerPos: THREE.Vector3;
   } = {
-    active: false,
-    elapsed: 0,
-    center: new THREE.Vector3(),
-    radius: 11,
-    primaryEnemy: null,
-    wavesTriggered: 0,
-    sheatheClicked: false,
-    shattered: false,
-    ambushMult: 1,
-    reappeared: false,
-    savedPlayerPos: new THREE.Vector3(),
-  };
+      active: false,
+      elapsed: 0,
+      center: new THREE.Vector3(),
+      radius: 11,
+      primaryEnemy: null,
+      wavesTriggered: 0,
+      sheatheClicked: false,
+      shattered: false,
+      ambushMult: 1,
+      reappeared: false,
+      savedPlayerPos: new THREE.Vector3(),
+    };
   public isCasting = false;
   private castingTimer = 0;
   private castingDuration = 1.0;
@@ -732,6 +796,9 @@ export class GameEngine {
     Object.assign(this.currentStats, stats);
     if (typeof stats.level === 'number') {
       this.playerLevel = stats.level;
+    }
+    if (typeof stats.stamina === 'number') {
+      this.playerStamina = stats.stamina;
     }
     if (stats.equippedSkin !== undefined) {
       this.playerSkinId = stats.equippedSkin ?? null;
@@ -1510,6 +1577,13 @@ export class GameEngine {
   private lastHudPositionEmitMs = 0;
   private cachedHudMarkers: MapMarker[] = [];
   private lastHudMarkersBuildMs = 0;
+  private lastHudEmitPos = { x: NaN, y: NaN, z: NaN, rotY: NaN, regId: '', markersLen: -1, timeMs: 0 };
+  private lastShadowPlayerX = NaN;
+  private lastShadowPlayerZ = NaN;
+  private lastPerfDebugEmitMs = 0;
+  private perfPrevNowMs = 0;
+  private perfFrameAccumMs = 0;
+  private perfFrameSamples = 0;
   private mistForestFogFactor = 0;
   private readonly _mistForestFogColor = new THREE.Color(0x5c807c);
   public currentPromptAction: (() => void) | null = null;
@@ -2231,9 +2305,9 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.setPixelRatio(computeLockedWebGLPixelRatio(this.graphicsSettings));
     this.renderer.shadowMap.enabled = this.graphicsSettings.shadows;
-    this.renderer.shadowMap.type = THREE.BasicShadowMap;
-    this.lastShadowMapType = THREE.BasicShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.lastShadowMapType = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = true;
     this.renderer.domElement.id = 'webgl-canvas-3d';
     this.renderer.domElement.style.touchAction = 'none';
     this.renderer.domElement.style.userSelect = 'none';
@@ -2381,6 +2455,15 @@ export class GameEngine {
 
     // 6. Dynamic PointLights cache for distance-based lighting optimization
     this.scenePointLights = this.world.pointLights || [];
+    collectExteriorPointLights(this.worldEnvironment?.group, this.scenePointLights);
+    applyPointLightBudget(
+      this.scenePointLights,
+      this.playerPos.x,
+      this.playerPos.z,
+      this.dayNightSystem.isVillageLanternTime(),
+      this.graphicsSettings.preset,
+      Boolean(this.world?.interiorManager?.activeRoom)
+    );
 
     // 7. Initialize Checkpoints from saved state
     try {
@@ -2594,6 +2677,15 @@ export class GameEngine {
     );
     if (this.world?.exteriorWorldGroup && this.worldEnvironment?.group) {
       this.world.exteriorWorldGroup.add(this.worldEnvironment.group);
+      collectExteriorPointLights(this.worldEnvironment.group, this.scenePointLights);
+      applyPointLightBudget(
+        this.scenePointLights,
+        this.playerPos.x,
+        this.playerPos.z,
+        this.dayNightSystem.isVillageLanternTime(),
+        this.graphicsSettings.preset,
+        Boolean(this.world?.interiorManager?.activeRoom)
+      );
     }
 
     // Position player mesh on solid ground surface
@@ -2842,6 +2934,15 @@ export class GameEngine {
     this.attackTimer = 0;
     this.isDashing = false;
     this.dashTimer = 0;
+    this.bernadetteHoldState = { isHolding: false, pressStartTime: 0, iaidoStarted: false };
+    cancelBernadetteIaidoCharge(this.playerMesh, this.clock.getElapsedTime());
+    this.bernadetteRevolverState = { isHolding: false, pressStartTime: 0, isAiming: false, lastShotTime: -99, isTouchHold: false };
+    this.bernadetteSpeedRamp = 0;
+    resetBernadetteLocomotion(this.playerMesh);
+    forceHolsterBernadetteRevolver(this.playerMesh, this.clock.getElapsedTime(), true);
+    this.clearBernadetteBullets();
+    this.callbacks.onCastingUpdate?.(null);
+    bernadetteVfxManager.clear();
     this.mageUltimateCooldownTimer = 0;
     this.mageGlacialBarrageCooldownTimer = 0;
     this.mageBlinkCooldownTimer = 0;
@@ -2994,10 +3095,10 @@ export class GameEngine {
       ownedBoatTier: this.pendingSavedBoatTier ?? 'sloop',
       boatPosition: this.pendingSavedBoatPos
         ? {
-            x: this.pendingSavedBoatPos.x,
-            z: this.pendingSavedBoatPos.z,
-            rotationY: this.pendingSavedBoatPos.rotationY ?? 0,
-          }
+          x: this.pendingSavedBoatPos.x,
+          z: this.pendingSavedBoatPos.z,
+          rotationY: this.pendingSavedBoatPos.rotationY ?? 0,
+        }
         : undefined,
     };
   }
@@ -3264,20 +3365,21 @@ export class GameEngine {
                 ? 2048
                 : settings.preset === 'high' || settings.shadowQuality === 'high'
                   ? 1536
-                  : 1024;
+                  : 768;
           if (settings.preset === 'medium' || (!['high', 'ultra'].includes(settings.preset) && targetSize <= 1024)) {
             nextShadowType = THREE.BasicShadowMap;
-            targetSize = 1024;
-            targetBounds = 42; // Narrow +/-42 unit shadow frustum following player for UHD 620 60 FPS
+            targetSize = Math.min(1024, Math.max(512, typeof res === 'number' && res >= 512 ? res : 768));
+            targetBounds = 38; // Tight shadow frustum (~768px BasicShadowMap) for smooth iGPU 60 FPS
           } else {
             nextShadowType = THREE.PCFSoftShadowMap;
             targetBounds = targetSize >= 2048 ? 125 : 95;
           }
         }
 
-        if (this.lastShadowMapType !== nextShadowType) {
-          this.renderer.shadowMap.type = nextShadowType;
-          this.lastShadowMapType = nextShadowType;
+        const smoothShadowType = THREE.PCFSoftShadowMap;
+        if (this.lastShadowMapType !== smoothShadowType) {
+          this.renderer.shadowMap.type = smoothShadowType;
+          this.lastShadowMapType = smoothShadowType;
           this.scene?.traverse((child) => {
             const mat = (child as THREE.Mesh).material;
             if (Array.isArray(mat)) {
@@ -3288,19 +3390,23 @@ export class GameEngine {
           });
         }
 
-        if (dl.shadow.mapSize.width !== targetSize || dl.shadow.mapSize.height !== targetSize) {
-          dl.shadow.mapSize.set(targetSize, targetSize);
+        const crispSize = Math.max(targetSize, 2048);
+        if (dl.shadow.mapSize.width !== crispSize || dl.shadow.mapSize.height !== crispSize) {
+          dl.shadow.mapSize.set(crispSize, crispSize);
           if (dl.shadow.map) {
             dl.shadow.map.dispose();
             dl.shadow.map = null;
           }
         }
+        dl.shadow.bias = -0.0004;
+        dl.shadow.normalBias = 0.03;
         dl.shadow.camera.left = -targetBounds;
         dl.shadow.camera.right = targetBounds;
         dl.shadow.camera.top = targetBounds;
         dl.shadow.camera.bottom = -targetBounds;
         dl.shadow.camera.far = isMobile ? (targetSize >= 1024 ? 300 : 220) : isLowOrMedium ? 220 : targetSize >= 2048 ? 420 : 360;
         dl.shadow.camera.updateProjectionMatrix();
+        this.lastShadowPlayerX = NaN;
         this.renderer.shadowMap.needsUpdate = true;
       } else {
         dl.castShadow = false;
@@ -3348,7 +3454,7 @@ export class GameEngine {
       const pcGrass =
         settings.enableGrass === false
           ? 0
-          : (settings.grassDensity ?? (settings.preset === 'low' ? 0 : settings.preset === 'medium' ? 0.4 : settings.preset === 'high' ? 0.8 : 1.0));
+          : (settings.grassDensity ?? (settings.preset === 'low' ? 0 : settings.preset === 'medium' ? 0.28 : settings.preset === 'high' ? 0.8 : 1.0));
       this.worldEnvironment?.setGrassDensity?.(pcGrass);
 
       const particlesOn = settings.enableParticles !== false && settings.preset !== 'low';
@@ -3386,27 +3492,27 @@ export class GameEngine {
     }
 
     // 5. Camera Far & Atmospheric Fog
-    // PC: Low=180, Medium=260 (fog.far=250), High=480, Ultra=850 | Mobile: 160 / 250 / 380
+    // PC: Low=180, Medium=210 (fog.far=195, fog.near=70), High=480, Ultra=850 | Mobile: 160 / 210 / 380
     let targetFar = isMobile
       ? settings.preset === 'low'
         ? 160
         : settings.preset === 'medium'
-          ? 250
+          ? 210
           : settings.preset === 'high'
             ? 380
             : Math.max(140, Math.min(380, settings.renderDistance))
       : settings.preset === 'low'
         ? 180
         : settings.preset === 'medium'
-          ? 260
+          ? 210
           : settings.preset === 'high'
             ? 480
             : settings.preset === 'ultra'
               ? 850
               : Math.max(180, Math.min(850, settings.renderDistance));
 
-    const fogFar = !isMobile && settings.preset === 'medium' ? 250 : Math.max(120, Math.round(targetFar - 10));
-    const fogNear = Math.round(fogFar * 0.34);
+    const fogFar = !isMobile && settings.preset === 'medium' ? 195 : Math.max(120, Math.round(targetFar - 10));
+    const fogNear = !isMobile && settings.preset === 'medium' ? 70 : Math.round(fogFar * 0.34);
     this.baseFogNear = fogNear;
     this.baseFogFar = fogFar;
 
@@ -3516,6 +3622,9 @@ export class GameEngine {
     this.playerMesh.group.rotation.y = this.playerRotationY;
     this.scene.add(this.playerMesh.group);
     if (this.charClass === 'rogue') {
+      this.playerMesh.setHunterWeaponMode?.(this.hunterWeaponMode);
+      this.bernadetteSpeedRamp = 0;
+      resetBernadetteLocomotion(this.playerMesh);
       this.isWeaponDrawn = false;
       this.isHunterSheathed = true;
       this.combatIdleTimer = 0;
@@ -3711,6 +3820,8 @@ export class GameEngine {
       const sig = `${enemy.data.level}|${Math.ceil(enemy.data.hp)}|${enemy.data.maxHp}|${this.playerLevel}`;
 
       if (!enemy.nameplate) {
+        if (!canCreateNameplateThisFrame(this.frameCount)) return;
+        markNameplateCreatedThisFrame(this.frameCount);
         const canvas = document.createElement('canvas');
         canvas.width = 280;
         canvas.height = 68;
@@ -5415,6 +5526,10 @@ export class GameEngine {
   }
 
   private handleContextMenu = (e: MouseEvent) => {
+    if (this.isBernadetteRevolverMode() && this.bernadetteRevolverState.isHolding) {
+      e.preventDefault();
+      return;
+    }
     if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
       e.preventDefault();
       this.glacialAimState.isCharging = false;
@@ -5494,6 +5609,13 @@ export class GameEngine {
     this.astralEagleAimState = { isCharging: false, pressStartTime: 0, cancelled: false };
     this.isHoldingArrowVolleyKey = false;
     this.arrowVolleyAimState = { isCharging: false, pressStartTime: 0, cancelled: false };
+    this.bernadetteHoldState = { isHolding: false, pressStartTime: 0, iaidoStarted: false };
+    cancelBernadetteIaidoCharge(this.playerMesh, this.clock.getElapsedTime());
+    this.bernadetteRevolverState = { isHolding: false, pressStartTime: 0, isAiming: false, lastShotTime: -99, isTouchHold: false };
+    this.bernadetteSpeedRamp = 0;
+    resetBernadetteLocomotion(this.playerMesh);
+    forceHolsterBernadetteRevolver(this.playerMesh, this.clock.getElapsedTime(), true);
+    this.callbacks.onCastingUpdate?.(null);
     this.playerVel.x = 0;
     this.playerVel.z = 0;
     if (this.isChargingAttack) {
@@ -5804,7 +5926,12 @@ export class GameEngine {
         }
       }
     } else if (key === 'j' || code === 'keyj') {
-      if (!this.isChargingAttack && !this.isHoldingBowAttack) {
+      if (
+        !this.isChargingAttack &&
+        !this.isHoldingBowAttack &&
+        !this.bernadetteHoldState.isHolding &&
+        !this.bernadetteRevolverState.isHolding
+      ) {
         if (this.charClass === 'rogue') {
           this.unsheatheHunterWeapon();
         }
@@ -5933,6 +6060,11 @@ export class GameEngine {
     if (this.isHoldingBowAttack || this.isAimingBow) {
       this.cancelBowAim();
     }
+    if (this.bernadetteRevolverState.isHolding || this.bernadetteRevolverState.isAiming) {
+      this.bernadetteRevolverState = { isHolding: false, pressStartTime: 0, isAiming: false, lastShotTime: -99, isTouchHold: false };
+      this.callbacks.onCastingUpdate?.(null);
+      this.callbacks.onBowAimChange?.(false, 0);
+    }
     this.clearActiveBowSkillPools();
     this.bowCombatStanceTimer = 0;
     this.bowShotCooldownTimer = 0;
@@ -5947,6 +6079,20 @@ export class GameEngine {
     }
     this.syncHunterWeaponModel();
     this.callbacks.onWeaponDrawnChange?.(true);
+    if (isBernadetteSkin(this.playerMesh?.skinId)) {
+      if (this.hunterWeaponMode === 'bow') {
+        soundManager.playRevolverDraw();
+        this.callbacks.onAddFloatingText('Mode Senjata: Astral Revolver 🔫', '#60a5fa', 'info');
+      } else {
+        forceHolsterBernadetteRevolver(this.playerMesh, this.clock.getElapsedTime(), false);
+        soundManager.playRogueDoubleSlash();
+        this.callbacks.onAddFloatingText('Mode Senjata: Rapier Bintang ⚔️', '#ffe484', 'info');
+      }
+      if (this.callbacks.onHunterWeaponSwitch) {
+        this.callbacks.onHunterWeaponSwitch(this.hunterWeaponMode);
+      }
+      return;
+    }
     if (this.hunterWeaponMode === 'bow') {
       soundManager.playBowDraw();
       this.callbacks.onAddFloatingText('Mode Senjata: Busur Pemburu (Siaga) ðŸ¹', '#34d399', 'info');
@@ -6135,6 +6281,11 @@ export class GameEngine {
     if (this.isControlsLocked || this.menuMode !== 'gameplay') return;
 
     if (e.button === 2) {
+      if (this.isBernadetteRevolverMode() && this.bernadetteRevolverState.isHolding) {
+        e.preventDefault();
+        this.fireBernadetteRevolverShot(true);
+        return;
+      }
       if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
         e.preventDefault();
         this.glacialAimState.isCharging = false;
@@ -6195,6 +6346,7 @@ export class GameEngine {
       this.isAimGlacialActive ||
       this.glacialAimState.isCharging ||
       this.isAimingBow ||
+      this.bernadetteRevolverState.isAiming ||
       this.isChargingAstralEagle ||
       this.astralEagleAimState.isCharging ||
       this.isAimingArrowVolley ||
@@ -6282,7 +6434,21 @@ export class GameEngine {
       this.isDraggingCamera = false;
       return;
     }
-    if (e.button === 0 && ((this.isMouseDown && !this.isDraggingCamera) || this.isHoldingBowAttack || this.isAimingBow)) {
+    if (
+      e.button === 2 &&
+      this.isBernadetteRevolverMode() &&
+      this.bernadetteRevolverState.isHolding
+    ) {
+      return;
+    }
+    if (
+      e.button === 0 &&
+      ((this.isMouseDown && !this.isDraggingCamera) ||
+        this.isHoldingBowAttack ||
+        this.isAimingBow ||
+        this.bernadetteHoldState.isHolding ||
+        this.bernadetteRevolverState.isHolding)
+    ) {
       this.releaseBasicAttack();
     } else if (this.isChargingAttack) {
       this.isChargingAttack = false;
@@ -7491,6 +7657,12 @@ export class GameEngine {
     if (isCancelled) {
       if (slot === 'basic') {
         this.cancelBowAim();
+        this.bernadetteHoldState = { isHolding: false, pressStartTime: 0, iaidoStarted: false };
+        cancelBernadetteIaidoCharge(this.playerMesh, this.clock.getElapsedTime());
+        this.bernadetteRevolverState = { isHolding: false, pressStartTime: 0, isAiming: false, lastShotTime: -99, isTouchHold: false };
+        forceHolsterBernadetteRevolver(this.playerMesh, this.clock.getElapsedTime(), true);
+        this.callbacks.onBowAimChange?.(false, 0);
+        this.callbacks.onCastingUpdate?.(null);
         this.callbacks.onAddFloatingText('Dibatalkan', '#94a3b8', 'info');
       } else if (slot === 'skill1') {
         if (this.charClass === 'mage') {
@@ -13377,53 +13549,30 @@ export class GameEngine {
     soundManager.playBowDraw();
   }
 
-  public updateAstralEagleChargeFrame(delta: number) {
+  public updateAstralEagleChargeFrame(_delta: number) {
     if (!this.astralEagleAimState.isCharging || this.astralEagleAimState.cancelled) return;
-    if (this.mobileAimActiveSlot === 'skill1' && this.mobileAimNormalized.active) {
-      this.updateMobileBowAimFrame(36.0, 0x38bdf8);
-    }
-    const holdMs = performance.now() - this.astralEagleAimState.pressStartTime;
-    if (holdMs >= 220) {
-      this.isChargingAstralEagle = true;
-      this.astralEagleChargeRatio = Math.min(1.0, (holdMs - 220) / 780);
-      this.callbacks.onBowAimChange?.(true, Math.max(0.15, this.astralEagleChargeRatio));
-      if (this.playerMesh) {
-        animateHunterBowAim(
-          this.playerMesh,
-          this.astralEagleChargeRatio,
-          this.isMoving,
-          this.walkCycle,
-          delta,
-          true,
-          true
-        );
-      }
-    }
+    const holdMs =
+      this.astralEagleAimState.pressStartTime > 0
+        ? performance.now() - this.astralEagleAimState.pressStartTime
+        : 0;
+    const ratio = holdMs >= 220 ? Math.min(1.0, (holdMs - 220) / 780) : 0;
+    this.astralEagleChargeRatio = ratio;
+    this.callbacks.onBowAimChange?.(true, ratio);
   }
 
-  public cancelAstralEagleAim(showToast = true) {
+  public cancelAstralEagleAim(silent = false) {
+    if (!this.astralEagleAimState.isCharging && !this.isChargingAstralEagle) return;
     this.astralEagleAimState = {
       isCharging: false,
       pressStartTime: 0,
       cancelled: true,
     };
-    const wasCharging = this.isChargingAstralEagle;
     this.isChargingAstralEagle = false;
     this.astralEagleChargeRatio = 0;
     this.callbacks.onBowAimChange?.(false, 0);
-
-    if (wasCharging && this.playerMesh) {
-      this.playerMesh.body?.rotation.set(0, 0, 0);
-      this.playerMesh.head?.rotation.set(0, 0, 0);
-      this.playerMesh.leftArm?.position.set(-0.325, 1.42, 0.02);
-      this.playerMesh.rightArm?.position.set(0.325, 1.42, 0.02);
-      this.playerMesh.leftArm?.rotation.set(0, 0, 0);
-      this.playerMesh.rightArm?.rotation.set(0, 0, 0);
-      this.syncHunterWeaponModel();
-    }
-
-    if (showToast && wasCharging) {
-      this.callbacks.onAddFloatingText('Dibatalkan', '#94a3b8', 'info');
+    this.syncHunterWeaponModel();
+    if (!silent) {
+      this.callbacks.onAddFloatingText('Panah Rajawali Dibatalkan', '#94a3b8', 'info');
     }
   }
 
@@ -13499,10 +13648,10 @@ export class GameEngine {
     const knockback = isCharged ? THREE.MathUtils.lerp(0.65, 1.25, ratio) : 0.4;
 
     if (isCharged && ratio >= 0.85) {
-      this.callbacks.onAddFloatingText('ðŸ¦… PANAH RAJAWALI ASTRAL PENUH!', '#a5f3fc', 'crit');
+      this.callbacks.onAddFloatingText('🦅 PANAH RAJAWALI ASTRAL PENUH!', '#a5f3fc', 'crit');
       this.triggerCameraShake(0.2);
     } else {
-      this.callbacks.onAddFloatingText('ðŸ¦… PANAH RAJAWALI!', '#38bdf8', 'crit');
+      this.callbacks.onAddFloatingText('🦅 PANAH RAJAWALI!', '#38bdf8', 'crit');
     }
 
     if (this.gameMode === 'multiplayer') {
@@ -14478,6 +14627,46 @@ export class GameEngine {
     if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
     this.dismountMountSafely();
 
+    // Bernadette Astral Revolver (Mode 'bow'): Tap = Quick-Draw & Shoot, Hold = Zoom Charge + RMB Multi-Fire
+    if (this.isBernadetteRevolverMode()) {
+      this.alignPlayerOrientationToInputOrTarget(22);
+      this.bernadetteRevolverState.isHolding = true;
+      this.bernadetteRevolverState.pressStartTime = performance.now();
+      this.bernadetteRevolverState.isAiming = false;
+      this.bernadetteRevolverState.isTouchHold = this.mobileAimActiveSlot === 'basic';
+      return;
+    }
+
+    // Bernadette Astral Revolver (Mode 'bow'): Tap = Quick-Draw & Shoot, Hold = Zoom Charge + RMB Multi-Fire
+    if (this.isBernadetteRevolverMode()) {
+      this.alignPlayerOrientationToInputOrTarget(22);
+      this.bernadetteRevolverState.isHolding = true;
+      this.bernadetteRevolverState.pressStartTime = performance.now();
+      this.bernadetteRevolverState.isAiming = false;
+      this.bernadetteRevolverState.isTouchHold = this.mobileAimActiveSlot === 'basic';
+      return;
+    }
+
+    // Bernadette Astral Revolver (Mode 'bow'): Tap = Quick-Draw & Shoot, Hold = Zoom Charge + RMB Multi-Fire
+    if (this.isBernadetteRevolverMode()) {
+      this.alignPlayerOrientationToInputOrTarget(22);
+      this.bernadetteRevolverState.isHolding = true;
+      this.bernadetteRevolverState.pressStartTime = performance.now();
+      this.bernadetteRevolverState.isAiming = false;
+      this.bernadetteRevolverState.isTouchHold = this.mobileAimActiveSlot === 'basic';
+      return;
+    }
+
+    // Bernadette Astral Revolver (Mode 'bow'): Tap = Quick-Draw & Shoot, Hold = Zoom Charge + RMB Multi-Fire
+    if (this.isBernadetteRevolverMode()) {
+      this.alignPlayerOrientationToInputOrTarget(22);
+      this.bernadetteRevolverState.isHolding = true;
+      this.bernadetteRevolverState.pressStartTime = performance.now();
+      this.bernadetteRevolverState.isAiming = false;
+      this.bernadetteRevolverState.isTouchHold = this.mobileAimActiveSlot === 'basic';
+      return;
+    }
+
     // Pemburu (Hunter) Bow Tap-or-Hold Charge Handler (izinkan tembakan cepat tanpa deadlock oleh pose follow-through)
     if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
       if (!this.devSettings.zeroCooldown && this.bowShotCooldownTimer > 0) return;
@@ -14490,6 +14679,22 @@ export class GameEngine {
       this.bowCombatStanceTimer = Math.max(this.bowCombatStanceTimer, 0.35);
       this.playerMesh?.setHunterBowInHand?.(true);
       soundManager.playBowDraw();
+      return;
+    }
+
+    // Bernadette Rapier Iaido (Mode 'dagger'): allow rapid combo clicks & hold-to-Iaido even during slash recovery
+    if (
+      this.charClass === 'rogue' &&
+      this.hunterWeaponMode === 'dagger' &&
+      isBernadetteSkin(this.playerMesh?.skinId)
+    ) {
+      this.unsheatheHunterWeapon();
+      this.alignPlayerOrientationToInputOrTarget(16);
+      this.bernadetteHoldState = {
+        isHolding: true,
+        pressStartTime: performance.now(),
+        iaidoStarted: false,
+      };
       return;
     }
 
@@ -14510,6 +14715,34 @@ export class GameEngine {
   }
 
   public releaseBasicAttack() {
+    // Bernadette Astral Revolver Release Handler
+    if (this.isBernadetteRevolverMode()) {
+      if (!this.bernadetteRevolverState.isHolding) return;
+      const holdDuration = (performance.now() - this.bernadetteRevolverState.pressStartTime) / 1000;
+      const wasAiming = this.bernadetteRevolverState.isAiming;
+      const wasTouchHold = this.bernadetteRevolverState.isTouchHold;
+      const elapsed = this.clock.getElapsedTime();
+      const ratio = wasAiming ? getBernadetteRevolverChargeRatio(this.playerMesh, elapsed) : 0;
+
+      this.bernadetteRevolverState.isHolding = false;
+      this.bernadetteRevolverState.isAiming = false;
+      this.bernadetteRevolverState.isTouchHold = false;
+      this.callbacks.onCastingUpdate?.(null);
+      this.callbacks.onBowAimChange?.(false, 0);
+
+      if (!wasAiming && holdDuration < REVOLVER_HOLD_THRESHOLD) {
+        triggerBernadetteRevolverTap(this.playerMesh, elapsed, () => {
+          this.fireBernadetteRevolverShot(false, 0);
+        });
+      } else if (wasAiming && wasTouchHold) {
+        this.fireBernadetteRevolverShot(false, ratio);
+        releaseBernadetteRevolverAim(this.playerMesh, elapsed);
+      } else {
+        releaseBernadetteRevolverAim(this.playerMesh, elapsed);
+      }
+      return;
+    }
+
     // Pemburu (Hunter) Bow Release Attack Handler
     if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
       if (!this.isHoldingBowAttack && !this.isAimingBow) return;
@@ -14522,6 +14755,30 @@ export class GameEngine {
       } else {
         this.fireChargedBowArrow(ratio);
       }
+      return;
+    }
+
+    if (
+      this.charClass === 'rogue' &&
+      this.hunterWeaponMode === 'dagger' &&
+      isBernadetteSkin(this.playerMesh?.skinId)
+    ) {
+      if (!this.bernadetteHoldState.isHolding) return;
+      const wasIaido = this.bernadetteHoldState.iaidoStarted;
+      this.bernadetteHoldState = { isHolding: false, pressStartTime: 0, iaidoStarted: false };
+      this.callbacks.onCastingUpdate?.(null);
+
+      const elapsed = this.clock.getElapsedTime();
+      if (wasIaido) {
+        const ratio = getBernadetteIaidoChargeRatio(this.playerMesh, elapsed);
+        if (ratio >= 1.0) {
+          this.executeBernadetteIaidoBlinkSlash();
+          return;
+        }
+        cancelBernadetteIaidoCharge(this.playerMesh, elapsed);
+      }
+
+      this.executeBernadetteBasicTap();
       return;
     }
 
@@ -14543,6 +14800,463 @@ export class GameEngine {
       this.performWarriorComboAttack();
     } else {
       this.executeWarriorChargeCleave(holdTime);
+    }
+  }
+
+  private executeBernadetteBasicTap() {
+    if (!this.playerMesh || (this.isAttacking && this.attackTimer > 0.08)) return;
+    this.alignPlayerOrientationToInputOrTarget(14);
+
+    let comboStep = 0;
+    comboStep = triggerBernadetteBasicSlash(this.playerMesh, this.clock.getElapsedTime(), () => {
+      if (!this.isRunning || !this.playerMesh) return;
+      if (comboStep === 2) {
+        soundManager.playRogueDoubleSlash();
+        bernadetteVfxManager.spawnRapierSlashArc(this.scene, this.playerPos, this.playerRotationY, 'cross_b');
+        this.executeMeleeAttack({
+          range: 3.7,
+          dmgMultiplier: 0.78,
+          critBonus: 0.18,
+          knockback: 0.22,
+          skillSlotKey: 'basic',
+        });
+      } else if (comboStep === 3) {
+        soundManager.playRogueDoubleSlash();
+        this.triggerCameraShake(0.16);
+        bernadetteVfxManager.spawnRapierSlashArc(this.scene, this.playerPos, this.playerRotationY, 'horiz_finisher');
+        this.executeMeleeAttack({
+          range: 4.1,
+          coneAngle: -0.25,
+          dmgMultiplier: 1.65,
+          critBonus: 0.28,
+          knockback: 0.55,
+          skillSlotKey: 'basic',
+        });
+      }
+    });
+
+    this.isAttacking = true;
+    if (comboStep === 0) {
+      this.attackType = 'basic_slash_1';
+      this.attackDuration = 0.24;
+      soundManager.playRogueDoubleSlash();
+      bernadetteVfxManager.spawnRapierSlashArc(this.scene, this.playerPos, this.playerRotationY, 'diag_up');
+      this.executeMeleeAttack({ range: 3.4, dmgMultiplier: 1.05, critBonus: 0.10, knockback: 0.14, skillSlotKey: 'basic' });
+    } else if (comboStep === 1) {
+      this.attackType = 'basic_slash_2';
+      this.attackDuration = 0.24;
+      soundManager.playRogueDoubleSlash();
+      bernadetteVfxManager.spawnRapierSlashArc(this.scene, this.playerPos, this.playerRotationY, 'diag_down');
+      this.executeMeleeAttack({ range: 3.5, dmgMultiplier: 1.12, critBonus: 0.12, knockback: 0.16, skillSlotKey: 'basic' });
+    } else if (comboStep === 2) {
+      this.attackType = 'basic_slash_1';
+      this.attackDuration = 0.34;
+      soundManager.playRogueDoubleSlash();
+      bernadetteVfxManager.spawnRapierSlashArc(this.scene, this.playerPos, this.playerRotationY, 'cross_a');
+      this.executeMeleeAttack({ range: 3.6, dmgMultiplier: 0.74, critBonus: 0.15, knockback: 0.14, skillSlotKey: 'basic' });
+    } else {
+      this.attackType = 'basic_spin_360';
+      this.attackDuration = 0.54;
+      soundManager.playDash();
+    }
+    this.attackTimer = this.attackDuration;
+
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: this.attackType,
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(this.playerPos.x * 100) / 100,
+        y: Math.round(this.playerPos.y * 100) / 100,
+        z: Math.round(this.playerPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+  }
+
+  private executeBernadetteIaidoBlinkSlash() {
+    if (!this.playerMesh) return;
+    this.alignPlayerOrientationToInputOrTarget(18);
+
+    const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+    const startPos = this.playerPos.clone();
+
+    let maxDist = IAIDO_BLINK_DISTANCE * this.getAwakeningScale();
+    const inInterior = this.playerPos.y < -10;
+    for (const col of (this.world?.interiorManager?.activeRoom?.colliders ?? this.world.colliders)) {
+      const isInteriorCollider = col.maxY !== undefined && col.maxY < 0;
+      if (inInterior !== isInteriorCollider) continue;
+
+      if (col.type === 'box' && col.minX !== undefined && col.maxX !== undefined && col.minZ !== undefined && col.maxZ !== undefined) {
+        const hit = this.intersectRayAABB2D(startPos.x, startPos.z, fwd.x, fwd.z, col.minX, col.maxX, col.minZ, col.maxZ);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.8, hit - 0.7));
+        }
+      } else if (col.type === 'circle' && col.x !== undefined && col.z !== undefined && col.radius !== undefined) {
+        const hit = this.intersectRayCircle2D(startPos.x, startPos.z, fwd.x, fwd.z, col.x, col.z, col.radius);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.8, hit - 0.7));
+        }
+      }
+    }
+
+    const endPos = this.clampSafeTargetPosition(startPos.x + fwd.x * maxDist, startPos.z + fwd.z * maxDist, startPos);
+    const segDx = endPos.x - startPos.x;
+    const segDz = endPos.z - startPos.z;
+    const segLenSq = segDx * segDx + segDz * segDz;
+
+    const slashedEnemies: (typeof this.enemies) = [];
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const ex = enemy.mesh.position.x;
+      const ez = enemy.mesh.position.z;
+      const tProj = segLenSq > 0.0001
+        ? THREE.MathUtils.clamp(((ex - startPos.x) * segDx + (ez - startPos.z) * segDz) / segLenSq, 0, 1)
+        : 0;
+      const closestX = startPos.x + segDx * tProj;
+      const closestZ = startPos.z + segDz * tProj;
+      const distToSeg = Math.hypot(ex - closestX, ez - closestZ) - this.getBossBodyRadiusBonus(enemy);
+      const dy = Math.abs(enemy.mesh.position.y - startPos.y);
+      if (distToSeg <= IAIDO_CORRIDOR_WIDTH && dy <= (enemy.data.id === 'boss_titan' ? 14.0 : 8.0)) {
+        slashedEnemies.push(enemy);
+      }
+    }
+
+    this.playerPos.copy(endPos);
+    this.playerMesh.group.position.copy(endPos);
+    this.playerVel.set(0, 0, 0);
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 0.42;
+    this.isAttacking = true;
+    this.attackType = 'bernadette_iaido_blink';
+    this.attackDuration = 0.42;
+    this.attackTimer = 0.42;
+
+    soundManager.playShadowStep();
+    soundManager.playDimensionSlashTick(0);
+    this.triggerCameraShake(0.26);
+    this.triggerCameraFovPunch(5.5);
+    bernadetteVfxManager.spawnIaidoBlinkSlash(this.scene, startPos, endPos);
+
+    const isAmbush = this.consumeStealthForAmbush();
+    const stats = this.currentStats;
+    const baseDmg =
+      (stats.baseAttack + stats.agility * 1.8 + stats.strength * 0.6) *
+      (1 + (this.playerTier - 1) * 0.25) *
+      this.getSkillPowerMult('basic') *
+      (isAmbush ? 1.5 : 1.0);
+
+    const passDmg = Math.max(8, Math.round(baseDmg * 0.95));
+    for (const enemy of slashedEnemies) {
+      if (enemy.data.isDead) continue;
+      this.damageEnemy(enemy, passDmg, isAmbush, 0.12);
+      this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x60a5fa, 8, 3.8);
+    }
+
+    const midPos = new THREE.Vector3().addVectors(startPos, endPos).multiplyScalar(0.5);
+    this.animalSystem?.handlePlayerAttack(midPos, fwd, Math.max(2.5, Math.sqrt(segLenSq) * 0.55 + IAIDO_CORRIDOR_WIDTH), passDmg, {
+      is360: true,
+      isCrit: isAmbush,
+    });
+
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: 'basic_slash_2',
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(endPos.x * 100) / 100,
+        y: Math.round(endPos.y * 100) / 100,
+        z: Math.round(endPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+
+    triggerBernadetteBlinkSlashFinish(this.playerMesh, this.clock.getElapsedTime(), () => {
+      if (!this.isRunning || slashedEnemies.length === 0) return;
+      soundManager.playDimensionShatter();
+      this.triggerCameraShake(0.32);
+      const shatterDmg = Math.max(16, Math.round(baseDmg * 2.15));
+      for (const enemy of slashedEnemies) {
+        if (enemy.data.isDead) continue;
+        bernadetteVfxManager.spawnDelayedAstralShatter(this.scene, enemy.mesh.position);
+        this.damageEnemy(enemy, shatterDmg, true, 0.55);
+        this.spawnSparks(enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xffe484, 12, 4.5);
+      }
+      this.callbacks.onAddFloatingText('✨ ASTRAL IAIDO SHATTER!', '#fde047', 'crit');
+    });
+  }
+
+  private isBernadetteRevolverMode(): boolean {
+    return (
+      this.charClass === 'rogue' &&
+      this.hunterWeaponMode === 'bow' &&
+      isBernadetteSkin(this.playerMesh?.skinId)
+    );
+  }
+
+  private clearBernadetteBullets(): void {
+    for (const b of this.bernadetteBullets) {
+      b.group.parent?.remove(b.group);
+      b.group.traverse((c) => {
+        if (c instanceof THREE.Mesh) c.geometry?.dispose();
+      });
+      b.coreMat.dispose();
+      b.tailMat.dispose();
+    }
+    this.bernadetteBullets = [];
+  }
+
+  private getBernadetteRevolverTargetPoint(isAimingMode: boolean): THREE.Vector3 {
+    if (isAimingMode && this.camera) {
+      const camPos = this.camera.position.clone();
+      const camDir = new THREE.Vector3();
+      this.camera.getWorldDirection(camDir).normalize();
+
+      let closestT = 65.0;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const enemy = this.enemies[i];
+        if (enemy.data?.isDead) continue;
+        const center = enemy.mesh.position.clone().add(new THREE.Vector3(0, 1.15, 0));
+        const toCenter = center.clone().sub(camPos);
+        const proj = toCenter.dot(camDir);
+        if (proj < 1.5 || proj > closestT) continue;
+        const perpSq = toCenter.lengthSq() - proj * proj;
+        const hitRadius = 1.25 + this.getBossBodyRadiusBonus(enemy);
+        if (perpSq <= hitRadius * hitRadius) {
+          closestT = proj;
+        }
+      }
+      return camPos.addScaledVector(camDir, closestT);
+    }
+
+    const dir = this.getBowShotDirection();
+    return this.playerPos.clone().add(new THREE.Vector3(0, 1.28, 0)).addScaledVector(dir, 40.0);
+  }
+
+  private fireBernadetteRevolverShot(keepHoldingCharge: boolean, explicitRatio?: number): void {
+    if (!this.playerMesh || !this.isBernadetteRevolverMode()) return;
+    const elapsed = this.clock.getElapsedTime();
+    if (elapsed - this.bernadetteRevolverState.lastShotTime < REVOLVER_FIRE_RATE_INTERVAL) {
+      return;
+    }
+    this.bernadetteRevolverState.lastShotTime = elapsed;
+
+    const chargeRatio =
+      explicitRatio !== undefined
+        ? THREE.MathUtils.clamp(explicitRatio, 0, 1)
+        : getBernadetteRevolverChargeRatio(this.playerMesh, elapsed);
+
+    const aimDirHoriz = new THREE.Vector3(-Math.sin(this.cameraAngleH), 0, -Math.cos(this.cameraAngleH)).normalize();
+    if (this.bernadetteRevolverState.isAiming) {
+      this.playerRotationY = Math.atan2(aimDirHoriz.x, aimDirHoriz.z);
+    } else {
+      this.alignPlayerOrientationToInputOrTarget(22);
+    }
+    ensureBernadetteRevolverInHand(this.playerMesh);
+    if (this.playerMesh.group) {
+      this.playerMesh.group.rotation.y = this.playerRotationY;
+      this.playerMesh.group.updateMatrixWorld(true);
+    }
+
+    const muzzlePos = getBernadetteRevolverMuzzleWorldPos(this.playerMesh, new THREE.Vector3());
+    const targetPoint = this.getBernadetteRevolverTargetPoint(this.bernadetteRevolverState.isAiming);
+    const shotDir = targetPoint.sub(muzzlePos);
+    if (shotDir.lengthSq() < 0.001) {
+      shotDir.set(Math.sin(this.playerRotationY), 0, Math.cos(this.playerRotationY));
+    }
+    shotDir.normalize();
+
+    const isAmbush = this.consumeStealthForAmbush();
+    const speed = THREE.MathUtils.lerp(52, 82, chargeRatio);
+    const dmgMultiplier = THREE.MathUtils.lerp(1.0, 2.35, chargeRatio) * (isAmbush ? 1.5 : 1.0);
+    const bulletScale = THREE.MathUtils.lerp(0.75, 1.85, chargeRatio);
+
+    triggerBernadetteRevolverRecoil(
+      this.playerMesh,
+      elapsed,
+      chargeRatio,
+      keepHoldingCharge && this.bernadetteRevolverState.isHolding
+    );
+    soundManager.playAstralRevolverShot(chargeRatio);
+    this.triggerCameraShake(0.12 + chargeRatio * 0.20);
+    if (!this.bernadetteRevolverState.isAiming) {
+      this.triggerCameraFovPunch(2.2 + chargeRatio * 3.2, 0.14);
+    }
+    bernadetteVfxManager.spawnRevolverMuzzleFlash(this.scene, muzzlePos, chargeRatio);
+
+    const group = new THREE.Group();
+    group.position.copy(muzzlePos);
+    group.lookAt(muzzlePos.clone().add(shotDir));
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: chargeRatio >= 0.9 ? 0xfff7cc : 0xffe484,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const tailMat = new THREE.MeshBasicMaterial({
+      color: chargeRatio >= 0.7 ? 0x60a5fa : 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const coreMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08 * bulletScale, 8, 6),
+      coreMat
+    );
+    const tailLen = THREE.MathUtils.lerp(0.85, 2.4, chargeRatio);
+    const tailMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015 * bulletScale, 0.065 * bulletScale, tailLen, 6),
+      tailMat
+    );
+    tailMesh.rotation.x = Math.PI * 0.5;
+    tailMesh.position.z = -tailLen * 0.5;
+    group.add(coreMesh, tailMesh);
+    this.scene.add(group);
+
+    this.bernadetteBullets.push({
+      group,
+      vel: shotDir.multiplyScalar(speed),
+      traveled: 0,
+      maxRange: THREE.MathUtils.lerp(36, 56, chargeRatio),
+      chargeRatio,
+      dmgMultiplier,
+      isAmbush,
+      coreMat,
+      tailMat,
+    });
+
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: chargeRatio >= 0.85 ? 'bow_barrage' : 'bow_shot',
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(muzzlePos.x * 100) / 100,
+        y: Math.round(muzzlePos.y * 100) / 100,
+        z: Math.round(muzzlePos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+  }
+
+  private updateBernadetteBullets(delta: number): void {
+    if (this.bernadetteBullets.length === 0) return;
+
+    const stats = this.currentStats;
+    const tierMult = 1 + (this.playerTier - 1) * 0.25;
+    const skillMult = this.getSkillPowerMult('basic');
+
+    for (let i = this.bernadetteBullets.length - 1; i >= 0; i--) {
+      const b = this.bernadetteBullets[i];
+      const stepVec = b.vel.clone().multiplyScalar(delta);
+      const stepDist = stepVec.length();
+      const prevPos = b.group.position.clone();
+      const nextPos = prevPos.clone().add(stepVec);
+      b.group.position.copy(nextPos);
+      b.traveled += stepDist;
+
+      let hitPoint: THREE.Vector3 | null = null;
+      let hitEnemy: (typeof this.enemies)[0] | null = null;
+
+      // 1. Check enemy segment intersection
+      const segDx = nextPos.x - prevPos.x;
+      const segDy = nextPos.y - prevPos.y;
+      const segDz = nextPos.z - prevPos.z;
+      const segLenSq = segDx * segDx + segDy * segDy + segDz * segDz;
+
+      for (let eIdx = 0; eIdx < this.enemies.length; eIdx++) {
+        const enemy = this.enemies[eIdx];
+        if (enemy.data.isDead) continue;
+        const targetPos = enemy.mesh.position;
+        const centerY = targetPos.y + (enemy.data.id === 'boss_titan' ? 2.6 : 1.15);
+        const tProj =
+          segLenSq > 0.00001
+            ? THREE.MathUtils.clamp(
+              ((targetPos.x - prevPos.x) * segDx +
+                (centerY - prevPos.y) * segDy +
+                (targetPos.z - prevPos.z) * segDz) /
+              segLenSq,
+              0,
+              1
+            )
+            : 0;
+        const cx = prevPos.x + segDx * tProj;
+        const cy = prevPos.y + segDy * tProj;
+        const cz = prevPos.z + segDz * tProj;
+        const distSq =
+          (targetPos.x - cx) * (targetPos.x - cx) +
+          (centerY - cy) * (centerY - cy) +
+          (targetPos.z - cz) * (targetPos.z - cz);
+        const hitR = 1.1 + this.getBossBodyRadiusBonus(enemy) + b.chargeRatio * 0.35;
+        if (distSq <= hitR * hitR) {
+          hitEnemy = enemy;
+          hitPoint = new THREE.Vector3(cx, cy, cz);
+          break;
+        }
+      }
+
+      // 2. Check wild animals if no enemy hit
+      if (!hitEnemy && this.animalSystem) {
+        const dirNorm = b.vel.clone().normalize();
+        const baseDmgEst = Math.round(
+          (stats.baseAttack + stats.agility * 2.1 + stats.strength * 0.5) *
+          tierMult *
+          b.dmgMultiplier *
+          skillMult
+        );
+        this.animalSystem.handlePlayerAttack(prevPos, dirNorm, stepDist + 1.2, baseDmgEst, {
+          is360: false,
+          coneDot: 0.72,
+          isCrit: b.chargeRatio >= 0.85,
+        });
+      }
+
+      // 3. Check ground collision
+      if (!hitPoint) {
+        const groundY = this.getActiveGroundHeight(nextPos.x, nextPos.y, nextPos.z);
+        if (nextPos.y <= groundY + 0.05) {
+          hitPoint = new THREE.Vector3(nextPos.x, groundY + 0.05, nextPos.z);
+        }
+      }
+
+      if (hitEnemy || hitPoint || b.traveled >= b.maxRange) {
+        const impactPos = hitPoint || nextPos.clone();
+        if (hitEnemy && !hitEnemy.data.isDead) {
+          const baseDmg =
+            (stats.baseAttack + stats.agility * 2.15 + stats.strength * 0.5) *
+            tierMult *
+            b.dmgMultiplier *
+            skillMult;
+          const critChance = Math.min(0.95, 0.20 + stats.agility * 0.01 + b.chargeRatio * 0.45);
+          const isCrit = b.chargeRatio >= 0.95 || b.isAmbush || Math.random() < critChance;
+          const finalDmg = Math.max(8, Math.round(isCrit ? baseDmg * 1.85 : baseDmg));
+          this.damageEnemy(hitEnemy, finalDmg, isCrit, 0.25 + b.chargeRatio * 0.45);
+          this.spawnSparks(
+            impactPos,
+            b.chargeRatio >= 0.8 ? 0xffe484 : 0x60a5fa,
+            8 + Math.round(b.chargeRatio * 10),
+            3.5 + b.chargeRatio * 2.0
+          );
+          if (b.chargeRatio >= 0.95) {
+            this.callbacks.onAddFloatingText('🌟 ASTRAL REVOLVER CRIT!', '#fde047', 'crit');
+          }
+        }
+        if (hitPoint) {
+          bernadetteVfxManager.spawnRevolverImpactExplosion(this.scene, impactPos, b.chargeRatio);
+        }
+
+        b.group.parent?.remove(b.group);
+        b.group.traverse((c) => {
+          if (c instanceof THREE.Mesh) c.geometry?.dispose();
+        });
+        b.coreMat.dispose();
+        b.tailMat.dispose();
+        this.bernadetteBullets.splice(i, 1);
+      }
     }
   }
 
@@ -15877,6 +16591,12 @@ export class GameEngine {
   // ============================================================================
   private syncHunterWeaponModel(): void {
     if (this.charClass !== 'rogue' || !this.playerMesh) return;
+    if (isBernadetteSkin(this.playerMesh.skinId)) {
+      return;
+    }
+    if (isBernadetteSkin(this.playerMesh.skinId)) {
+      return;
+    }
     if (this.playerMesh.setHunterWeaponDrawn) {
       this.playerMesh.setHunterWeaponDrawn(this.isWeaponDrawn);
     } else if (this.playerMesh.setHunterSheathed) {
@@ -17875,7 +18595,7 @@ export class GameEngine {
         }
         if (this.playerMesh.leftLeg) this.playerMesh.leftLeg.rotation.set(0, 0, 0);
         if (this.playerMesh.rightLeg) this.playerMesh.rightLeg.rotation.set(0, 0, 0);
-        animateSkinVisuals(this.playerMesh, this.clock.getElapsedTime(), false);
+        animateSkinVisuals(this.playerMesh, this.clock.getElapsedTime(), false, this.scene);
       }
 
       // Gently guide third-person camera behind stern when steering without dragging mouse
@@ -17905,13 +18625,9 @@ export class GameEngine {
       this.callbacks.onBoatStateChange?.(null);
     }
 
-    // 1. Calculate camera horizontal plane vectors
-    // Camera forward is from camera position towards player position on XZ plane
-    const camFwdX = this.playerPos.x - this.camera.position.x;
-    const camFwdZ = this.playerPos.z - this.camera.position.z;
-    const camLen = Math.hypot(camFwdX, camFwdZ);
-    const fwdX = camLen > 0.001 ? camFwdX / camLen : 0;
-    const fwdZ = camLen > 0.001 ? camFwdZ / camLen : -1;
+    // 1. Calculate camera horizontal plane vectors from invariant orbit yaw (eliminates lag/shake feedback jitter on strafe/diagonal/backpedal)
+    const fwdX = -Math.sin(this.cameraAngleH);
+    const fwdZ = -Math.cos(this.cameraAngleH);
 
     // Camera right vector is perpendicular in XZ plane (rotate fwd by 90deg clockwise)
     const rightX = -fwdZ;
@@ -18010,6 +18726,7 @@ export class GameEngine {
             this.callbacks.onWeaponDrawnChange?.(false);
           }
           setPlayerSwimWeaponsHidden(this.playerMesh, this.charClass, true, false);
+          resetBernadetteLocomotion(this.playerMesh);
           this.playerVel.y = Math.max(-2.5, entryVelY * 0.25);
 
           if (entryVelY < -3.0) {
@@ -18068,6 +18785,13 @@ export class GameEngine {
       baseSpeed += 3.2;
     }
 
+    const isBernadetteChar = isBernadetteSkin(this.playerMesh?.skinId);
+    const rogueRefBaseSpeed = baseSpeed;
+    // Bernadette movement pacing: brisk walk ~66.5% of standard Rogue speed, Shift athletic run ~102.5%
+    const bernadetteWalkRef = rogueRefBaseSpeed * 0.665;
+    const bernadetteRunRef = rogueRefBaseSpeed * 1.025;
+    let bernadetteEnvMult = 1.0;
+
     // Sprint detection (land sprint vs deep-swim sprint)
     const isShiftPressed = this.isKeyPressed('shift', 'shiftleft', 'shiftright');
     const joyDist = Math.hypot(this.joystickVector.x, this.joystickVector.y);
@@ -18093,12 +18817,13 @@ export class GameEngine {
     } else if (
       !this.isAimGlacialActive &&
       !this.isAimingBow &&
+      !this.bernadetteRevolverState.isAiming &&
       !this.isChargingAstralEagle &&
       !this.isAimingArrowVolley &&
       (this.charClass === 'warrior' || this.charClass === 'rogue' || this.charClass === 'mage') &&
       isMoving &&
       (isShiftPressed || isJoySprint) &&
-      hasStamina &&
+      (hasStamina || isBernadetteChar) &&
       !this.isDashing &&
       !this.isChargingAttack
     ) {
@@ -18148,12 +18873,58 @@ export class GameEngine {
       if (this.bossManager?.playerDebuffs?.isSlowed) {
         targetSpeed *= activeBuffs.coldResist ? 0.8 : 0.6;
       }
+      this.bernadetteSpeedRamp = targetSpeed;
     } else if (this.isAimGlacialActive || this.glacialAimState.isCharging) {
       targetSpeed = baseSpeed * 0.55; // 55% normal movement speed while aiming Glacial Barrage
     } else if (this.isAimingBow || this.isChargingAstralEagle || this.astralEagleAimState.isCharging) {
       targetSpeed = baseSpeed * 0.65; // Strafe walk 65% speed while aiming / charging Hunter Bow
     } else if (this.isAimingArrowVolley || this.arrowVolleyAimState.isCharging) {
       targetSpeed = baseSpeed * 0.65; // Strafe walk 65% speed while aiming Ultimate Badai Panah Agung
+    } else if (isBernadetteChar) {
+      if (this.isPlayerStealthed) {
+        bernadetteEnvMult *= 1.20;
+      }
+      if (this.bossManager?.playerDebuffs?.isSlowed) {
+        bernadetteEnvMult *= activeBuffs.coldResist ? 0.78 : 0.5;
+      }
+      if (isWadingInLava) {
+        bernadetteEnvMult *= 0.70;
+      } else if (this.isWadingWater) {
+        bernadetteEnvMult *= 0.88;
+      }
+      if (this.isDashing) {
+        targetSpeed = 24.0;
+        this.bernadetteSpeedRamp = 24.0;
+      } else {
+        if (isPointOnRoad(this.playerPos.x, this.playerPos.z)) {
+          bernadetteEnvMult *= 1.15;
+        }
+        const desiredBernadetteSpeed =
+          (this.bernadetteRevolverState.isAiming
+            ? bernadetteWalkRef * 0.76
+            : this.isSprinting
+              ? bernadetteRunRef
+              : bernadetteWalkRef) * bernadetteEnvMult;
+        if (!isMoving) {
+          this.bernadetteSpeedRamp = THREE.MathUtils.lerp(
+            this.bernadetteSpeedRamp,
+            0,
+            Math.min(1, delta * 9.5)
+          );
+        } else {
+          const seed =
+            this.bernadetteSpeedRamp < 0.4
+              ? bernadetteWalkRef * bernadetteEnvMult * 0.55
+              : this.bernadetteSpeedRamp;
+          const rampRate = this.isSprinting ? 7.5 : 10.5;
+          this.bernadetteSpeedRamp = THREE.MathUtils.lerp(
+            seed,
+            desiredBernadetteSpeed,
+            Math.min(1, delta * rampRate)
+          );
+        }
+        targetSpeed = this.bernadetteSpeedRamp;
+      }
     } else {
       if (this.isPlayerStealthed) {
         targetSpeed *= 1.20; // Stealth Bom Asap: +20% Movement Speed
@@ -18243,7 +19014,13 @@ export class GameEngine {
       } else if (this.isGrounded && !this.isWadingWater) {
         this.footstepTimer -= delta;
         if (this.footstepTimer <= 0) {
-          this.footstepTimer = this.charClass === 'rogue' ? 0.22 : 0.32;
+          this.footstepTimer = isBernadetteChar
+            ? this.isSprinting
+              ? 0.24
+              : 0.34
+            : this.charClass === 'rogue'
+              ? 0.22
+              : 0.32;
           this.spawnFootstepVfx(this.charClass === 'mage' ? 'arcane' : this.charClass === 'rogue' ? 'shadow' : 'dust');
         }
       }
@@ -18649,550 +19426,570 @@ export class GameEngine {
         );
       }
     } else {
-    // Update mesh position and rotation (KUNCI MUTLAK: X=0, Z=0 kecuali Astral Glide Mage dan Gale Vault Pemburu)
-    this.playerMesh.group.position.copy(this.playerPos);
-    if (this.charClass !== 'mage') {
-      if (this.isGaleVaulting) {
-        const progress = THREE.MathUtils.clamp((0.45 - this.galeVaultTimer) / 0.45, 0, 1);
-        const flipAngle = -Math.PI * 2 * progress;
-        this.playerMesh.group.rotation.set(flipAngle, this.playerRotationY, 0);
+      // Update mesh position and rotation (KUNCI MUTLAK: X=0, Z=0 kecuali Astral Glide Mage dan Gale Vault Pemburu)
+      this.playerMesh.group.position.copy(this.playerPos);
+      if (this.charClass !== 'mage') {
+        if (this.isGaleVaulting) {
+          const progress = THREE.MathUtils.clamp((0.45 - this.galeVaultTimer) / 0.45, 0, 1);
+          const flipAngle = -Math.PI * 2 * progress;
+          this.playerMesh.group.rotation.set(flipAngle, this.playerRotationY, 0);
+        } else {
+          this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+        }
+      }
+      if (this.playerMesh.rotation) {
+        if (this.isGaleVaulting) {
+          const progress = THREE.MathUtils.clamp((0.45 - this.galeVaultTimer) / 0.45, 0, 1);
+          const flipAngle = -Math.PI * 2 * progress;
+          this.playerMesh.rotation.set(flipAngle, this.playerRotationY, 0);
+        } else {
+          this.playerMesh.rotation.set(0, this.playerRotationY, 0);
+        }
+      }
+
+      // Role-specific posture offsets
+      if (this.charClass === 'mage') {
+        this.playerMesh.group.rotation.order = 'YXZ';
+        const isAstralGlide = this.isSprinting && isMoving && this.playerStamina > 0;
+        const targetHover = isAstralGlide ? 0.45 + Math.sin(this.walkTime * 7.0) * 0.08 : 0.0;
+        this.mageHoverOffsetY = THREE.MathUtils.lerp(this.mageHoverOffsetY, targetHover, Math.min(1.0, delta * 8.0));
+        this.playerMesh.group.position.y += this.mageHoverOffsetY;
+
+        if (this.mageLandingCrouchTimer > 0) {
+          this.mageLandingCrouchTimer = Math.max(0, this.mageLandingCrouchTimer - delta);
+          const crouchRatio = this.mageLandingCrouchTimer / 0.15;
+          this.playerMesh.group.position.y -= 0.10 * crouchRatio;
+        }
+
+        // Kemiringan badan dikendalikan di animateMageWalk (body.rotation.x = 0.42 rad)
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+        this.playerMesh.group.rotation.x = 0;
+        const targetRoll = isAstralGlide ? this.mageBankingRoll : 0.0;
+        this.playerMesh.group.rotation.z = THREE.MathUtils.lerp(this.playerMesh.group.rotation.z, targetRoll, Math.min(1.0, delta * 8.0));
+      } else if (this.charClass === 'rogue') {
+        // Kunci orientasi root grup datar, sementara torso atas condong ke depan (+Z) saat sprint (skin Bernadette memakai bernadetteLocomotion)
+        if (!this.isGaleVaulting) {
+          this.playerMesh.group.rotation.x = 0;
+          this.playerMesh.group.rotation.z = 0;
+        }
+        const bernadettePoseLocked = isBernadetteChar || isBernadetteCustomPoseActive(this.playerMesh);
+        if (this.playerMesh.body && !bernadettePoseLocked) {
+          const baseBodyY =
+            typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+              ? this.playerMesh.body.userData.basePos.y
+              : 1.18;
+          const isSprintPosture = this.isSprinting && isMoving && this.playerStamina > 0;
+          this.playerMesh.body.rotation.x = isSprintPosture ? 0.36 : 0;
+          this.playerMesh.body.rotation.z = 0;
+          this.playerMesh.body.position.y = isSprintPosture ? baseBodyY - 0.02 : baseBodyY;
+          this.playerMesh.body.position.z = isSprintPosture ? 0.06 : 0;
+        }
+      } else if (this.charClass === 'warrior') {
+        // Requirement 5: Stabilitas postur tegak lurus tanpa tilt/roll goyang saat bergerak, lari, maupun berputar
+        this.playerMesh.group.rotation.x = 0;
+        this.playerMesh.group.rotation.z = 0;
+        this.playerMesh.body.rotation.x = 0;
+        this.playerMesh.body.rotation.z = 0;
       } else {
-        this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
-      }
-    }
-    if (this.playerMesh.rotation) {
-      if (this.isGaleVaulting) {
-        const progress = THREE.MathUtils.clamp((0.45 - this.galeVaultTimer) / 0.45, 0, 1);
-        const flipAngle = -Math.PI * 2 * progress;
-        this.playerMesh.rotation.set(flipAngle, this.playerRotationY, 0);
-      } else {
-        this.playerMesh.rotation.set(0, this.playerRotationY, 0);
-      }
-    }
-
-    // Role-specific posture offsets
-    if (this.charClass === 'mage') {
-      this.playerMesh.group.rotation.order = 'YXZ';
-      const isAstralGlide = this.isSprinting && isMoving && this.playerStamina > 0;
-      const targetHover = isAstralGlide ? 0.45 + Math.sin(this.walkTime * 7.0) * 0.08 : 0.0;
-      this.mageHoverOffsetY = THREE.MathUtils.lerp(this.mageHoverOffsetY, targetHover, Math.min(1.0, delta * 8.0));
-      this.playerMesh.group.position.y += this.mageHoverOffsetY;
-
-      if (this.mageLandingCrouchTimer > 0) {
-        this.mageLandingCrouchTimer = Math.max(0, this.mageLandingCrouchTimer - delta);
-        const crouchRatio = this.mageLandingCrouchTimer / 0.15;
-        this.playerMesh.group.position.y -= 0.10 * crouchRatio;
-      }
-
-      // Kemiringan badan dikendalikan di animateMageWalk (body.rotation.x = 0.42 rad)
-      this.playerMesh.group.rotation.y = this.playerRotationY;
-      this.playerMesh.group.rotation.x = 0;
-      const targetRoll = isAstralGlide ? this.mageBankingRoll : 0.0;
-      this.playerMesh.group.rotation.z = THREE.MathUtils.lerp(this.playerMesh.group.rotation.z, targetRoll, Math.min(1.0, delta * 8.0));
-    } else if (this.charClass === 'rogue') {
-      // Kunci orientasi root grup datar, sementara torso atas condong ke depan (+Z) saat sprint
-      if (!this.isGaleVaulting) {
         this.playerMesh.group.rotation.x = 0;
         this.playerMesh.group.rotation.z = 0;
       }
-      if (this.playerMesh.body) {
-        const baseBodyY =
-          typeof this.playerMesh.body.userData?.basePos?.y === 'number'
-            ? this.playerMesh.body.userData.basePos.y
-            : 1.18;
-        const isSprintPosture = this.isSprinting && isMoving && this.playerStamina > 0;
-        this.playerMesh.body.rotation.x = isSprintPosture ? 0.36 : 0;
-        this.playerMesh.body.rotation.z = 0;
-        this.playerMesh.body.position.y = isSprintPosture ? baseBodyY - 0.02 : baseBodyY;
-        this.playerMesh.body.position.z = isSprintPosture ? 0.06 : 0;
-      }
-    } else if (this.charClass === 'warrior') {
-      // Requirement 5: Stabilitas postur tegak lurus tanpa tilt/roll goyang saat bergerak, lari, maupun berputar
-      this.playerMesh.group.rotation.x = 0;
-      this.playerMesh.group.rotation.z = 0;
-      this.playerMesh.body.rotation.x = 0;
-      this.playerMesh.body.rotation.z = 0;
-    } else {
-      this.playerMesh.group.rotation.x = 0;
-      this.playerMesh.group.rotation.z = 0;
-    }
 
-    // Limb animations
-    if (isMoving) {
-      const walkFreq = this.charClass === 'rogue' ? 15 : this.charClass === 'mage' ? 8 : 10;
-      this.walkTime += delta * walkFreq;
+      // Limb animations
+      if (isMoving) {
+        const walkFreq = this.charClass === 'rogue' ? 15 : this.charClass === 'mage' ? 8 : 10;
+        this.walkTime += delta * walkFreq;
 
-      if (this.charClass === 'warrior') {
-        // Penghalusan Animasi Berjalan Ksatria (Smooth Knight Walk):
-        const kWalkFreq = this.isSprinting ? 9 : 6;
-        const walkTime = this.clock.getElapsedTime() * kWalkFreq;
-        animateKnightWalk(this.playerMesh, walkTime, this.playerPos.y, this.isAttacking || this.isChargingAttack);
-        const knightBodyY =
-          typeof this.playerMesh.body.userData?.basePos?.y === 'number'
-            ? this.playerMesh.body.userData.basePos.y
-            : 1.48;
-        this.playerMesh.body.position.y = knightBodyY;
-        this.playerMesh.body.rotation.z = 0;
-        if (!this.isAttacking) {
-          this.playerMesh.body.rotation.y = 0;
-        }
-        this.playerMesh.cape.rotation.x = (this.isSprinting ? 0.60 : 0.30) + Math.sin(walkTime * 0.5) * 0.15;
-      } else if (this.charClass === 'mage') {
-        // Heroic Blocky Low-Poly Mage Walk Cycle & Floating Sprint Locomotion
-        const isAstralGlide = this.isSprinting && this.playerStamina > 0;
-        const walkTime = this.clock.getElapsedTime();
-        animateMageWalk(this.playerMesh, walkTime, this.playerPos.y + this.mageHoverOffsetY, true, this.isAttacking, isAstralGlide);
-      } else if (this.charClass === 'rogue') {
-        if (
-          this.hunterWeaponMode === 'bow' &&
-          !this.isAimingArrowVolley &&
-          (this.isChargingAstralEagle || this.astralEagleAimState.isCharging)
-        ) {
-          this.walkCycle = (this.walkCycle || 0) + delta * 8.5;
-          animateHunterBowAim(
-            this.playerMesh,
-            this.isChargingAstralEagle ? this.astralEagleChargeRatio : 0.25,
-            true,
-            this.walkCycle,
-            delta,
-            true,
-            true
-          );
-        } else if (
-          this.hunterWeaponMode === 'bow' &&
-          !this.isAimingArrowVolley &&
-          (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
-        ) {
-          this.walkCycle = (this.walkCycle || 0) + delta * 8.5;
-          animateHunterBowAim(
-            this.playerMesh,
-            this.isAimingBow ? this.bowChargeRatio : this.isHoldingBowAttack ? 0.25 : 0.42,
-            true,
-            this.walkCycle,
-            delta,
-            this.isAimingBow || this.isHoldingBowAttack
-          );
-        } else {
-          const isHunterSprint = this.isSprinting && isMoving && this.playerStamina > 0;
-          const moveSpeed = this.isSprinting ? 1.75 : 1.0;
-          // Frekuensi dinaikkan 1.45x saat lari cepat agar tapakan kaki lincah membelah angin
-          const stepFrequency = this.isSprinting ? 19.5 : 13.5;
-          this.walkCycle = (this.walkCycle || 0) + delta * stepFrequency * moveSpeed;
-
-          // Ayunan kaki kiri & kanan (phase sin(walkCycle) 180° berlawanan lengan)
-          const legSwing = Math.sin(this.walkCycle);
-          const armSwing = Math.cos(this.walkCycle);
-
-          const lerpFactor = Math.min(1, delta * 12.0);
-          if (isHunterSprint) {
-            // ========================================================================
-            // POSTUR & ANIMASI LARI CEPAT AGILE ASSASSIN (DYNAMIC FORWARD LEAN & ATHLETIC PUMP)
-            // ========================================================================
-            // 1. Stride cepat lebar (±0.88 rad) dengan tekukan lutut atletis & pantulan vertikal halus
-            this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, legSwing * 0.88, 0.35);
-            this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, -legSwing * 0.88, 0.35);
-            if (this.playerMesh.leftKnee) {
-              this.playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.82 : 0.18;
-            }
-            if (this.playerMesh.rightKnee) {
-              this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.82 : 0.18;
-            }
-            const sprintBob = Math.abs(Math.sin(this.walkCycle)) * 0.06;
-            this.playerMesh.group.position.y = this.playerPos.y + sprintBob;
-
-            // 2. Ayunan lengan atletis natural (±0.75 rad, 180° berlawanan kaki, relatif dari basePos!)
-            const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
-            const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
-            const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
-            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
-            if (!this.isAttacking) {
-              const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
-              const targetLeftArmX = isBowCarry ? -0.34 - legSwing * 0.14 : -0.14 - legSwing * 0.75;
-              const targetRightArmX = isBowCarry ? -0.14 + legSwing * 0.68 : -0.14 + legSwing * 0.75;
-              this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.x, targetLeftArmX, 0.35);
-              this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.16 : 0.10, lerpFactor);
-              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.14 : -0.10, lerpFactor);
-              this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y - 0.04, rLeftBase.z + (isBowCarry ? 0.12 : 0.11));
-
-              this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, targetRightArmX, 0.35);
-              this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, -0.10, lerpFactor);
-              this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, 0.10, lerpFactor);
-              this.playerMesh.rightArm.position.set(rRightBase.x, rRightBase.y - 0.04, rRightBase.z + 0.11);
-            }
-
-            // 3. Torso benar-benar condong ke DEPAN (+Z ~20.6° / 0.36 rad) & kepala mendongak (-0.22 rad) relatif dari basePos
-            if (this.playerMesh.body) {
-              this.playerMesh.body.rotation.reorder('YXZ');
-              this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0.36, lerpFactor);
-              this.playerMesh.body.position.set(
-                rBodyBase.x,
-                THREE.MathUtils.lerp(this.playerMesh.body.position.y, rBodyBase.y - 0.02, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.body.position.z, rBodyBase.z + 0.06, lerpFactor)
-              );
-            }
-            if (this.playerMesh.head) {
-              this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, -0.22, lerpFactor);
-              this.playerMesh.head.position.set(
-                rHeadBase.x,
-                THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y - 0.02, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z + 0.11, lerpFactor)
-              );
-            }
-
-            // 4. Kibaran ekor jubah mengikuti kecepatan
-            if (this.playerMesh.cape) {
-              const targetCape = 0.48 + Math.abs(Math.sin(this.walkCycle * 0.5)) * 0.14;
-              this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(this.playerMesh.cape.rotation.x, targetCape, lerpFactor);
-            }
-
-            // 5. Speed lines angin tipis di belakang bahu, punggung & tumit (bebas kotak partikel pekat!)
-            this.hunterAfterimageSpawnTimer = 0;
-            this.sprintStreakTimer -= delta;
-            if (this.sprintStreakTimer <= 0) {
-              this.sprintStreakTimer = 0.045;
-              this.spawnSprintWindStreaks();
-            }
-          } else {
-            // Normal Walking (transisi lerp mulus walk <-> sprint <-> idle)
+        if (this.charClass === 'warrior') {
+          // Penghalusan Animasi Berjalan Ksatria (Smooth Knight Walk):
+          const kWalkFreq = this.isSprinting ? 9 : 6;
+          const walkTime = this.clock.getElapsedTime() * kWalkFreq;
+          animateKnightWalk(this.playerMesh, walkTime, this.playerPos.y, this.isAttacking || this.isChargingAttack);
+          const knightBodyY =
+            typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+              ? this.playerMesh.body.userData.basePos.y
+              : 1.48;
+          this.playerMesh.body.position.y = knightBodyY;
+          this.playerMesh.body.rotation.z = 0;
+          if (!this.isAttacking) {
+            this.playerMesh.body.rotation.y = 0;
+          }
+          this.playerMesh.cape.rotation.x = (this.isSprinting ? 0.60 : 0.30) + Math.sin(walkTime * 0.5) * 0.15;
+        } else if (this.charClass === 'mage') {
+          // Heroic Blocky Low-Poly Mage Walk Cycle & Floating Sprint Locomotion
+          const isAstralGlide = this.isSprinting && this.playerStamina > 0;
+          const walkTime = this.clock.getElapsedTime();
+          animateMageWalk(this.playerMesh, walkTime, this.playerPos.y + this.mageHoverOffsetY, true, this.isAttacking, isAstralGlide);
+        } else if (this.charClass === 'rogue') {
+          if (isBernadetteChar) {
+            // Handled exclusively after rotation sanitization by updateBernadetteLocomotion()
             this.hunterAfterimageSpawnTimer = 0;
             this.sprintStreakTimer = 0;
-            this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, legSwing * 0.75, 0.35);
-            this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, -legSwing * 0.75, 0.35);
-            if (this.playerMesh.leftKnee) {
-              this.playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.4 : 0;
-            }
-            if (this.playerMesh.rightKnee) {
-              this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.4 : 0;
-            }
-
-            const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
-            const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
-            const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
-            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
-            const isFemale = this.playerMesh.gender === 'female';
-
-            if (!this.isAttacking) {
-              const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
-              this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y, rLeftBase.z + (isBowCarry ? 0.03 : 0));
-              this.playerMesh.rightArm.position.copy(rRightBase);
-              this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
-                this.playerMesh.leftArm.rotation.x,
-                isBowCarry ? -0.22 + armSwing * 0.12 : -0.32 + armSwing * 0.42,
-                0.3
-              );
-              this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, lerpFactor);
-              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.15 : isFemale ? -0.06 : 0, lerpFactor);
-              this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, -0.32 - armSwing * 0.42, 0.3);
-              this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, 0, lerpFactor);
-              this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, isFemale ? 0.06 : 0, lerpFactor);
-            }
-
-            if (this.playerMesh.body) {
-              this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, lerpFactor);
-              this.playerMesh.body.position.set(
-                rBodyBase.x,
-                THREE.MathUtils.lerp(this.playerMesh.body.position.y, rBodyBase.y, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.body.position.z, rBodyBase.z, lerpFactor)
-              );
-            }
-            if (this.playerMesh.head) {
-              this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, lerpFactor), 0, 0);
-              this.playerMesh.head.position.set(
-                rHeadBase.x,
-                THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y, lerpFactor),
-                THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z, lerpFactor)
-              );
-            }
-            if (this.playerMesh.cape) {
-              this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(
-                this.playerMesh.cape.rotation.x,
-                0.12 + Math.abs(Math.sin(this.walkCycle * 0.5)) * 0.08,
-                lerpFactor
-              );
-            }
-          }
-
-          if (!this.isGaleVaulting) {
-            this.playerMesh.group.rotation.x = 0;
-            this.playerMesh.group.rotation.z = 0;
-          }
-        }
-      } else {
-        const legSwing = Math.sin(this.walkTime) * 0.62;
-        this.playerMesh.leftLeg.rotation.x = legSwing;
-        this.playerMesh.rightLeg.rotation.x = -legSwing;
-
-        if (!this.isAttacking) {
-          this.playerMesh.leftArm.rotation.x = -0.5 - legSwing * 0.4;
-          this.playerMesh.rightArm.rotation.x = -0.5 + legSwing * 0.4;
-          this.playerMesh.leftArm.rotation.z = 0.25;
-          this.playerMesh.rightArm.rotation.z = -0.25;
-        }
-        this.playerMesh.cape.rotation.x = 0.35 + Math.sin(this.walkTime * 1.5) * 0.20;
-      }
-    } else {
-      if (this.charClass === 'warrior') {
-        this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, 0, 0.2);
-        this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, 0, 0.2);
-        this.playerMesh.group.rotation.z = 0;
-
-        // Breathing cycle halus saat diam
-        const breathe = Math.sin(this.clock.getElapsedTime() * 2.0) * 0.015;
-        const knightIdleBodyY =
-          typeof this.playerMesh.body.userData?.basePos?.y === 'number'
-            ? this.playerMesh.body.userData.basePos.y
-            : 1.48;
-        this.playerMesh.body.position.y = THREE.MathUtils.lerp(this.playerMesh.body.position.y, knightIdleBodyY + breathe, 0.15);
-        if (!this.isAttacking) {
-          this.playerMesh.body.rotation.set(0, 0, 0);
-        }
-
-        if (!this.isAttacking && !this.isChargingAttack) {
-          const isFemale = this.playerMesh.gender === 'female';
-          const leftBase = getBoneBasePos(this.playerMesh.leftArm, 0.46, 1.68, 0);
-          const rightBase = getBoneBasePos(this.playerMesh.rightArm, -0.46, 1.68, 0);
-
-          // Lengan Kiri (Perisai): Tergenggam mantap di samping pinggang/dada luar
-          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, isFemale ? 0.10 : 0.15);
-          this.playerMesh.leftArm.position.copy(leftBase);
-
-          // Lengan Kanan (Pedang): Rileks di samping pinggang
-          this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
-            this.playerMesh.rightArm.rotation.x,
-            -0.28 + breathe * 0.1,
-            0.15
-          );
-          this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(
-            this.playerMesh.rightArm.rotation.y,
-            -0.15,
-            0.15
-          );
-          this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(
-            this.playerMesh.rightArm.rotation.z,
-            isFemale ? -0.11 : -0.22,
-            0.15
-          );
-          this.playerMesh.rightArm.position.copy(rightBase);
-          const wDefaultPos = this.playerMesh.weapon.userData?.defaultPos as THREE.Vector3 | undefined;
-          const wDefaultRot = this.playerMesh.weapon.userData?.defaultRot as THREE.Euler | undefined;
-          this.playerMesh.weapon.position.copy(wDefaultPos || new THREE.Vector3(0, -0.04, 0.04));
-          if (wDefaultRot) {
-            this.playerMesh.weapon.rotation.copy(wDefaultRot);
-          } else {
-            this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
-          }
-        }
-      } else if (this.charClass === 'mage') {
-        // Heroic Blocky Low-Poly Mage Idle State (Subtle Breathing & Relaxed Staff/Grimoire Pose)
-        const walkTime = this.clock.getElapsedTime();
-        animateMageWalk(this.playerMesh, walkTime, this.playerPos.y + this.mageHoverOffsetY, false, this.isAttacking);
-      } else if (this.charClass === 'rogue') {
-        if (
-          this.hunterWeaponMode === 'bow' &&
-          !this.isAimingArrowVolley &&
-          (this.isChargingAstralEagle || this.astralEagleAimState.isCharging)
-        ) {
-          animateHunterBowAim(
-            this.playerMesh,
-            this.isChargingAstralEagle ? this.astralEagleChargeRatio : 0.25,
-            false,
-            0,
-            delta,
-            true,
-            true
-          );
-        } else if (
-          this.hunterWeaponMode === 'bow' &&
-          !this.isAimingArrowVolley &&
-          (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
-        ) {
-          animateHunterBowAim(
-            this.playerMesh,
-            this.isAimingBow ? this.bowChargeRatio : this.isHoldingBowAttack ? 0.25 : 0.42,
-            false,
-            0,
-            delta,
-            this.isAimingBow || this.isHoldingBowAttack
-          );
-        } else {
-          // Saat pemain melepas tombol arah (!this.isMoving):
-          // Lakukan lerp cepat (kecepatan 0.25) pada rotation.x kaki dan tangan kembali ke sudut 0 (posisi berdiri netral).
-          // Reset atau jeda walkCycle agar langkah tidak berhenti di pose kaki terbelah canggung.
-          this.walkCycle = 0;
-          this.hunterAfterimageSpawnTimer = 0;
-          this.sprintStreakTimer = 0;
-          const idleLerp = Math.min(1, delta * 12.0);
-          const isFemale = this.playerMesh.gender === 'female';
-          const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
-          const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
-          const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
-          if (this.playerMesh.leftArm) {
-            this.playerMesh.leftArm.position.copy(rLeftBase);
-          }
-          if (this.playerMesh.rightArm) {
-            this.playerMesh.rightArm.position.copy(rRightBase);
-          }
-          if (this.playerMesh.head) {
-            this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, idleLerp), 0, 0);
-            this.playerMesh.head.position.set(
-              rHeadBase.x,
-              THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y, idleLerp),
-              THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z, idleLerp)
+          } else if (
+            this.hunterWeaponMode === 'bow' &&
+            !this.isAimingArrowVolley &&
+            (this.isChargingAstralEagle || this.astralEagleAimState.isCharging)
+          ) {
+            this.walkCycle = (this.walkCycle || 0) + delta * 8.5;
+            animateHunterBowAim(
+              this.playerMesh,
+              this.isChargingAstralEagle ? this.astralEagleChargeRatio : 0.25,
+              true,
+              this.walkCycle,
+              delta,
+              true,
+              true
             );
-          }
-          if (this.playerMesh.body) {
-            this.playerMesh.body.rotation.set(THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, idleLerp), 0, 0);
-          }
+          } else if (
+            this.hunterWeaponMode === 'bow' &&
+            !this.isAimingArrowVolley &&
+            (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
+          ) {
+            this.walkCycle = (this.walkCycle || 0) + delta * 8.5;
+            animateHunterBowAim(
+              this.playerMesh,
+              this.isAimingBow ? this.bowChargeRatio : this.isHoldingBowAttack ? 0.25 : 0.42,
+              true,
+              this.walkCycle,
+              delta,
+              this.isAimingBow || this.isHoldingBowAttack
+            );
+          } else {
+            const isHunterSprint = this.isSprinting && isMoving && this.playerStamina > 0;
+            const moveSpeed = this.isSprinting ? 1.75 : 1.0;
+            // Frekuensi dinaikkan 1.45x saat lari cepat agar tapakan kaki lincah membelah angin
+            const stepFrequency = this.isSprinting ? 19.5 : 13.5;
+            this.walkCycle = (this.walkCycle || 0) + delta * stepFrequency * moveSpeed;
 
-          if (this.playerMesh.leftLeg) {
-            this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, 0, 0.25);
-            this.playerMesh.leftLeg.rotation.y = 0;
-            this.playerMesh.leftLeg.rotation.z = 0;
+            // Ayunan kaki kiri & kanan (phase sin(walkCycle) 180° berlawanan lengan)
+            const legSwing = Math.sin(this.walkCycle);
+            const armSwing = Math.cos(this.walkCycle);
+
+            const lerpFactor = Math.min(1, delta * 12.0);
+            if (isHunterSprint) {
+              // ========================================================================
+              // POSTUR & ANIMASI LARI CEPAT AGILE ASSASSIN (DYNAMIC FORWARD LEAN & ATHLETIC PUMP)
+              // ========================================================================
+              // 1. Stride cepat lebar (±0.88 rad) dengan tekukan lutut atletis & pantulan vertikal halus
+              this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, legSwing * 0.88, 0.35);
+              this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, -legSwing * 0.88, 0.35);
+              if (this.playerMesh.leftKnee) {
+                this.playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.82 : 0.18;
+              }
+              if (this.playerMesh.rightKnee) {
+                this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.82 : 0.18;
+              }
+              const sprintBob = Math.abs(Math.sin(this.walkCycle)) * 0.06;
+              this.playerMesh.group.position.y = this.playerPos.y + sprintBob;
+
+              // 2. Ayunan lengan atletis natural (±0.75 rad, 180° berlawanan kaki, relatif dari basePos!)
+              const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
+              const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
+              const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
+              const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
+              const bernadettePoseLockedMove = isBernadetteCustomPoseActive(this.playerMesh);
+              if (!this.isAttacking && !bernadettePoseLockedMove) {
+                const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
+                const targetLeftArmX = isBowCarry ? -0.34 - legSwing * 0.14 : -0.14 - legSwing * 0.75;
+                const targetRightArmX = isBowCarry ? -0.14 + legSwing * 0.68 : -0.14 + legSwing * 0.75;
+                this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.x, targetLeftArmX, 0.35);
+                this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.16 : 0.10, lerpFactor);
+                this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.14 : -0.10, lerpFactor);
+                this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y - 0.04, rLeftBase.z + (isBowCarry ? 0.12 : 0.11));
+
+                this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, targetRightArmX, 0.35);
+                this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, -0.10, lerpFactor);
+                this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, 0.10, lerpFactor);
+                this.playerMesh.rightArm.position.set(rRightBase.x, rRightBase.y - 0.04, rRightBase.z + 0.11);
+              } else if (bernadettePoseLockedMove) {
+                this.playerMesh.leftArm.position.copy(rLeftBase);
+                this.playerMesh.rightArm.position.copy(rRightBase);
+              }
+
+              // 3. Torso benar-benar condong ke DEPAN (+Z ~20.6° / 0.36 rad) & kepala mendongak (-0.22 rad) relatif dari basePos
+              if (this.playerMesh.body && !bernadettePoseLockedMove) {
+                this.playerMesh.body.rotation.reorder('YXZ');
+                this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0.36, lerpFactor);
+                this.playerMesh.body.position.set(
+                  rBodyBase.x,
+                  THREE.MathUtils.lerp(this.playerMesh.body.position.y, rBodyBase.y - 0.02, lerpFactor),
+                  THREE.MathUtils.lerp(this.playerMesh.body.position.z, rBodyBase.z + 0.06, lerpFactor)
+                );
+              }
+              if (this.playerMesh.head) {
+                this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, -0.22, lerpFactor);
+                this.playerMesh.head.position.set(
+                  rHeadBase.x,
+                  THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y - 0.02, lerpFactor),
+                  THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z + 0.11, lerpFactor)
+                );
+              }
+
+              // 4. Kibaran ekor jubah mengikuti kecepatan
+              if (this.playerMesh.cape) {
+                const targetCape = 0.48 + Math.abs(Math.sin(this.walkCycle * 0.5)) * 0.14;
+                this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(this.playerMesh.cape.rotation.x, targetCape, lerpFactor);
+              }
+
+              // 5. Speed lines angin tipis di belakang bahu, punggung & tumit (bebas kotak partikel pekat!)
+              this.hunterAfterimageSpawnTimer = 0;
+              this.sprintStreakTimer -= delta;
+              if (this.sprintStreakTimer <= 0) {
+                this.sprintStreakTimer = 0.045;
+                this.spawnSprintWindStreaks();
+              }
+            } else {
+              // Normal Walking (transisi lerp mulus walk <-> sprint <-> idle)
+              this.hunterAfterimageSpawnTimer = 0;
+              this.sprintStreakTimer = 0;
+              this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, legSwing * 0.75, 0.35);
+              this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, -legSwing * 0.75, 0.35);
+              if (this.playerMesh.leftKnee) {
+                this.playerMesh.leftKnee.rotation.x = legSwing > 0 ? legSwing * 0.4 : 0;
+              }
+              if (this.playerMesh.rightKnee) {
+                this.playerMesh.rightKnee.rotation.x = legSwing < 0 ? -legSwing * 0.4 : 0;
+              }
+
+              const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
+              const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
+              const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
+              const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
+              const isFemale = this.playerMesh.gender === 'female';
+
+              const bernadettePoseLockedWalk = isBernadetteCustomPoseActive(this.playerMesh);
+              if (!this.isAttacking && !bernadettePoseLockedWalk) {
+                const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
+                this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y, rLeftBase.z + (isBowCarry ? 0.03 : 0));
+                this.playerMesh.rightArm.position.copy(rRightBase);
+                this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
+                  this.playerMesh.leftArm.rotation.x,
+                  isBowCarry ? -0.22 + armSwing * 0.12 : -0.32 + armSwing * 0.42,
+                  0.3
+                );
+                this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, lerpFactor);
+                this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.15 : isFemale ? -0.06 : 0, lerpFactor);
+                this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.x, -0.32 - armSwing * 0.42, 0.3);
+                this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.y, 0, lerpFactor);
+                this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rightArm.rotation.z, isFemale ? 0.06 : 0, lerpFactor);
+              } else if (bernadettePoseLockedWalk) {
+                this.playerMesh.leftArm.position.copy(rLeftBase);
+                this.playerMesh.rightArm.position.copy(rRightBase);
+              }
+
+              if (this.playerMesh.body && !bernadettePoseLockedWalk) {
+                this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, lerpFactor);
+                this.playerMesh.body.position.set(
+                  rBodyBase.x,
+                  THREE.MathUtils.lerp(this.playerMesh.body.position.y, rBodyBase.y, lerpFactor),
+                  THREE.MathUtils.lerp(this.playerMesh.body.position.z, rBodyBase.z, lerpFactor)
+                );
+              }
+              if (this.playerMesh.head) {
+                this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, lerpFactor), 0, 0);
+                this.playerMesh.head.position.set(
+                  rHeadBase.x,
+                  THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y, lerpFactor),
+                  THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z, lerpFactor)
+                );
+              }
+              if (this.playerMesh.cape) {
+                this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(
+                  this.playerMesh.cape.rotation.x,
+                  0.12 + Math.abs(Math.sin(this.walkCycle * 0.5)) * 0.08,
+                  lerpFactor
+                );
+              }
+            }
+
+            if (!this.isGaleVaulting) {
+              this.playerMesh.group.rotation.x = 0;
+              this.playerMesh.group.rotation.z = 0;
+            }
           }
-          if (this.playerMesh.rightLeg) {
-            this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, 0, 0.25);
-            this.playerMesh.rightLeg.rotation.y = 0;
-            this.playerMesh.rightLeg.rotation.z = 0;
-          }
-          if (this.playerMesh.leftKnee) {
-            this.playerMesh.leftKnee.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftKnee.rotation.x, 0, 0.25);
-          }
-          if (this.playerMesh.rightKnee) {
-            this.playerMesh.rightKnee.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightKnee.rotation.x, 0, 0.25);
-          }
+        } else {
+          const legSwing = Math.sin(this.walkTime) * 0.62;
+          this.playerMesh.leftLeg.rotation.x = legSwing;
+          this.playerMesh.rightLeg.rotation.x = -legSwing;
 
           if (!this.isAttacking) {
-            const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
-            const isQuickDraw = this.weaponDrawTransitionTimer > 0;
+            this.playerMesh.leftArm.rotation.x = -0.5 - legSwing * 0.4;
+            this.playerMesh.rightArm.rotation.x = -0.5 + legSwing * 0.4;
+            this.playerMesh.leftArm.rotation.z = 0.25;
+            this.playerMesh.rightArm.rotation.z = -0.25;
+          }
+          this.playerMesh.cape.rotation.x = 0.35 + Math.sin(this.walkTime * 1.5) * 0.20;
+        }
+      } else {
+        if (this.charClass === 'warrior') {
+          this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, 0, 0.2);
+          this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, 0, 0.2);
+          this.playerMesh.group.rotation.z = 0;
+
+          // Breathing cycle halus saat diam
+          const breathe = Math.sin(this.clock.getElapsedTime() * 2.0) * 0.015;
+          const knightIdleBodyY =
+            typeof this.playerMesh.body.userData?.basePos?.y === 'number'
+              ? this.playerMesh.body.userData.basePos.y
+              : 1.48;
+          this.playerMesh.body.position.y = THREE.MathUtils.lerp(this.playerMesh.body.position.y, knightIdleBodyY + breathe, 0.15);
+          if (!this.isAttacking) {
+            this.playerMesh.body.rotation.set(0, 0, 0);
+          }
+
+          if (!this.isAttacking && !this.isChargingAttack) {
+            const isFemale = this.playerMesh.gender === 'female';
+            const leftBase = getBoneBasePos(this.playerMesh.leftArm, 0.46, 1.68, 0);
+            const rightBase = getBoneBasePos(this.playerMesh.rightArm, -0.46, 1.68, 0);
+
+            // Lengan Kiri (Perisai): Tergenggam mantap di samping pinggang/dada luar
+            this.playerMesh.leftArm.rotation.set(-0.30, 0.20, isFemale ? 0.10 : 0.15);
+            this.playerMesh.leftArm.position.copy(leftBase);
+
+            // Lengan Kanan (Pedang): Rileks di samping pinggang
+            this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
+              this.playerMesh.rightArm.rotation.x,
+              -0.28 + breathe * 0.1,
+              0.15
+            );
+            this.playerMesh.rightArm.rotation.y = THREE.MathUtils.lerp(
+              this.playerMesh.rightArm.rotation.y,
+              -0.15,
+              0.15
+            );
+            this.playerMesh.rightArm.rotation.z = THREE.MathUtils.lerp(
+              this.playerMesh.rightArm.rotation.z,
+              isFemale ? -0.11 : -0.22,
+              0.15
+            );
+            this.playerMesh.rightArm.position.copy(rightBase);
+            const wDefaultPos = this.playerMesh.weapon.userData?.defaultPos as THREE.Vector3 | undefined;
+            const wDefaultRot = this.playerMesh.weapon.userData?.defaultRot as THREE.Euler | undefined;
+            this.playerMesh.weapon.position.copy(wDefaultPos || new THREE.Vector3(0, -0.04, 0.04));
+            if (wDefaultRot) {
+              this.playerMesh.weapon.rotation.copy(wDefaultRot);
+            } else {
+              this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
+            }
+          }
+        } else if (this.charClass === 'mage') {
+          // Heroic Blocky Low-Poly Mage Idle State (Subtle Breathing & Relaxed Staff/Grimoire Pose)
+          const walkTime = this.clock.getElapsedTime();
+          animateMageWalk(this.playerMesh, walkTime, this.playerPos.y + this.mageHoverOffsetY, false, this.isAttacking);
+        } else if (this.charClass === 'rogue') {
+          if (isBernadetteChar) {
+            // Handled exclusively after rotation sanitization by updateBernadetteLocomotion()
+            this.hunterAfterimageSpawnTimer = 0;
+            this.sprintStreakTimer = 0;
+          } else if (
+            this.hunterWeaponMode === 'bow' &&
+            !this.isAimingArrowVolley &&
+            (this.isChargingAstralEagle || this.astralEagleAimState.isCharging)
+          ) {
+            animateHunterBowAim(
+              this.playerMesh,
+              this.isChargingAstralEagle ? this.astralEagleChargeRatio : 0.25,
+              false,
+              0,
+              delta,
+              true,
+              true
+            );
+          } else if (
+            this.hunterWeaponMode === 'bow' &&
+            !this.isAimingArrowVolley &&
+            (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
+          ) {
+            animateHunterBowAim(
+              this.playerMesh,
+              this.isAimingBow ? this.bowChargeRatio : this.isHoldingBowAttack ? 0.25 : 0.42,
+              false,
+              0,
+              delta,
+              this.isAimingBow || this.isHoldingBowAttack
+            );
+          } else {
+            // Saat pemain melepas tombol arah (!this.isMoving):
+            // Lakukan lerp cepat (kecepatan 0.25) pada rotation.x kaki dan tangan kembali ke sudut 0 (posisi berdiri netral).
+            // Reset atau jeda walkCycle agar langkah tidak berhenti di pose kaki terbelah canggung.
+            this.walkCycle = 0;
+            this.hunterAfterimageSpawnTimer = 0;
+            this.sprintStreakTimer = 0;
+            const idleLerp = Math.min(1, delta * 12.0);
+            const isFemale = this.playerMesh.gender === 'female';
+            const rLeftBase = getBoneBasePos(this.playerMesh.leftArm, -0.325, 1.42, 0.02);
+            const rRightBase = getBoneBasePos(this.playerMesh.rightArm, 0.325, 1.42, 0.02);
+            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
             if (this.playerMesh.leftArm) {
-              this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y, rLeftBase.z + (isBowCarry ? 0.03 : 0));
-              this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
-                this.playerMesh.leftArm.rotation.x,
-                isQuickDraw ? -0.45 : isBowCarry ? -0.22 : 0,
-                0.28
-              );
-              this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, 0.25);
-              this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.16 : isFemale ? -0.06 : 0, 0.25);
+              this.playerMesh.leftArm.position.copy(rLeftBase);
             }
             if (this.playerMesh.rightArm) {
               this.playerMesh.rightArm.position.copy(rRightBase);
-              this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
-                this.playerMesh.rightArm.rotation.x,
-                isQuickDraw ? 0.42 : 0,
-                0.28
+            }
+            if (this.playerMesh.head) {
+              this.playerMesh.head.rotation.set(THREE.MathUtils.lerp(this.playerMesh.head.rotation.x, 0, idleLerp), 0, 0);
+              this.playerMesh.head.position.set(
+                rHeadBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.head.position.y, rHeadBase.y, idleLerp),
+                THREE.MathUtils.lerp(this.playerMesh.head.position.z, rHeadBase.z, idleLerp)
               );
-              this.playerMesh.rightArm.rotation.y = 0;
-              this.playerMesh.rightArm.rotation.z = isFemale ? 0.06 : 0;
+            }
+            const bernadettePoseLockedIdle = isBernadetteCustomPoseActive(this.playerMesh);
+            if (this.playerMesh.body && !bernadettePoseLockedIdle) {
+              this.playerMesh.body.rotation.set(THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, 0, idleLerp), 0, 0);
+            }
+
+            if (this.playerMesh.leftLeg) {
+              this.playerMesh.leftLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftLeg.rotation.x, 0, 0.25);
+              this.playerMesh.leftLeg.rotation.y = 0;
+              this.playerMesh.leftLeg.rotation.z = 0;
+            }
+            if (this.playerMesh.rightLeg) {
+              this.playerMesh.rightLeg.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightLeg.rotation.x, 0, 0.25);
+              this.playerMesh.rightLeg.rotation.y = 0;
+              this.playerMesh.rightLeg.rotation.z = 0;
+            }
+            if (this.playerMesh.leftKnee) {
+              this.playerMesh.leftKnee.rotation.x = THREE.MathUtils.lerp(this.playerMesh.leftKnee.rotation.x, 0, 0.25);
+            }
+            if (this.playerMesh.rightKnee) {
+              this.playerMesh.rightKnee.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rightKnee.rotation.x, 0, 0.25);
+            }
+
+            if (!this.isAttacking && !bernadettePoseLockedIdle) {
+              const isBowCarry = this.isWeaponDrawn && this.hunterWeaponMode === 'bow';
+              const isQuickDraw = this.weaponDrawTransitionTimer > 0;
+              if (this.playerMesh.leftArm) {
+                this.playerMesh.leftArm.position.set(rLeftBase.x, rLeftBase.y, rLeftBase.z + (isBowCarry ? 0.03 : 0));
+                this.playerMesh.leftArm.rotation.x = THREE.MathUtils.lerp(
+                  this.playerMesh.leftArm.rotation.x,
+                  isQuickDraw ? -0.45 : isBowCarry ? -0.22 : 0,
+                  0.28
+                );
+                this.playerMesh.leftArm.rotation.y = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.y, isBowCarry ? 0.14 : 0, 0.25);
+                this.playerMesh.leftArm.rotation.z = THREE.MathUtils.lerp(this.playerMesh.leftArm.rotation.z, isBowCarry ? -0.16 : isFemale ? -0.06 : 0, 0.25);
+              }
+              if (this.playerMesh.rightArm) {
+                this.playerMesh.rightArm.position.copy(rRightBase);
+                this.playerMesh.rightArm.rotation.x = THREE.MathUtils.lerp(
+                  this.playerMesh.rightArm.rotation.x,
+                  isQuickDraw ? 0.42 : 0,
+                  0.28
+                );
+                this.playerMesh.rightArm.rotation.y = 0;
+                this.playerMesh.rightArm.rotation.z = isFemale ? 0.06 : 0;
+              }
+            }
+
+            if (this.playerMesh.cape) {
+              this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(this.playerMesh.cape.rotation.x, 0.09, 0.25);
+            }
+
+            if (!this.isGaleVaulting) {
+              this.playerMesh.group.rotation.x = 0;
+              this.playerMesh.group.rotation.z = 0;
             }
           }
-
-          if (this.playerMesh.cape) {
-            this.playerMesh.cape.rotation.x = THREE.MathUtils.lerp(this.playerMesh.cape.rotation.x, 0.09, 0.25);
+        } else {
+          this.playerMesh.leftLeg.rotation.x *= 0.8;
+          this.playerMesh.rightLeg.rotation.x *= 0.8;
+          if (!this.isAttacking) {
+            this.playerMesh.leftArm.rotation.set(0.2, 0, 0.2);
+            this.playerMesh.rightArm.rotation.set(0.2, 0, -0.2);
           }
-
-          if (!this.isGaleVaulting) {
-            this.playerMesh.group.rotation.x = 0;
-            this.playerMesh.group.rotation.z = 0;
-          }
+          this.playerMesh.cape.rotation.x = 0.1 + Math.sin(this.clock.getElapsedTime() * 2) * 0.05;
         }
-      } else {
-        this.playerMesh.leftLeg.rotation.x *= 0.8;
-        this.playerMesh.rightLeg.rotation.x *= 0.8;
-        if (!this.isAttacking) {
-          this.playerMesh.leftArm.rotation.set(0.2, 0, 0.2);
-          this.playerMesh.rightArm.rotation.set(0.2, 0, -0.2);
-        }
-        this.playerMesh.cape.rotation.x = 0.1 + Math.sin(this.clock.getElapsedTime() * 2) * 0.05;
       }
-    }
 
-    // Kunci mutlak agar badan selalu tegak lurus sempurna di setiap frame (di loop update karakter):
-    if (this.playerMesh) {
-      const activeWeaponForAura = this.getActiveCombatWeapon();
-      const maxAuraLv = Math.max(
-        activeWeaponForAura?.enhancementLevel || 0,
-        this.equippedWeaponsState.dagger?.enhancementLevel || 0,
-        this.equippedWeaponsState.bow?.enhancementLevel || 0
-      );
-      if (maxAuraLv >= 7) {
-        animateWeaponEnhanceAuras(this.playerMesh.group, this.clock.getElapsedTime());
-      }
-      const isMageGliding =
-        this.charClass === 'mage' &&
-        this.isSprinting &&
-        isMoving &&
-        this.playerStamina > 0;
-      if (!isMageGliding && !this.isGaleVaulting) {
-        this.playerMesh.group.rotation.x = 0;
-        this.playerMesh.group.rotation.z = 0;
-        if (this.playerMesh.rotation) {
-          this.playerMesh.rotation.x = 0;
-          this.playerMesh.rotation.z = 0;
+      // Kunci mutlak agar badan selalu tegak lurus sempurna di setiap frame (di loop update karakter):
+      if (this.playerMesh) {
+        const activeWeaponForAura = this.getActiveCombatWeapon();
+        const maxAuraLv = Math.max(
+          activeWeaponForAura?.enhancementLevel || 0,
+          this.equippedWeaponsState.dagger?.enhancementLevel || 0,
+          this.equippedWeaponsState.bow?.enhancementLevel || 0
+        );
+        if (maxAuraLv >= 7) {
+          animateWeaponEnhanceAuras(this.playerMesh.group, this.clock.getElapsedTime());
         }
-        const isHunterSprint =
-          this.charClass === 'rogue' &&
+        const isMageGliding =
+          this.charClass === 'mage' &&
           this.isSprinting &&
           isMoving &&
-          this.playerStamina > 0 &&
+          this.playerStamina > 0;
+        if (!isMageGliding && !this.isGaleVaulting) {
+          this.playerMesh.group.rotation.x = 0;
+          this.playerMesh.group.rotation.z = 0;
+          if (this.playerMesh.rotation) {
+            this.playerMesh.rotation.x = 0;
+            this.playerMesh.rotation.z = 0;
+          }
+          const isHunterSprint =
+            this.charClass === 'rogue' &&
+            this.isSprinting &&
+            isMoving &&
+            this.playerStamina > 0 &&
+            !this.isAttacking &&
+            !this.isAimingBow &&
+            !this.isHoldingBowAttack &&
+            !this.isChargingAstralEagle &&
+            !this.isAimingArrowVolley &&
+            this.bowCombatStanceTimer <= 0;
+          const lockLerp = Math.min(1, delta * 12.0);
+          const targetBodyLeanX = isHunterSprint ? 0.36 : 0;
+          if (this.playerMesh.body && !isBernadetteChar && !isBernadetteCustomPoseActive(this.playerMesh)) {
+            this.playerMesh.body.rotation.reorder('YXZ');
+            this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, targetBodyLeanX, lockLerp);
+            this.playerMesh.body.rotation.z = 0; // KUNCI MUTLAK: DILARANG MIRING
+            if (this.charClass === 'rogue') {
+              const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
+              this.playerMesh.body.position.set(
+                rBodyBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.body.position.y, isHunterSprint ? rBodyBase.y - 0.02 : rBodyBase.y, lockLerp),
+                THREE.MathUtils.lerp(this.playerMesh.body.position.z, isHunterSprint ? rBodyBase.z + 0.06 : rBodyBase.z, lockLerp)
+              );
+            }
+          }
+          if (this.playerMesh.head && !isBernadetteChar) {
+            if (this.charClass === 'rogue') {
+              const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
+              this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(
+                this.playerMesh.head.rotation.x,
+                isHunterSprint ? -0.22 : 0,
+                lockLerp
+              );
+              this.playerMesh.head.position.set(
+                rHeadBase.x,
+                THREE.MathUtils.lerp(this.playerMesh.head.position.y, isHunterSprint ? rHeadBase.y - 0.02 : rHeadBase.y, lockLerp),
+                THREE.MathUtils.lerp(this.playerMesh.head.position.z, isHunterSprint ? rHeadBase.z + 0.11 : rHeadBase.z, lockLerp)
+              );
+            } else if (this.charClass === 'mage') {
+              this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 2.08, 0));
+            }
+          }
+        }
+        if (
           !this.isAttacking &&
           !this.isAimingBow &&
           !this.isHoldingBowAttack &&
           !this.isChargingAstralEagle &&
+          !this.astralEagleAimState.isCharging &&
           !this.isAimingArrowVolley &&
-          this.bowCombatStanceTimer <= 0;
-        const lockLerp = Math.min(1, delta * 12.0);
-        const targetBodyLeanX = isHunterSprint ? 0.36 : 0;
-        if (this.playerMesh.body) {
-          this.playerMesh.body.rotation.reorder('YXZ');
-          this.playerMesh.body.rotation.x = THREE.MathUtils.lerp(this.playerMesh.body.rotation.x, targetBodyLeanX, lockLerp);
-          this.playerMesh.body.rotation.z = 0; // KUNCI MUTLAK: DILARANG MIRING
-          if (this.charClass === 'rogue') {
-            const rBodyBase = getBoneBasePos(this.playerMesh.body, 0, 1.18, 0);
-            this.playerMesh.body.position.set(
-              rBodyBase.x,
-              THREE.MathUtils.lerp(this.playerMesh.body.position.y, isHunterSprint ? rBodyBase.y - 0.02 : rBodyBase.y, lockLerp),
-              THREE.MathUtils.lerp(this.playerMesh.body.position.z, isHunterSprint ? rBodyBase.z + 0.06 : rBodyBase.z, lockLerp)
-            );
+          this.bowCombatStanceTimer <= 0 &&
+          !isBernadetteChar &&
+          !isBernadetteCustomPoseActive(this.playerMesh)
+        ) {
+          if (this.playerMesh.body && !isMageGliding) {
+            this.playerMesh.body.rotation.y = THREE.MathUtils.lerp(this.playerMesh.body.rotation.y || 0, 0, 0.2);
+            if (Math.abs(this.playerMesh.body.rotation.y) < 0.001) {
+              this.playerMesh.body.rotation.y = 0;
+            }
           }
-        }
-        if (this.playerMesh.head) {
-          if (this.charClass === 'rogue') {
-            const rHeadBase = getBoneBasePos(this.playerMesh.head, 0, 1.50, 0);
-            this.playerMesh.head.rotation.x = THREE.MathUtils.lerp(
-              this.playerMesh.head.rotation.x,
-              isHunterSprint ? -0.22 : 0,
-              lockLerp
-            );
-            this.playerMesh.head.position.set(
-              rHeadBase.x,
-              THREE.MathUtils.lerp(this.playerMesh.head.position.y, isHunterSprint ? rHeadBase.y - 0.02 : rHeadBase.y, lockLerp),
-              THREE.MathUtils.lerp(this.playerMesh.head.position.z, isHunterSprint ? rHeadBase.z + 0.11 : rHeadBase.z, lockLerp)
-            );
-          } else if (this.charClass === 'mage') {
-            this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 2.08, 0));
+          if (this.charClass === 'rogue' && this.playerMesh.head) {
+            this.playerMesh.head.rotation.y = THREE.MathUtils.lerp(this.playerMesh.head.rotation.y || 0, 0, 0.2);
           }
         }
       }
-      if (
-        !this.isAttacking &&
-        !this.isAimingBow &&
-        !this.isHoldingBowAttack &&
-        !this.isChargingAstralEagle &&
-        !this.astralEagleAimState.isCharging &&
-        !this.isAimingArrowVolley &&
-        this.bowCombatStanceTimer <= 0
-      ) {
-        if (this.playerMesh.body && !isMageGliding) {
-          this.playerMesh.body.rotation.y = THREE.MathUtils.lerp(this.playerMesh.body.rotation.y || 0, 0, 0.2);
-          if (Math.abs(this.playerMesh.body.rotation.y) < 0.001) {
-            this.playerMesh.body.rotation.y = 0;
-          }
-        }
-        if (this.charClass === 'rogue' && this.playerMesh.head) {
-          this.playerMesh.head.rotation.y = THREE.MathUtils.lerp(this.playerMesh.head.rotation.y || 0, 0, 0.2);
-        }
-      }
-    }
     } // end land vs swim pose branch
 
     // Mounted Rider Seating Pose (keeps ground playerPos.y steady & prevents stuck sit pose on dismount)
@@ -19306,7 +20103,12 @@ export class GameEngine {
       this.attackTimer -= delta;
       const progress = Math.max(0, this.attackTimer / (this.attackDuration || 0.35));
 
-      if (this.attackType === 'basic_spin_360') {
+      if (this.attackType === 'bernadette_spin_360') {
+        // Spin root smoothly while bernadetteSkillKit handles arms & rapier angle
+        this.playerMesh.group.rotation.y = this.playerRotationY + (1 - progress) * Math.PI * 2;
+      } else if (this.attackType === 'bernadette_slash' || this.attackType === 'bernadette_iaido_blink') {
+        // Pose handled exclusively by updateBernadetteCombatPose()
+      } else if (this.attackType === 'basic_spin_360') {
         // Full 360 degree whirlwind cleave spin
         this.playerMesh.group.rotation.y = this.playerRotationY + (1 - progress) * Math.PI * 2;
         this.playerMesh.rightArm.rotation.set(-0.25, 0, -1.45);
@@ -19455,6 +20257,10 @@ export class GameEngine {
           }
           this.playerMesh.leftArm.rotation.set(0, 0, 0);
           this.playerMesh.rightArm.rotation.set(0, 0, 0);
+        } else if (this.charClass === 'rogue' && isBernadetteSkin(this.playerMesh?.skinId)) {
+          // Pose transitions smoothly into auto-sheathe / blink finish inside updateBernadetteCombatPose()
+        } else if (this.charClass === 'rogue' && isBernadetteSkin(this.playerMesh?.skinId)) {
+          // Pose transitions smoothly into auto-sheathe / blink finish inside updateBernadetteCombatPose()
         } else if (this.charClass === 'rogue' && this.playerMesh?.body && this.bowCombatStanceTimer <= 0 && !this.isAimingBow && !this.isHoldingBowAttack) {
           const isFemale = this.playerMesh.gender === 'female';
           this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.18, 0));
@@ -19606,17 +20412,20 @@ export class GameEngine {
           return updated;
         });
       }
+    } else if (this.currentStats.stamina < (this.currentStats.maxStamina || 100)) {
+      // Stamina regeneration for Mage & Assassin (accumulated cleanly; zero React emit when full)
+      this.staminaRegenAccum += delta * 8 * regenBuffs.staminaRegenMult;
+      if (this.staminaRegenAccum >= 1.0) {
+        const stamGain = Math.floor(this.staminaRegenAccum);
+        this.staminaRegenAccum -= stamGain;
+        this.callbacks.onUpdateStats((stats) =>
+          stats.stamina < stats.maxStamina
+            ? { ...stats, stamina: Math.min(stats.maxStamina, stats.stamina + stamGain) }
+            : stats
+        );
+      }
     } else {
-      // Stamina regeneration for Mage & Assassin (scaled by Drink Buff)
-      this.callbacks.onUpdateStats((stats) => {
-        if (stats.stamina < stats.maxStamina) {
-          return {
-            ...stats,
-            stamina: Math.min(stats.maxStamina, stats.stamina + delta * 8 * regenBuffs.staminaRegenMult),
-          };
-        }
-        return stats;
-      });
+      this.staminaRegenAccum = 0;
     }
 
     // Multiplayer position & transform broadcast
@@ -19636,7 +20445,7 @@ export class GameEngine {
       }
     }
 
-    // Kunci mutlak sanitasi rotasi karakter Assassin & semua class di akhir updatePlayer (KECUALI saat berenang / salto)
+    // Kunci mutlak sanitasi rotasi karakter Assassin & semua class di akhir updatePlayer (KECUALI saat berenang / salto / pose aktif Bernadette)
     if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
       this.playerMesh.group.rotation.x = 0;
       this.playerMesh.group.rotation.z = 0;
@@ -19644,22 +20453,111 @@ export class GameEngine {
         this.playerMesh.rotation.x = 0;
         this.playerMesh.rotation.z = 0;
       }
-      this.playerMesh.group.traverse((child) => {
-        if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
-          if (
-            child.name.toLowerCase().includes('body') ||
-            child.name.toLowerCase().includes('torso') ||
-            child.name.toLowerCase().includes('chest') ||
-            child === (this.playerMesh as any).body
-          ) {
-            child.rotation.x = 0;
-            child.rotation.z = 0;
-          }
-        }
-      });
+      const keepBernadettePitch = isBernadetteChar || isBernadetteCustomPoseActive(this.playerMesh);
+      sanitizePlayerPitchRollCached(this.playerMesh, keepBernadettePitch);
     }
 
+    const elapsedNow = this.clock.getElapsedTime();
+    if (this.bernadetteRevolverState.isHolding && this.playerMesh && this.isBernadetteRevolverMode()) {
+      const holdSec = (performance.now() - this.bernadetteRevolverState.pressStartTime) / 1000;
+      if (!this.bernadetteRevolverState.isAiming && holdSec >= REVOLVER_HOLD_THRESHOLD) {
+        this.bernadetteRevolverState.isAiming = true;
+        startBernadetteRevolverAimCharge(this.playerMesh, elapsedNow);
+      }
+      if (this.bernadetteRevolverState.isAiming) {
+        const aimDirX = -Math.sin(this.cameraAngleH);
+        const aimDirZ = -Math.cos(this.cameraAngleH);
+        this.playerRotationY = Math.atan2(aimDirX, aimDirZ);
+        if (this.playerMesh.group) {
+          this.playerMesh.group.rotation.y = this.playerRotationY;
+        }
+        const ratio = getBernadetteRevolverChargeRatio(this.playerMesh, elapsedNow);
+        this.callbacks.onBowAimChange?.(true, ratio);
+        this.callbacks.onCastingUpdate?.({
+          isCasting: true,
+          progress: ratio,
+          text:
+            ratio >= 1.0
+              ? '✨ REVOLVER PENUH — Klik Kanan [RMB] untuk Tembak!'
+              : '⚡ Mengisi Energi Revolver... (Klik Kanan untuk Tembak)',
+        });
+      }
+    }
+    this.updateBernadetteBullets(delta);
+    if (
+      this.bernadetteHoldState.isHolding &&
+      this.playerMesh &&
+      isBernadetteSkin(this.playerMesh.skinId)
+    ) {
+      const holdSec = (performance.now() - this.bernadetteHoldState.pressStartTime) / 1000;
+      if (!this.bernadetteHoldState.iaidoStarted && holdSec >= IAIDO_HOLD_THRESHOLD) {
+        this.bernadetteHoldState.iaidoStarted = true;
+        startBernadetteIaidoCharge(this.playerMesh, elapsedNow);
+      }
+      if (this.bernadetteHoldState.iaidoStarted) {
+        const ratio = getBernadetteIaidoChargeRatio(this.playerMesh, elapsedNow);
+        this.callbacks.onCastingUpdate?.({
+          isCasting: true,
+          progress: ratio,
+          text: ratio >= 1.0 ? '✨ IAIDO SIAP — Lepas untuk Blink Slash!' : '⚡ Memusatkan Pedang Bintang...',
+        });
+      }
+    }
+    bernadetteVfxManager.update(delta);
+
     if (this.playerMesh) {
+      if (
+        isBernadetteChar &&
+        !this.isSwimming &&
+        !this.mountPetSystem?.isMounted &&
+        !this.isGaleVaulting
+      ) {
+        const horizVelSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+        const actualDispSpeed =
+          delta > 0.0005 ? Math.hypot(this.playerPos.x - oldX, this.playerPos.z - oldZ) / delta : horizVelSpeed;
+        const clampedDispSpeed = Math.min(actualDispSpeed, horizVelSpeed * 1.35 + 1.0);
+        const horizontalSpeed = isMoving
+          ? Math.max(clampedDispSpeed, horizVelSpeed * 0.85, bernadetteWalkRef * bernadetteEnvMult * 0.45)
+          : clampedDispSpeed;
+        const upperBodyBusy = isBernadetteCustomPoseActive(this.playerMesh);
+        const isBernadetteRunning =
+          this.isSprinting ||
+          (isMoving &&
+            (isShiftPressed || isJoySprint) &&
+            !this.bernadetteRevolverState.isAiming &&
+            !this.isAimingBow &&
+            !this.isChargingAttack &&
+            !this.isDashing);
+        updateBernadetteLocomotion(this.playerMesh, {
+          delta,
+          elapsedTime: elapsedNow,
+          horizontalSpeed,
+          walkSpeedRef: bernadetteWalkRef * bernadetteEnvMult,
+          runSpeedRef: bernadetteRunRef * bernadetteEnvMult,
+          isMoving,
+          isSprinting: isBernadetteRunning,
+          isGrounded: this.isGrounded,
+          isSwimming: this.isSwimming,
+          isUpperBodyBusy: upperBodyBusy,
+          baseGroupY: this.playerPos.y,
+        });
+      } else if (isBernadetteChar) {
+        resetBernadetteLocomotion(this.playerMesh);
+      }
+      if (isBernadetteChar && this.hunterWeaponMode === 'dagger' && !this.isSwimming) {
+        const stepDelta = consumeBernadetteCombatStepDelta(this.playerMesh, elapsedNow);
+        if (stepDelta > 0.0001) {
+          const nextStepPos = this.clampSafeTargetPosition(
+            this.playerPos.x + Math.sin(this.playerRotationY) * stepDelta,
+            this.playerPos.z + Math.cos(this.playerRotationY) * stepDelta,
+            this.playerPos
+          );
+          this.playerPos.x = nextStepPos.x;
+          this.playerPos.z = nextStepPos.z;
+          this.playerMesh.group.position.x = nextStepPos.x;
+          this.playerMesh.group.position.z = nextStepPos.z;
+        }
+      }
       if (
         this.charClass !== 'rogue' &&
         this.playerMesh.skinSignatureWeapon?.visible &&
@@ -19668,7 +20566,10 @@ export class GameEngine {
         this.playerMesh.skinSignatureWeapon.position.copy(this.playerMesh.weapon.position);
         this.playerMesh.skinSignatureWeapon.rotation.copy(this.playerMesh.weapon.rotation);
       }
-      animateSkinVisuals(this.playerMesh, this.clock.getElapsedTime(), this.isSwimming);
+      animateSkinVisuals(this.playerMesh, elapsedNow, this.isSwimming, this.scene);
+      if (isBernadetteSkin(this.playerMesh.skinId)) {
+        this.playerMesh.group.rotation.y = this.playerRotationY + getBernadetteVisualYawOffset(this.playerMesh);
+      }
     }
 
     // Check nearby prompts (NPC / Chest)
@@ -19965,6 +20866,16 @@ export class GameEngine {
       }
 
       const ePos = enemy.mesh.position;
+      const isBossEnemy = enemy.data.type === 'boss' || enemy.data.id.startsWith('boss_');
+      const farCullDist = (this.camera?.far || 210) + 20;
+      const dxFar = ePos.x - this.playerPos.x;
+      const dzFar = ePos.z - this.playerPos.z;
+      if (!isBossEnemy && dxFar * dxFar + dzFar * dzFar > farCullDist * farCullDist) {
+        if (enemy.mesh.visible) enemy.mesh.visible = false;
+        if (enemy.nameplate) this.disposeEnemyNameplate(enemy);
+        return;
+      }
+
       const spawnPos = enemy.spawnPos || new THREE.Vector3(...enemy.data.position);
       const distFromSpawn = Math.hypot(ePos.x - spawnPos.x, ePos.z - spawnPos.z);
       const distToPlayer = this.playerPos.distanceTo(ePos);
@@ -20035,16 +20946,17 @@ export class GameEngine {
         ? 75
         : Math.min(85, this.graphicsSettings.renderDistance * 0.9);
       if (
+        !isBossEnemy &&
         distToPlayer > cullDist &&
-        distFromSpawn > territoryRadius &&
-        (!bossZone || playerDistFromArena > territoryRadius + 28)
+        distFromSpawn > territoryRadius
       ) {
-        enemy.mesh.visible = false;
+        if (enemy.mesh.visible) enemy.mesh.visible = false;
+        if (enemy.nameplate) this.disposeEnemyNameplate(enemy);
         if (isMobileLowPerf && (this.frameCount + enemyIdx) % 4 !== 0) {
           return;
         }
       } else {
-        enemy.mesh.visible = true;
+        if (!enemy.mesh.visible) enemy.mesh.visible = true;
       }
 
       if (enemy.data.id === 'boss_titan' && this.bossManager) {
@@ -20458,15 +21370,16 @@ export class GameEngine {
       }
 
       const ePos = enemy.mesh.position;
+      const isBossMp = enemy.data.type === 'boss' || enemy.data.id.startsWith('boss_');
       const dist = this.playerPos.distanceTo(ePos);
 
-      // Distance culling visual berdasarkan pengaturan grafis
-      const cullDist = Math.min(75, this.graphicsSettings.renderDistance * 0.9);
-      if (dist > cullDist) {
-        enemy.mesh.visible = false;
+      // Distance culling visual berdasarkan pengaturan grafis (Boss tetap terlihat)
+      const cullDist = Math.min(85, this.graphicsSettings.renderDistance * 0.9);
+      if (!isBossMp && dist > cullDist) {
+        if (enemy.mesh.visible) enemy.mesh.visible = false;
         return;
       }
-      enemy.mesh.visible = true;
+      if (!enemy.mesh.visible) enemy.mesh.visible = true;
 
       // Ambil koordinat target (X, Z) yang dikirimkan server.js via Socket.io
       const target = this.remoteMonsterTargets.get(enemy.data.id);
@@ -20505,31 +21418,31 @@ export class GameEngine {
           const isMoving = movedDist > 0.003;
 
           if (isMoving) {
-          enemy.walkCycle += delta * 6;
-          if (enemy.data.type === 'slime' || enemy.data.type === 'magma_slime') {
-            ePos.y += Math.abs(Math.sin(enemy.walkCycle)) * 0.45;
-            const stretch = 1 + Math.sin(enemy.walkCycle * 2) * 0.15;
-            enemy.mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
-          } else if (enemy.data.type === 'spider') {
-            for (let legIdx = 1; legIdx <= 8; legIdx++) {
-              const leg = enemy.parts[`leg${legIdx}`];
-              if (leg) {
-                leg.rotation.x = Math.sin(enemy.walkCycle * 2.2 + legIdx * 0.9) * 0.4;
+            enemy.walkCycle += delta * 6;
+            if (enemy.data.type === 'slime' || enemy.data.type === 'magma_slime') {
+              ePos.y += Math.abs(Math.sin(enemy.walkCycle)) * 0.45;
+              const stretch = 1 + Math.sin(enemy.walkCycle * 2) * 0.15;
+              enemy.mesh.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
+            } else if (enemy.data.type === 'spider') {
+              for (let legIdx = 1; legIdx <= 8; legIdx++) {
+                const leg = enemy.parts[`leg${legIdx}`];
+                if (leg) {
+                  leg.rotation.x = Math.sin(enemy.walkCycle * 2.2 + legIdx * 0.9) * 0.4;
+                }
               }
+            } else if (enemy.data.type === 'golem') {
+              if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+                enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.35;
+                enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.35;
+              }
+              if (enemy.parts.leftArm && enemy.parts.rightArm) {
+                enemy.parts.leftArm.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.4;
+                enemy.parts.rightArm.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.4;
+              }
+            } else if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
+              enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle) * 0.5;
+              enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle) * 0.5;
             }
-          } else if (enemy.data.type === 'golem') {
-            if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
-              enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.35;
-              enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.35;
-            }
-            if (enemy.parts.leftArm && enemy.parts.rightArm) {
-              enemy.parts.leftArm.rotation.x = -Math.sin(enemy.walkCycle * 0.7) * 0.4;
-              enemy.parts.rightArm.rotation.x = Math.sin(enemy.walkCycle * 0.7) * 0.4;
-            }
-          } else if (enemy.parts.leftLeg && enemy.parts.rightLeg) {
-            enemy.parts.leftLeg.rotation.x = Math.sin(enemy.walkCycle) * 0.5;
-            enemy.parts.rightLeg.rotation.x = -Math.sin(enemy.walkCycle) * 0.5;
-          }
           }
         }
       }
@@ -20732,6 +21645,7 @@ export class GameEngine {
 
   private updateCamera(delta = 0.016) {
     if (this.isSpectatorMode) return;
+    const dt = Math.min(Math.max(delta, 0), 0.05);
 
     // Cinematic Menu Camera (image_30.png)
     if (this.menuMode === 'main_menu') {
@@ -20754,15 +21668,22 @@ export class GameEngine {
 
     // Dynamic Boss Aerial Camera lerping
     if (this.isDragonAirborne) {
-      this.cameraTargetOffsetY = THREE.MathUtils.lerp(this.cameraTargetOffsetY, 4.5, delta * 3.0);
-      this.cameraAerialZoom = THREE.MathUtils.lerp(this.cameraAerialZoom, 3.5, delta * 3.0);
+      const aerialAlpha = 1 - Math.exp(-dt * 3.0);
+      this.cameraTargetOffsetY = THREE.MathUtils.lerp(this.cameraTargetOffsetY, 4.5, aerialAlpha);
+      this.cameraAerialZoom = THREE.MathUtils.lerp(this.cameraAerialZoom, 3.5, aerialAlpha);
     } else {
-      this.cameraTargetOffsetY = THREE.MathUtils.lerp(this.cameraTargetOffsetY, 0, delta * 4.0);
-      this.cameraAerialZoom = THREE.MathUtils.lerp(this.cameraAerialZoom, 0, delta * 4.0);
+      const aerialResetAlpha = 1 - Math.exp(-dt * 4.0);
+      this.cameraTargetOffsetY = THREE.MathUtils.lerp(this.cameraTargetOffsetY, 0, aerialResetAlpha);
+      this.cameraAerialZoom = THREE.MathUtils.lerp(this.cameraAerialZoom, 0, aerialResetAlpha);
     }
 
-    // Over-the-Shoulder Zoom Camera saat Merapal Glacial Barrage / Membidik Busur Pemburu (Bahu Kanan)
-    if (this.isAimGlacialActive || this.glacialAimState.isCharging || this.isAimingBow) {
+    // Over-the-Shoulder Zoom Camera saat Merapal Glacial Barrage / Membidik Busur Pemburu / Revolver Bernadette (Bahu Kanan)
+    if (
+      this.isAimGlacialActive ||
+      this.glacialAimState.isCharging ||
+      this.isAimingBow ||
+      this.bernadetteRevolverState.isAiming
+    ) {
       // 1. Batasi sudut pitch vertikal saat mode membidik pada rentang aman: [-0.45, 0.65] radian
       this.cameraAngleV = THREE.MathUtils.clamp(this.cameraAngleV, -0.45, 0.65);
 
@@ -20789,7 +21710,7 @@ export class GameEngine {
 
       const targetCamLookAt = this._scratchCamFwd.copy(shoulderCamPos).addScaledVector(cameraForward, 35.0);
 
-      const lerpSpeed = Math.min(1.0, delta * 14.0); // Cepat 0.15s
+      const lerpSpeed = 1 - Math.exp(-dt * 14.0); // Frame-rate independent smooth OTS aim (~0.15s)
       this.camera.position.lerp(shoulderCamPos, lerpSpeed);
       this.cameraCurrentLookAt.lerp(targetCamLookAt, lerpSpeed);
       this.camera.lookAt(this.cameraCurrentLookAt);
@@ -20800,13 +21721,13 @@ export class GameEngine {
 
     // Restore standard camera FOV smoothly when not aiming
     if (Math.abs(this.camera.fov - 60.0) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60.0, Math.min(1.0, delta * 8.0));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60.0, 1 - Math.exp(-dt * 8.0));
       this.camera.updateProjectionMatrix();
     }
 
     const activeCamRoom = this.world?.interiorManager?.activeRoom ?? null;
     const targetBoatZoom = !activeCamRoom && this.boatSystem?.isSailing ? this.boatSystem.getCameraExtraZoom() : 0;
-    this.cameraBoatZoom = THREE.MathUtils.lerp(this.cameraBoatZoom, targetBoatZoom, Math.min(1.0, delta * 3.5));
+    this.cameraBoatZoom = THREE.MathUtils.lerp(this.cameraBoatZoom, targetBoatZoom, 1 - Math.exp(-dt * 3.5));
     // Orbit camera calculation with interior zoom cap (<= 9.5) and wide ocean view when sailing
     const effectiveDist = activeCamRoom
       ? Math.min(this.cameraDistance, 9.5)
@@ -20854,13 +21775,15 @@ export class GameEngine {
         this.camera.updateProjectionMatrix();
       }
     } else if (Math.abs(this.camera.fov - 60.0) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60.0, Math.min(1.0, delta * 10.0));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 60.0, 1 - Math.exp(-dt * 10.0));
       this.camera.updateProjectionMatrix();
     }
 
     const normalLookAt = this._scratchCamLook.set(this.playerPos.x, this.playerPos.y + 1.4 + this.cameraTargetOffsetY, this.playerPos.z);
-    this.cameraCurrentLookAt.lerp(normalLookAt, Math.min(1.0, delta * 12.0));
-    this.camera.position.lerp(targetPos, 0.15);
+    // Identical frame-rate independent exponential damping prevents lateral/diagonal/reverse parallax jitter
+    const camFollowAlpha = 1 - Math.exp(-dt * 16.0);
+    this.cameraCurrentLookAt.lerp(normalLookAt, camFollowAlpha);
+    this.camera.position.lerp(targetPos, camFollowAlpha);
     if (activeCamRoom) {
       activeCamRoom.clampCameraPosition(this.camera.position, this.playerPos.y);
     }
@@ -20911,7 +21834,8 @@ export class GameEngine {
       // Lazy On-Proximity Nameplate (Radius 35 meter) - 0% memory overhead di luar jangkauan
       const distToPlayer = rp.currentPos.distanceTo(this.playerPos);
       if (distToPlayer <= 35) {
-        if (!rp.nameTag) {
+        if (!rp.nameTag && canCreateNameplateThisFrame(this.frameCount)) {
+          markNameplateCreatedThisFrame(this.frameCount);
           rp.nameTag = this.createNameTagSprite(
             rp.data.name,
             rp.data.level || 1,
@@ -21171,10 +22095,18 @@ export class GameEngine {
         return;
       }
     }
+    if (this.perfPrevNowMs > 0) {
+      const realFrameMs = Math.min(200, Math.max(0.5, now - this.perfPrevNowMs));
+      this.perfFrameAccumMs += realFrameMs;
+      this.perfFrameSamples++;
+    }
+    this.perfPrevNowMs = now;
     this.lastFrameTime = now;
     this.frameCount++;
-    if (this.renderer?.shadowMap.enabled && this.frameCount % 3 === 0) {
+    if (this.renderer?.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
+      this.lastShadowPlayerX = this.playerPos.x;
+      this.lastShadowPlayerZ = this.playerPos.z;
     }
 
     // Single Player Pause: Hentikan sementara loop animasi Three.js dan logika monster
@@ -21188,19 +22120,7 @@ export class GameEngine {
           this.playerMesh.rotation.x = 0;
           this.playerMesh.rotation.z = 0;
         }
-        this.playerMesh.group.traverse((child) => {
-          if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
-            if (
-              child.name.toLowerCase().includes('body') ||
-              child.name.toLowerCase().includes('torso') ||
-              child.name.toLowerCase().includes('chest') ||
-              child === (this.playerMesh as any).body
-            ) {
-              child.rotation.x = 0;
-              child.rotation.z = 0;
-            }
-          }
-        });
+        sanitizePlayerPitchRollCached(this.playerMesh, isBernadetteSkin(this.playerMesh.skinId));
       }
 
       this.renderer.render(this.scene, this.camera);
@@ -21403,6 +22323,7 @@ export class GameEngine {
       if (
         this.bowCombatStanceTimer <= 0 &&
         this.charClass === 'rogue' &&
+        !isBernadetteSkin(this.playerMesh?.skinId) &&
         !this.isHoldingBowAttack &&
         !this.isAimingBow &&
         !this.isChargingAstralEagle &&
@@ -21878,39 +22799,30 @@ export class GameEngine {
     });
     this.lastMountBobY = this.mountPetSystem
       ? this.mountPetSystem.update(delta, elapsed, this.playerPos, this.playerRotationY, this.isMoving, this.isSprinting, this.isGrounded, {
-          isInInterior,
-          isSailing: Boolean(this.boatSystem?.isSailing),
-          isSwimming: this.isSwimming,
-        })
+        isInInterior,
+        isSailing: Boolean(this.boatSystem?.isSailing),
+        isSwimming: this.isSwimming,
+      })
       : 0;
 
-    // Optimization 1: Dynamic PointLights (Keep only 4 closest lights active, village lanterns active only at night 18:00 - 05:30)
-    if (this.posUpdateThrottle % 8 === 0 && this.scenePointLights.length > 0) {
-      const pX = this.playerPos.x;
-      const pZ = this.playerPos.z;
-      const isLanternTime = this.dayNightSystem.isVillageLanternTime();
-      this.scenePointLights.sort((a, b) => {
-        const da = (a.position.x - pX) ** 2 + (a.position.z - pZ) ** 2;
-        const db = (b.position.x - pX) ** 2 + (b.position.z - pZ) ** 2;
-        return da - db;
-      });
-      for (let i = 0; i < this.scenePointLights.length; i++) {
-        const light = this.scenePointLights[i];
-        const hex = light.color.getHex();
-        const isStreetOrVillageLamp = hex === 0xffecb3 || hex === 0xffd600 || hex === 0xf59e0b;
-        if (isStreetOrVillageLamp) {
-          light.visible = (i < 4) && isLanternTime;
-        } else {
-          light.visible = i < 4;
-        }
-      }
+    // Optimization 1: Dynamic PointLight Budgeter (Medium: day lamps off, night <= 3 nearest within 42u)
+    if (this.posUpdateThrottle % 6 === 0 && this.scenePointLights.length > 0 && !isInInterior) {
+      applyPointLightBudget(
+        this.scenePointLights,
+        this.playerPos.x,
+        this.playerPos.z,
+        this.dayNightSystem.isVillageLanternTime(),
+        this.graphicsSettings.preset,
+        isInInterior
+      );
     }
 
     // Optimization 2: Distance LOD for distant props & City/Biome Zone Culling against camera.position
     if (this.posUpdateThrottle % 4 === 0) {
-      const isMobLow = isMobileRenderDevice() && (this.graphicsSettings.preset === 'low' || this.graphicsSettings.renderDistance <= 160);
-      const isMobMed = isMobileRenderDevice() && this.graphicsSettings.preset === 'medium';
-      const propMaxDist = isMobLow ? 85 : isMobMed ? 130 : 160;
+      const isMob = isMobileRenderDevice();
+      const isMobLow = isMob && (this.graphicsSettings.preset === 'low' || this.graphicsSettings.renderDistance <= 160);
+      const isMedPreset = this.graphicsSettings.preset === 'medium';
+      const propMaxDist = isMobLow ? 85 : isMedPreset ? 120 : 160;
       const camRefX = this.camera.position.x;
       const camRefZ = this.camera.position.z;
 
@@ -21918,7 +22830,8 @@ export class GameEngine {
         const maxDistSq = propMaxDist * propMaxDist;
         for (const prop of this.world.decorativeProps) {
           const distSq = (prop.position.x - camRefX) ** 2 + (prop.position.z - camRefZ) ** 2;
-          prop.visible = distSq <= maxDistSq;
+          const propVis = distSq <= maxDistSq;
+          if (prop.visible !== propVis) prop.visible = propVis;
         }
       }
 
@@ -21927,9 +22840,9 @@ export class GameEngine {
       }
     }
 
-    // Emit live position for MiniMap & World Map (strictly throttled to max 10 Hz / >= 100ms)
+    // Emit live position for MiniMap & World Map (throttled >= 160ms + skip unchanged when idle)
     this.posUpdateThrottle++;
-    if (now - this.lastHudPositionEmitMs >= 100 && this.callbacks.onPlayerPositionUpdate) {
+    if (now - this.lastHudPositionEmitMs >= 160 && this.callbacks.onPlayerPositionUpdate) {
       this.lastHudPositionEmitMs = now;
       const rebuildMarkers = now - this.lastHudMarkersBuildMs >= 450 || this.cachedHudMarkers.length === 0;
       const markers: MapMarker[] = rebuildMarkers ? [] : this.cachedHudMarkers;
@@ -21937,136 +22850,136 @@ export class GameEngine {
       if (rebuildMarkers) {
         this.lastHudMarkersBuildMs = now;
         // Village NPCs
-      if (this.world.npcs && this.world.npcs.length > 0) {
-        const roleIcons: Record<string, string> = {
-          elder: '🧙‍♂️',
-          guard: '🛡️',
-          alchemist: '🧪',
-          blacksmith: '🔨',
-          bard: '🎵',
-          fisherman: '🐟',
-          villager: '🛒',
-          commander: '⚔️',
-          seer: '🔮',
-          frostsmith: '🔨',
-          emperor: '👑',
-          marshal: '⚔️',
-        };
-        this.world.npcs.forEach((npc) => {
-          if (npc.interactable === false) return;
-          let customIcon = roleIcons[npc.roleType] || '👤';
-          let customColor = '#fbbf24';
-          if (npc.id === 'blacksmith_torvald') {
-            customIcon = '🔨';
-            customColor = '#f97316';
-          } else if (npc.id === 'alchemist_anya') {
-            customIcon = '🧪';
-            customColor = '#10b981';
-          } else if (npc.id === 'villager_maya') {
-            customIcon = '🛡️';
-            customColor = '#3b82f6';
-          } else if (npc.id === 'fisherman_joko') {
-            customIcon = '🐟';
-            customColor = '#06b6d4';
-          } else if (npc.id === 'villager_kael') {
-            customIcon = '🗣️';
-            customColor = '#a855f7';
-          }
+        if (this.world.npcs && this.world.npcs.length > 0) {
+          const roleIcons: Record<string, string> = {
+            elder: '🧙‍♂️',
+            guard: '🛡️',
+            alchemist: '🧪',
+            blacksmith: '🔨',
+            bard: '🎵',
+            fisherman: '🐟',
+            villager: '🛒',
+            commander: '⚔️',
+            seer: '🔮',
+            frostsmith: '🔨',
+            emperor: '👑',
+            marshal: '⚔️',
+          };
+          this.world.npcs.forEach((npc) => {
+            if (npc.interactable === false) return;
+            let customIcon = roleIcons[npc.roleType] || '👤';
+            let customColor = '#fbbf24';
+            if (npc.id === 'blacksmith_torvald') {
+              customIcon = '🔨';
+              customColor = '#f97316';
+            } else if (npc.id === 'alchemist_anya') {
+              customIcon = '🧪';
+              customColor = '#10b981';
+            } else if (npc.id === 'villager_maya') {
+              customIcon = '🛡️';
+              customColor = '#3b82f6';
+            } else if (npc.id === 'fisherman_joko') {
+              customIcon = '🐟';
+              customColor = '#06b6d4';
+            } else if (npc.id === 'villager_kael') {
+              customIcon = '🗣️';
+              customColor = '#a855f7';
+            }
 
+            markers.push({
+              id: npc.id,
+              title: npc.nameId,
+              type: 'npc',
+              x: npc.position[0],
+              z: npc.position[2],
+              icon: npc.icon || customIcon,
+              color: customColor,
+              description: `${npc.role} - Desa Eldoria`,
+            });
+          });
+        } else if (this.world.npc) {
           markers.push({
-            id: npc.id,
-            title: npc.nameId,
+            id: 'npc_elder',
+            title: 'Tetua Vaelen',
             type: 'npc',
-            x: npc.position[0],
-            z: npc.position[2],
-            icon: npc.icon || customIcon,
-            color: customColor,
-            description: `${npc.role} - Desa Eldoria`,
-          });
-        });
-      } else if (this.world.npc) {
-        markers.push({
-          id: 'npc_elder',
-          title: 'Tetua Vaelen',
-          type: 'npc',
-          x: this.world.npc.position[0],
-          z: this.world.npc.position[2],
-          icon: '🧙‍♂️',
-          color: '#ffb300',
-          description: 'Pemberi Misi & Cerita Utama',
-        });
-      }
-
-      // Fountain
-      markers.push({
-        id: 'fountain',
-        title: 'Air Mancur Suci',
-        type: 'fountain',
-        x: -40,
-        z: 145,
-        icon: '⛲',
-        color: '#29b6f6',
-        description: 'Memulihkan HP & MP Seketika',
-      });
-
-      // Pier
-      markers.push({
-        id: 'pier_dock',
-        title: 'Pelabuhan Sanctuary',
-        type: 'pier',
-        x: -140,
-        z: 185,
-        icon: '⛵',
-        color: '#00b4d8',
-        description: 'Dermaga Kayu & Kapal Layar',
-      });
-
-      this.enemies.forEach((enemy) => {
-        if (!enemy.data.isDead) {
-          markers.push({
-            id: enemy.data.id,
-            title: enemy.data.nameId,
-            type: enemy.data.type === 'boss' ? 'boss' : 'enemy',
-            x: enemy.mesh.position.x,
-            z: enemy.mesh.position.z,
-            icon: enemy.data.type === 'boss' ? '💀' : enemy.data.type === 'skeleton' ? '☠️' : '👾',
-            color: enemy.data.type === 'boss' ? '#ff1744' : '#f44336',
+            x: this.world.npc.position[0],
+            z: this.world.npc.position[2],
+            icon: '🧙‍♂️',
+            color: '#ffb300',
+            description: 'Pemberi Misi & Cerita Utama',
           });
         }
-      });
 
-      // Treasure Chests
-      this.world.chests.forEach((chest) => {
-        if (!chest.opened) {
+        // Fountain
+        markers.push({
+          id: 'fountain',
+          title: 'Air Mancur Suci',
+          type: 'fountain',
+          x: -40,
+          z: 145,
+          icon: '⛲',
+          color: '#29b6f6',
+          description: 'Memulihkan HP & MP Seketika',
+        });
+
+        // Pier
+        markers.push({
+          id: 'pier_dock',
+          title: 'Pelabuhan Sanctuary',
+          type: 'pier',
+          x: -140,
+          z: 185,
+          icon: '⛵',
+          color: '#00b4d8',
+          description: 'Dermaga Kayu & Kapal Layar',
+        });
+
+        this.enemies.forEach((enemy) => {
+          if (!enemy.data.isDead) {
+            markers.push({
+              id: enemy.data.id,
+              title: enemy.data.nameId,
+              type: enemy.data.type === 'boss' ? 'boss' : 'enemy',
+              x: enemy.mesh.position.x,
+              z: enemy.mesh.position.z,
+              icon: enemy.data.type === 'boss' ? '💀' : enemy.data.type === 'skeleton' ? '☠️' : '👾',
+              color: enemy.data.type === 'boss' ? '#ff1744' : '#f44336',
+            });
+          }
+        });
+
+        // Treasure Chests
+        this.world.chests.forEach((chest) => {
+          if (!chest.opened) {
+            markers.push({
+              id: chest.id,
+              title: 'Peti Harta Karun',
+              type: 'chest',
+              x: chest.position[0],
+              z: chest.position[2],
+              icon: '📦',
+              color: '#ffd700',
+            });
+          }
+        });
+        if (this.boatSystem) {
+          markers.push(this.boatSystem.getMapMarker());
+        }
+        if (this.guildOutpostSystem) {
+          markers.push(...this.guildOutpostSystem.getMapMarkers());
+        }
+        if (this.mountPetSystem) {
           markers.push({
-            id: chest.id,
-            title: 'Peti Harta Karun',
-            type: 'chest',
-            x: chest.position[0],
-            z: chest.position[2],
-            icon: '📦',
-            color: '#ffd700',
+            id: 'npc_stable_raka',
+            title: 'Raka (Pengurus Kandang Mount & Pet)',
+            type: 'npc',
+            x: this.mountPetSystem.stableNpcPos.x,
+            z: this.mountPetSystem.stableNpcPos.z,
+            icon: '🐎',
+            description: 'Toko Tunggangan & Peliharaan Pendamping Desa Utama',
           });
         }
-      });
-      if (this.boatSystem) {
-        markers.push(this.boatSystem.getMapMarker());
-      }
-      if (this.guildOutpostSystem) {
-        markers.push(...this.guildOutpostSystem.getMapMarkers());
-      }
-      if (this.mountPetSystem) {
-        markers.push({
-          id: 'npc_stable_raka',
-          title: 'Raka (Pengurus Kandang Mount & Pet)',
-          type: 'npc',
-          x: this.mountPetSystem.stableNpcPos.x,
-          z: this.mountPetSystem.stableNpcPos.z,
-          icon: '🐎',
-          description: 'Toko Tunggangan & Peliharaan Pendamping Desa Utama',
-        });
-      }
-      this.cachedHudMarkers = markers;
+        this.cachedHudMarkers = markers;
       }
 
       if (this.boatSystem && !rebuildMarkers) {
@@ -22107,24 +23020,42 @@ export class GameEngine {
 
       const currentReg: RegionInfo = activeRoomNow
         ? {
-            ...baseReg,
-            id: `interior_${activeRoomNow.id}`,
-            name: `${activeRoomNow.name} — ${activeFloorLabel}`,
-            nameId: `${activeRoomNow.name} — ${activeFloorLabel}`,
-            descriptionId: `Interior — ${activeRoomNow.exteriorName}`,
-          }
+          ...baseReg,
+          id: `interior_${activeRoomNow.id}`,
+          name: `${activeRoomNow.name} — ${activeFloorLabel}`,
+          nameId: `${activeRoomNow.name} — ${activeFloorLabel}`,
+          descriptionId: `Interior — ${activeRoomNow.exteriorName}`,
+        }
         : baseReg;
-      this.callbacks.onPlayerPositionUpdate({
-        x: mapX,
-        y: targetPosY,
-        z: mapZ,
-        rotationY: targetRotY,
-        region: currentReg,
-        markers,
-      });
+      const posChanged =
+        Math.abs(mapX - this.lastHudEmitPos.x) >= 0.08 ||
+        Math.abs(targetPosY - this.lastHudEmitPos.y) >= 0.08 ||
+        Math.abs(mapZ - this.lastHudEmitPos.z) >= 0.08 ||
+        Math.abs(targetRotY - this.lastHudEmitPos.rotY) >= 0.04 ||
+        currentReg.id !== this.lastHudEmitPos.regId ||
+        markers.length !== this.lastHudEmitPos.markersLen ||
+        now - this.lastHudEmitPos.timeMs >= 800;
+
+      if (posChanged) {
+        this.lastHudEmitPos.x = mapX;
+        this.lastHudEmitPos.y = targetPosY;
+        this.lastHudEmitPos.z = mapZ;
+        this.lastHudEmitPos.rotY = targetRotY;
+        this.lastHudEmitPos.regId = currentReg.id;
+        this.lastHudEmitPos.markersLen = markers.length;
+        this.lastHudEmitPos.timeMs = now;
+        this.callbacks.onPlayerPositionUpdate({
+          x: mapX,
+          y: targetPosY,
+          z: mapZ,
+          rotationY: targetRotY,
+          region: currentReg,
+          markers,
+        });
+      }
     }
 
-    // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas (preserve swim & flip poses!)
+    // Traversal Sanitization Lock mutlak tepat sebelum frame dirender ke canvas (preserve swim, flip, & pose aktif Bernadette!)
     if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
       this.playerMesh.group.rotation.x = 0;
       this.playerMesh.group.rotation.z = 0;
@@ -22132,25 +23063,31 @@ export class GameEngine {
         this.playerMesh.rotation.x = 0;
         this.playerMesh.rotation.z = 0;
       }
-      this.playerMesh.group.traverse((child) => {
-        if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
-          if (
-            child.name.toLowerCase().includes('body') ||
-            child.name.toLowerCase().includes('torso') ||
-            child.name.toLowerCase().includes('chest') ||
-            child === (this.playerMesh as any).body
-          ) {
-            child.rotation.x = 0;
-            child.rotation.z = 0;
-          }
-        }
-      });
+      const keepBernadettePitchFinal =
+        isBernadetteSkin(this.playerMesh.skinId) || isBernadetteCustomPoseActive(this.playerMesh);
+      sanitizePlayerPitchRollCached(this.playerMesh, keepBernadettePitchFinal);
     }
 
     if (this.postProcessor && this.postProcessor.isActive() && !this.world?.interiorManager?.activeRoom && this.menuMode === 'gameplay') {
       this.postProcessor.render();
     } else {
       this.renderer.render(this.scene, this.camera);
+    }
+
+    if (now - this.lastPerfDebugEmitMs >= 500) {
+      const avgMs = this.perfFrameSamples > 0 ? this.perfFrameAccumMs / this.perfFrameSamples : 16.7;
+      this.lastPerfDebugEmitMs = now;
+      this.perfFrameAccumMs = 0;
+      this.perfFrameSamples = 0;
+      updatePerfDebugSnapshot({
+        fps: this.currentFps,
+        avgFrameMs: avgMs,
+        renderer: this.renderer,
+        lights: this.scenePointLights,
+        skillVfxLight: this.skillVfxLight,
+        enemies: this.enemies,
+        preset: this.graphicsSettings.preset,
+      });
     }
   };
 
@@ -22400,12 +23337,20 @@ export class GameEngine {
     }
 
     // Clean up World Editor
+    bernadetteVfxManager.clear();
+    this.clearBernadetteBullets();
+    this.clearBernadetteBullets();
+    this.clearBernadetteBullets();
+    this.clearBernadetteBullets();
     if (this.transformControls) {
       this.transformControls.dispose();
       this.transformControls = null;
     }
     this.editorAnchors.forEach((a) => this.scene.remove(a));
     this.editorAnchors.clear();
+
+    this.clearBernadetteBullets();
+    bernadetteVfxManager.clear();
 
     if (dom.parentElement) {
       dom.parentElement.removeChild(dom);

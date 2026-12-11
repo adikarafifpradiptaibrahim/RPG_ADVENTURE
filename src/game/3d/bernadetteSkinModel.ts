@@ -565,46 +565,6 @@ function createWhiteSkirtPleatTexture(): THREE.CanvasTexture {
     return tex;
 }
 
-function createCompassDialTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#f2dfa0';
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = '#6b4c14';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(64, 64, 54, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(64, 64, 42, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = '#4a320c';
-    for (let i = 0; i < 8; i++) {
-        const ang = (i * Math.PI) / 4;
-        const r = i % 2 === 0 ? 44 : 26;
-        ctx.beginPath();
-        ctx.moveTo(64, 64);
-        ctx.lineTo(64 + Math.cos(ang - 0.16) * 10, 64 + Math.sin(ang - 0.16) * 10);
-        ctx.lineTo(64 + Math.cos(ang) * r, 64 + Math.sin(ang) * r);
-        ctx.lineTo(64 + Math.cos(ang + 0.16) * 10, 64 + Math.sin(ang + 0.16) * 10);
-        ctx.closePath();
-        ctx.fill();
-    }
-    ctx.fillStyle = '#c83228';
-    ctx.beginPath();
-    ctx.arc(64, 64, 6, 0, Math.PI * 2);
-    ctx.fill();
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.needsUpdate = true;
-    return tex;
-}
-
 function createBernadetteSparkTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 64;
@@ -661,13 +621,16 @@ function createBernadetteMaterials() {
             color: 0xdfe6f2, emissive: 0x626c7e, emissiveIntensity: 0.20, roughness: 0.58, metalness: 0.03, side: THREE.DoubleSide,
         }),
         coatCognacMat: new THREE.MeshLambertMaterial({
-            color: 0x8c5027, emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+            color: 0x8c5027, emissive: 0x381e0c, emissiveIntensity: 0.18,
+            side: THREE.DoubleSide, shadowSide: THREE.FrontSide,
         }),
         coatUpperTexMat: new THREE.MeshLambertMaterial({
-            color: 0xffffff, map: createBernadetteUpperCoatTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+            color: 0xffffff, map: createBernadetteUpperCoatTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18,
+            side: THREE.DoubleSide, shadowSide: THREE.FrontSide,
         }),
         coatTailTexMat: new THREE.MeshLambertMaterial({
-            color: 0xffffff, map: createBernadetteCoatTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+            color: 0xffffff, map: createBernadetteCoatTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18,
+            side: THREE.DoubleSide, shadowSide: THREE.FrontSide,
         }),
         cuffFiligreeMat: new THREE.MeshLambertMaterial({
             color: 0xffffff, map: createCuffFiligreeTexture(), emissive: 0x381e0c, emissiveIntensity: 0.18, side: THREE.DoubleSide,
@@ -678,19 +641,17 @@ function createBernadetteMaterials() {
         }),
         vestNavyMat: new THREE.MeshLambertMaterial({ color: 0x1c3455, emissive: 0x0b1626, emissiveIntensity: 0.18 }),
         skirtWhiteMat: new THREE.MeshLambertMaterial({
-            color: 0xffffff, map: createWhiteSkirtPleatTexture(), emissive: 0x566070, emissiveIntensity: 0.15, side: THREE.DoubleSide,
+            color: 0xffffff, map: createWhiteSkirtPleatTexture(), emissive: 0x566070, emissiveIntensity: 0.15,
+            side: THREE.DoubleSide, shadowSide: THREE.FrontSide,
         }),
         skirtSlateBlueMat: new THREE.MeshLambertMaterial({
-            color: 0x628ec4, emissive: 0x20354e, emissiveIntensity: 0.18, side: THREE.DoubleSide,
+            color: 0x628ec4, emissive: 0x20354e, emissiveIntensity: 0.18,
+            side: THREE.DoubleSide, shadowSide: THREE.FrontSide,
         }),
         pantsCharcoalMat: new THREE.MeshLambertMaterial({ color: 0x4b5563, emissive: 0x1a1e24, emissiveIntensity: 0.16, flatShading: true }),
         beltLeatherMat: new THREE.MeshLambertMaterial({ color: 0x452817, emissive: 0x1c0f08, emissiveIntensity: 0.16, flatShading: true }),
-        hornNavyMat: new THREE.MeshLambertMaterial({ color: 0x203b5c, emissive: 0x0d1a2a, emissiveIntensity: 0.20 }),
         brassGoldMat: new THREE.MeshStandardMaterial({
             color: 0xeac254, metalness: 0.78, roughness: 0.24, emissive: 0x7a5a14, emissiveIntensity: 0.32,
-        }),
-        compassDialMat: new THREE.MeshLambertMaterial({
-            color: 0xffffff, map: createCompassDialTexture(), emissive: 0x6b5822, emissiveIntensity: 0.20,
         }),
         silverMetalMat: new THREE.MeshStandardMaterial({
             color: 0xe8eef6, metalness: 0.88, roughness: 0.18, emissive: 0x647488, emissiveIntensity: 0.30,
@@ -705,6 +666,15 @@ function createBernadetteMaterials() {
             color: 0xf4f7fb, metalness: 0.92, roughness: 0.14, emissive: 0x6b7c93, emissiveIntensity: 0.36,
         }),
         rapierGripMat: new THREE.MeshLambertMaterial({ color: 0x1b2b42, flatShading: true }),
+        gunmetalMat: new THREE.MeshStandardMaterial({
+            color: 0x263140, metalness: 0.88, roughness: 0.24, emissive: 0x0f172a, emissiveIntensity: 0.18,
+        }),
+        mahoganyWoodMat: new THREE.MeshLambertMaterial({
+            color: 0x5c2414, emissive: 0x220c06, emissiveIntensity: 0.14, flatShading: true,
+        }),
+        holsterLeatherMat: new THREE.MeshLambertMaterial({
+            color: 0x361c0d, emissive: 0x140a04, emissiveIntensity: 0.15, flatShading: true,
+        }),
         sparklePointsMat: new THREE.PointsMaterial({
             size: 0.088, map: createBernadetteSparkTexture(), vertexColors: true, transparent: true,
             opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -1162,8 +1132,8 @@ function buildBernadette3LayerSkirtSystem() {
         const ang = normalizeAngle(Math.atan2(cPos.getX(i), cPos.getZ(i)));
         let y = cPos.getY(i);
         const tY = THREE.MathUtils.clamp((halfH - y) / height, 0, 1);
-        const rx = THREE.MathUtils.lerp(0.200, 0.398, Math.pow(tY, 0.88));
-        const rz = THREE.MathUtils.lerp(0.164, 0.296, Math.pow(tY, 0.88));
+        const rx = THREE.MathUtils.lerp(0.206, 0.414, Math.pow(tY, 0.88));
+        const rz = THREE.MathUtils.lerp(0.172, 0.312, Math.pow(tY, 0.88));
         const distBack = Math.PI - Math.abs(ang);
         if (distBack < 0.60) y += Math.pow(1.0 - distBack / 0.60, 1.30) * 0.28 * tY;
         cPos.setXYZ(i, Math.sin(ang) * rx, y, Math.cos(ang) * rz);
@@ -1177,8 +1147,8 @@ function buildBernadette3LayerSkirtSystem() {
         const pts: THREE.Vector3[] = [];
         for (let k = 0; k <= 6; k++) {
             const tY = k / 6;
-            const rx = THREE.MathUtils.lerp(0.202, 0.400, Math.pow(tY, 0.88));
-            const rz = THREE.MathUtils.lerp(0.166, 0.298, Math.pow(tY, 0.88));
+            const rx = THREE.MathUtils.lerp(0.208, 0.416, Math.pow(tY, 0.88));
+            const rz = THREE.MathUtils.lerp(0.174, 0.314, Math.pow(tY, 0.88));
             pts.push(new THREE.Vector3(Math.sin(ang) * rx, halfH - tY * height, Math.cos(ang) * rz));
         }
         edgeParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.009, 5, false));
@@ -1201,9 +1171,9 @@ function buildBernadette3LayerSkirtSystem() {
             dropBoost = Math.max(dropBoost, Math.exp(-Math.pow(d / 0.34, 2)));
         }
 
-        const flareOut = 1.0 + dropBoost * 0.14 * Math.pow(tY, 1.4);
-        const rx = THREE.MathUtils.lerp(0.160, 0.342, Math.pow(tY, 0.88)) * flareOut;
-        const rz = THREE.MathUtils.lerp(0.130, 0.264, Math.pow(tY, 0.88)) * flareOut;
+        const flareOut = 1.0 + dropBoost * 0.10 * Math.pow(tY, 1.4);
+        const rx = THREE.MathUtils.lerp(0.168, 0.344, Math.pow(tY, 0.88)) * flareOut;
+        const rz = THREE.MathUtils.lerp(0.138, 0.258, Math.pow(tY, 0.88)) * flareOut;
 
         if (Math.cos(ang) > 0 && Math.sin(ang) < 0.26) {
             y += Math.max(0, (0.26 - Math.sin(ang)) / 0.68) * 0.26 * tY;
@@ -1233,9 +1203,9 @@ function buildBernadette3LayerSkirtSystem() {
             dropBoost = Math.max(dropBoost, Math.exp(-Math.pow(d / 0.36, 2)));
         }
 
-        const flareOut = 1.0 + dropBoost * 0.12 * Math.pow(tY, 1.4);
-        const rx = THREE.MathUtils.lerp(0.148, 0.318, Math.pow(tY, 0.88)) * flareOut;
-        const rz = THREE.MathUtils.lerp(0.120, 0.244, Math.pow(tY, 0.88)) * flareOut;
+        const flareOut = 1.0 + dropBoost * 0.08 * Math.pow(tY, 1.4);
+        const rx = THREE.MathUtils.lerp(0.146, 0.302, Math.pow(tY, 0.88)) * flareOut;
+        const rz = THREE.MathUtils.lerp(0.118, 0.226, Math.pow(tY, 0.88)) * flareOut;
 
         if (tY > 0.55) {
             const et = (tY - 0.55) / 0.45;
@@ -1248,74 +1218,381 @@ function buildBernadette3LayerSkirtSystem() {
 
     return { coatTailsGeo, coatGoldEdgeGeo, whiteSkirtGeo, blueSkirtGeo };
 }
-
-function buildRightHipHornAndCompass(mats: BernadetteMaterialPalette): THREE.Group {
-    const hipGroup = new THREE.Group();
-    hipGroup.name = 'BernadetteHornAndCompass';
-    hipGroup.position.set(-0.292, -0.258, 0.044);
-
-    const hornCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.035, 0.045, 0.055),
-        new THREE.Vector3(-0.022, -0.025, 0.025),
-        new THREE.Vector3(-0.052, -0.105, -0.025),
-    ]);
-    const hornBody = new THREE.Mesh(new THREE.TubeGeometry(hornCurve, 12, 0.024, 8, false), mats.hornNavyMat);
-
-    const mouthTip = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.020, 0.045, 8), mats.brassGoldMat);
-    mouthTip.position.set(0.045, 0.058, 0.064);
-    mouthTip.rotation.set(0.45, 0, 0.52);
-
-    const midBand = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 6, 12), mats.brassGoldMat);
-    midBand.position.set(-0.022, -0.025, 0.025);
-    midBand.rotation.set(0.95, 0.35, 0.25);
-
-    const bellFlare = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.052, 0.076, 12), mats.brassGoldMat);
-    bellFlare.position.set(-0.062, -0.132, -0.044);
-    bellFlare.rotation.set(0.55, 0.22, -0.28);
-
-    const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.051, 0.0055, 6, 14), mats.brassGoldMat);
-    bellRim.position.set(-0.072, -0.162, -0.062);
-    bellRim.rotation.set(Math.PI * 0.5 + 0.55, 0.22, -0.28);
-
-    const compassChain = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.082, 5), mats.brassGoldMat);
-    compassChain.position.set(-0.030, -0.155, -0.015);
-
-    const compassCase = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.015, 16), [
-        mats.brassGoldMat,
-        mats.compassDialMat,
-        mats.compassDialMat,
-    ]);
-    compassCase.rotation.z = Math.PI * 0.5;
-    compassCase.rotation.y = 0.24;
-    compassCase.position.set(-0.034, -0.215, -0.015);
-
-    const compassRim = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.0045, 6, 16), mats.brassGoldMat);
-    compassRim.rotation.y = Math.PI * 0.5 + 0.24;
-    compassRim.position.set(-0.034, -0.215, -0.015);
-
-    hipGroup.add(hornBody, mouthTip, midBand, bellFlare, bellRim, compassChain, compassCase, compassRim);
-    disableMeshShadows(hipGroup);
-    return hipGroup;
-}
-
 function buildLeftHipScabbard(mats: BernadetteMaterialPalette): THREE.Group {
     const scabbard = new THREE.Group();
-    scabbard.name = 'BernadetteRapierScabbard';
+    scabbard.name = 'BernadetteHipScabbard';
     scabbard.position.set(0.256, -0.238, -0.022);
     scabbard.rotation.set(0.84, 0.14, 0.26);
 
-    const locket = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.020, 0.055, 8), mats.brassGoldMat);
+    const locket = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.022, 0.060, 8), mats.brassGoldMat);
     locket.position.y = 0.02;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.011, 0.52, 8), mats.beltLeatherMat);
-    shaft.position.y = -0.25;
-    const midRing = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.017, 0.026, 8), mats.brassGoldMat);
-    midRing.position.y = -0.17;
-    const chapeTip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.005, 0.068, 8), mats.brassGoldMat);
-    chapeTip.position.y = -0.52;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.013, 0.70, 8), mats.beltLeatherMat);
+    shaft.position.y = -0.34;
+    const midRing = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.019, 0.028, 8), mats.brassGoldMat);
+    midRing.position.y = -0.22;
+    const chapeTip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.005, 0.072, 8), mats.brassGoldMat);
+    chapeTip.position.y = -0.71;
 
-    scabbard.add(locket, shaft, midRing, chapeTip);
+    const sheathedSocket = new THREE.Group();
+    sheathedSocket.name = 'BernadetteSheathedSwordSocket';
+    sheathedSocket.position.set(0, 0.08, 0);
+    sheathedSocket.rotation.set(Math.PI, 0, 0);
+
+    scabbard.add(locket, shaft, midRing, chapeTip, sheathedSocket);
+    scabbard.userData.basePos = scabbard.position.clone();
+    scabbard.userData.baseRot = scabbard.rotation.clone();
     disableMeshShadows(scabbard);
     return scabbard;
+}
+
+function createOrganicPalmGeo(isLeft: boolean): THREE.BufferGeometry {
+    const curlDir = isLeft ? -1 : 1;
+    const geo = new THREE.SphereGeometry(1, 14, 12);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+
+    for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i); // +1 = pergelangan, -1 = buku jari
+        const vz = pos.getZ(i); // +1 = sisi jempol/telunjuk, -1 = sisi kelingking
+
+        const t = THREE.MathUtils.clamp((1 - vy) * 0.5, 0, 1);
+
+        // Lebar telapak meramping halus ke pergelangan dan melebar organik di buku jari
+        const halfW = 0.024 + Math.sin(Math.pow(t, 0.72) * Math.PI * 0.78) * 0.0175;
+        // Ketebalan pipih alami (bukan bola menggembung)
+        const halfT = THREE.MathUtils.lerp(0.0175, 0.0125, t);
+
+        let x = vx * halfT;
+        let y = vy * 0.044;
+        let z = vz * halfW;
+
+        // Kontur lembut otot pangkal jempol (thenar) & cekungan telapak dalam
+        if (vx * curlDir > 0) {
+            const thumbPad = Math.max(0, vz - 0.12) * Math.max(0, 1 - Math.abs(vy - 0.05) * 1.4);
+            x += curlDir * thumbPad * 0.0075;
+            const palmHollow = Math.max(0, 1 - Math.abs(vy + 0.15) * 1.8) * Math.max(0, 1 - Math.abs(vz) * 1.4);
+            x -= curlDir * palmHollow * 0.0028;
+        }
+
+        // Lengkungan anatomi buku jari (sisi kelingking sedikit lebih naik)
+        if (vy < 0) {
+            const pinkyLift = Math.max(0, -vz) * (-vy) * 0.007;
+            y += pinkyLift;
+        }
+
+        pos.setXYZ(i, x, y, z);
+    }
+
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function createTaperedFingerGeo(rBase: number, rTip: number, len: number): THREE.BufferGeometry {
+    const pts: THREE.Vector2[] = [];
+
+    // Ujung bawah membulat (terletak di y = -len)
+    for (let k = 0; k <= 4; k++) {
+        const a = -Math.PI * 0.5 + (k / 4) * (Math.PI * 0.5);
+        pts.push(new THREE.Vector2(Math.max(0.0002, Math.cos(a) * rTip), -len + Math.sin(a) * rTip));
+    }
+
+    // Batang jari meruncing mulus ke ujung
+    pts.push(new THREE.Vector2(THREE.MathUtils.lerp(rTip, rBase, 0.52), -len * 0.5));
+
+    // Pangkal sendi atas membulat tepat di y = 0 (menyambung mulus tanpa cekungan saat ditekuk)
+    for (let k = 0; k <= 4; k++) {
+        const a = (k / 4) * (Math.PI * 0.5);
+        pts.push(new THREE.Vector2(Math.max(0.0002, Math.cos(a) * rBase), Math.sin(a) * rBase));
+    }
+
+    const geo = new THREE.LatheGeometry(pts, 10);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function buildBernadetteArticulatedHand(
+    isLeft: boolean,
+    mats: BernadetteMaterialPalette
+): THREE.Group {
+    const sign = isLeft ? 1 : -1;
+    // Arah menekuk jari ke dalam telapak: kanan (+X -> +rotZ), kiri (-X -> -rotZ)
+    const curlDir = -sign;
+
+    const handVisual = new THREE.Group();
+    handVisual.name = isLeft ? 'BernadetteLeftHandVisual' : 'BernadetteRightHandVisual';
+
+    // Pergelangan ramping menyatu mulus di balik renda manset
+    const wristGeo = createTaperedFingerGeo(0.022, 0.020, 0.024);
+    const wristMesh = new THREE.Mesh(wristGeo, mats.skinMat);
+    wristMesh.scale.set(0.84, 1.0, 1.05);
+    wristMesh.position.set(0, 0.004, 0.004);
+    handVisual.add(wristMesh);
+
+    // Telapak tangan organik terpahat
+    const palm = new THREE.Mesh(createOrganicPalmGeo(isLeft), mats.skinMat);
+    palm.position.set(0, -0.042, 0.005);
+    handVisual.add(palm);
+
+    // 4 Jari meruncing halus mengikuti lengkungan alami buku jari (tanpa jeda sendi)
+    const fingerSpecs = [
+        { z: 0.030, y: -0.072, len: 0.056, r: 0.0086, spreadDir: -1.0, hasRing: !isLeft },
+        { z: 0.011, y: -0.076, len: 0.062, r: 0.0088, spreadDir: -0.22, hasRing: false },
+        { z: -0.009, y: -0.073, len: 0.056, r: 0.0084, spreadDir: 0.26, hasRing: isLeft },
+        { z: -0.026, y: -0.066, len: 0.045, r: 0.0074, spreadDir: 0.95, hasRing: false },
+    ];
+
+    const fingerKnuckles: THREE.Group[] = [];
+    const fingerTips: THREE.Group[] = [];
+    const fingerSpreadDirs: number[] = [];
+
+    for (const f of fingerSpecs) {
+        const knuckle = new THREE.Group();
+        knuckle.position.set(0, f.y, f.z);
+
+        const seg1Len = f.len * 0.54;
+        const seg2Len = f.len * 0.46;
+        const rMid = f.r * 0.84;
+        const rTip = f.r * 0.62;
+
+        const seg1 = new THREE.Mesh(createTaperedFingerGeo(f.r, rMid, seg1Len), mats.skinMat);
+        knuckle.add(seg1);
+
+        // Aksen cincin emas ramping khas Bernadette
+        if (f.hasRing) {
+            const ringMesh = new THREE.Mesh(
+                new THREE.TorusGeometry(f.r * 0.98, 0.0018, 6, 12),
+                mats.brassGoldMat
+            );
+            ringMesh.rotation.x = Math.PI * 0.5;
+            ringMesh.position.y = -seg1Len * 0.42;
+            knuckle.add(ringMesh);
+        }
+
+        // Ruas ujung berpusat tepat di ujung ruas 1 dengan radius identik (rMid) -> 0 cekungan sendi
+        const tipGroup = new THREE.Group();
+        tipGroup.position.set(0, -seg1Len, 0);
+        const seg2 = new THREE.Mesh(createTaperedFingerGeo(rMid, rTip, seg2Len), mats.skinMat);
+        tipGroup.add(seg2);
+
+        knuckle.add(tipGroup);
+        handVisual.add(knuckle);
+
+        fingerKnuckles.push(knuckle);
+        fingerTips.push(tipGroup);
+        fingerSpreadDirs.push(f.spreadDir);
+    }
+
+    // Ibu jari menyatu mulus dari otot pangkal telapak
+    const thumbPivot = new THREE.Group();
+    thumbPivot.position.set(curlDir * 0.008, -0.036, 0.033);
+    thumbPivot.rotation.set(-0.46, 0, curlDir * 0.24);
+
+    const thumbSeg1 = new THREE.Mesh(createTaperedFingerGeo(0.0102, 0.0084, 0.028), mats.skinMat);
+    const thumbTip = new THREE.Group();
+    thumbTip.position.set(0, -0.028, 0);
+    const thumbSeg2 = new THREE.Mesh(createTaperedFingerGeo(0.0084, 0.0064, 0.022), mats.skinMat);
+    thumbTip.add(thumbSeg2);
+
+    thumbPivot.add(thumbSeg1, thumbTip);
+    handVisual.add(thumbPivot);
+
+    handVisual.userData = {
+        curlDir,
+        fingerKnuckles,
+        fingerTips,
+        fingerSpreadDirs,
+        thumbPivot,
+        thumbTip,
+    };
+
+    handVisual.scale.setScalar(1.24);
+    handVisual.position.set(0, 0.006, 0);
+    disableMeshShadows(handVisual);
+    return handVisual;
+
+}
+
+function buildRightHipHolster(mats: BernadetteMaterialPalette): {
+    holster: THREE.Group;
+    holsteredSocket: THREE.Group;
+} {
+    const holster = new THREE.Group();
+    holster.name = 'BernadetteHipHolster';
+    holster.position.set(-0.270, -0.232, -0.084);
+    holster.rotation.set(0.34, 0.16, -0.26);
+
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.068, 0.072), mats.holsterLeatherMat);
+    strap.position.set(0.014, 0.025, 0);
+
+    const mouthCollar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.044, 0.040, 0.034, 10),
+        mats.brassGoldMat
+    );
+    mouthCollar.scale.set(0.84, 1.0, 1.32);
+    mouthCollar.position.set(0, 0.014, 0.006);
+
+    const pouchUpper = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.040, 0.032, 0.165, 10),
+        mats.holsterLeatherMat
+    );
+    pouchUpper.scale.set(0.82, 1.0, 1.28);
+    pouchUpper.position.set(0, -0.078, 0.006);
+
+    const midTrim = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.034, 0.032, 0.018, 10),
+        mats.brassGoldMat
+    );
+    midTrim.scale.set(0.84, 1.0, 1.30);
+    midTrim.position.set(0, -0.088, 0.006);
+
+    const pouchLower = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.031, 0.022, 0.128, 10),
+        mats.holsterLeatherMat
+    );
+    pouchLower.scale.set(0.82, 1.0, 1.22);
+    pouchLower.position.set(0, -0.205, 0.005);
+
+    const chapeTip = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.010, 0.044, 8),
+        mats.brassGoldMat
+    );
+    chapeTip.scale.set(0.84, 1.0, 1.18);
+    chapeTip.position.set(0, -0.278, 0.004);
+
+    const holsteredSocket = new THREE.Group();
+    holsteredSocket.name = 'BernadetteHolsteredRevolverSocket';
+    // Tepat 90° sejajar sumbu sarung (-Y) dan digeser ke z = -0.036 agar laras & silinder masuk persis di tengah sarung,
+    // sementara gagang kayu mahoni mencuat rapi ke atas-belakang siap quick-draw.
+    holsteredSocket.position.set(0, 0.030, -0.036);
+    holsteredSocket.rotation.set(Math.PI * 0.5, 0, 0);
+
+    holster.add(strap, mouthCollar, pouchUpper, midTrim, pouchLower, chapeTip, holsteredSocket);
+    disableMeshShadows(holster);
+    return { holster, holsteredSocket };
+}
+
+function buildBernadetteAstralRevolver(mats: BernadetteMaterialPalette): THREE.Group {
+    const revolver = new THREE.Group();
+    revolver.name = 'BernadetteAstralRevolver';
+
+    // Frame & under-lug (gunmetal steel with gold engraving ribs)
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.056, 0.132), mats.gunmetalMat);
+    frame.position.set(0, 0.024, 0.022);
+
+    const frameTopRib = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.010, 0.118), mats.brassGoldMat);
+    frameTopRib.position.set(0, 0.055, 0.024);
+
+    // 6-slot astral revolver cylinder (fluted gunmetal + sapphire & gold inlay core)
+    const cylinderCore = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.027, 0.027, 0.068, 12),
+        mats.gunmetalMat
+    );
+    cylinderCore.rotation.x = Math.PI * 0.5;
+    cylinderCore.position.set(0, 0.036, 0.030);
+
+    const cylinderGoldBandFront = new THREE.Mesh(
+        new THREE.TorusGeometry(0.027, 0.0035, 6, 16),
+        mats.brassGoldMat
+    );
+    cylinderGoldBandFront.position.set(0, 0.036, 0.062);
+
+    const cylinderGoldBandBack = new THREE.Mesh(
+        new THREE.TorusGeometry(0.027, 0.0035, 6, 16),
+        mats.brassGoldMat
+    );
+    cylinderGoldBandBack.position.set(0, 0.036, -0.002);
+
+    const chamberParts: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+        const ang = (i * Math.PI * 2) / 6;
+        const cx = Math.cos(ang) * 0.019;
+        const cy = 0.036 + Math.sin(ang) * 0.019;
+        const flute = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.008, 0.008, 0.064, 6),
+            i % 2 === 0 ? mats.brassGoldMat : mats.sapphireGemMat
+        );
+        flute.rotation.x = Math.PI * 0.5;
+        flute.position.set(cx, cy, 0.030);
+        chamberParts.push(flute);
+    }
+
+    // Long octagonal gunmetal barrel + gold top rib & muzzle collar
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.215, 8), mats.gunmetalMat);
+    barrel.rotation.x = Math.PI * 0.5;
+    barrel.position.set(0, 0.044, 0.185);
+
+    const underLug = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.175), mats.gunmetalMat);
+    underLug.position.set(0, 0.026, 0.165);
+
+    const barrelGoldRib = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.008, 0.205), mats.brassGoldMat);
+    barrelGoldRib.position.set(0, 0.058, 0.182);
+
+    const barrelMidBand = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0032, 6, 12), mats.brassGoldMat);
+    barrelMidBand.position.set(0, 0.044, 0.165);
+
+    const muzzleCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.016, 0.020, 8), mats.brassGoldMat);
+    muzzleCollar.rotation.x = Math.PI * 0.5;
+    muzzleCollar.position.set(0, 0.044, 0.285);
+
+    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.014, 0.014), mats.brassGoldMat);
+    frontSight.position.set(0, 0.066, 0.275);
+
+    // Hammer & gold trigger guard
+    const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.026, 0.018), mats.brassGoldMat);
+    hammer.position.set(0, 0.058, -0.042);
+    hammer.rotation.x = -0.45;
+
+    const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.020, 0.0038, 6, 12), mats.brassGoldMat);
+    triggerGuard.rotation.y = Math.PI * 0.5;
+    triggerGuard.position.set(0, -0.008, 0.016);
+
+    const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.018, 0.006), mats.brassGoldMat);
+    trigger.position.set(0, -0.006, 0.016);
+    trigger.rotation.x = 0.28;
+
+    // Curved mahogany grip with brass pommel cap
+    const gripUpper = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.068, 0.036), mats.mahoganyWoodMat);
+    gripUpper.position.set(0, -0.026, -0.048);
+    gripUpper.rotation.x = -0.36;
+
+    const gripLower = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.056, 0.040), mats.mahoganyWoodMat);
+    gripLower.position.set(0, -0.072, -0.070);
+    gripLower.rotation.x = -0.52;
+
+    const gripPommel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.022, 8), mats.brassGoldMat);
+    gripPommel.scale.set(0.75, 1.0, 1.12);
+    gripPommel.position.set(0, -0.100, -0.086);
+    gripPommel.rotation.x = -0.52;
+
+    // Exact muzzle socket at front tip of barrel
+    const muzzleSocket = new THREE.Group();
+    muzzleSocket.name = 'BernadetteRevolverMuzzleSocket';
+    muzzleSocket.position.set(0, 0.044, 0.300);
+
+    revolver.add(
+        frame,
+        frameTopRib,
+        cylinderCore,
+        cylinderGoldBandFront,
+        cylinderGoldBandBack,
+        ...chamberParts,
+        barrel,
+        underLug,
+        barrelGoldRib,
+        barrelMidBand,
+        muzzleCollar,
+        frontSight,
+        hammer,
+        triggerGuard,
+        trigger,
+        gripUpper,
+        gripLower,
+        gripPommel,
+        muzzleSocket
+    );
+    disableMeshShadows(revolver);
+    return revolver;
 }
 
 function buildScallopedCuffLaceGeo(): THREE.BufferGeometry {
@@ -1427,8 +1704,8 @@ function createBernadetteGeometries() {
     const chestSkinVGeo = new THREE.CylinderGeometry(0.064, 0.094, 0.118, 12);
     chestSkinVGeo.scale(1.06, 1.0, 0.86);
 
-    const pelvisShortsGeo = new THREE.CylinderGeometry(0.148, 0.158, 0.165, 14);
-    pelvisShortsGeo.scale(1.06, 1.0, 0.84);
+    const pelvisShortsGeo = new THREE.CylinderGeometry(0.158, 0.172, 0.195, 14);
+    pelvisShortsGeo.scale(1.10, 1.0, 0.90);
 
     const collarParts: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
@@ -1663,6 +1940,7 @@ function buildBernadetteSignatureRapier(mats: BernadetteMaterialPalette): {
     const rapierPoseGroup = new THREE.Group();
     rapierPoseGroup.name = 'BernadetteRapierDiagonalPivot';
     rapierPoseGroup.rotation.set(1.26, 0.22, 0.72);
+    rapierPoseGroup.userData.drawnRot = rapierPoseGroup.rotation.clone();
 
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.13, 8), mats.rapierGripMat);
     grip.position.y = -0.02;
@@ -1758,12 +2036,20 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     skirtBlue.position.set(0, -0.51, 0);
     body.add(coatTails, coatTailsGoldEdge, skirtWhite, skirtBlue);
 
+    const { holster: rightHipHolster, holsteredSocket } = buildRightHipHolster(mats);
+
     body.add(
         new THREE.Mesh(geos.beltWaistGeo, mats.beltLeatherMat),
         new THREE.Mesh(geos.beltBuckleAndChainsGeo, mats.brassGoldMat),
-        buildRightHipHornAndCompass(mats),
+        rightHipHolster,
         buildLeftHipScabbard(mats)
     );
+
+    const astralRevolver = buildBernadetteAstralRevolver(mats);
+    astralRevolver.position.set(0, 0, 0);
+    astralRevolver.rotation.set(0, 0, 0);
+    astralRevolver.visible = true;
+    holsteredSocket.add(astralRevolver);
 
     const cape = new THREE.Mesh();
     cape.name = 'BernadetteHiddenCapePivot';
@@ -1849,15 +2135,20 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
         armPoseGroup.name = isLeft ? 'BernadetteLeftArmPose' : 'BernadetteRightArmPose';
         armPoseGroup.rotation.z = isLeft ? 0.20 : -0.42;
         armPoseGroup.rotation.x = isLeft ? -0.06 : -0.20;
+        armPoseGroup.userData.restRotX = isLeft ? -0.06 : -0.08;
+        armPoseGroup.userData.restRotZ = isLeft ? 0.20 : -0.18;
 
         const upperSleeve = new THREE.Mesh(geos.armUpperCoatGeo, mats.coatCognacMat);
         upperSleeve.castShadow = true;
         armPoseGroup.add(upperSleeve);
 
         const forearm = new THREE.Group();
+        forearm.name = isLeft ? 'BernadetteLeftForearm' : 'BernadetteRightForearm';
         forearm.position.set(0, -0.208, 0);
         forearm.rotation.x = isLeft ? -0.12 : -0.28;
         forearm.rotation.z = isLeft ? 0.04 : -0.06;
+        forearm.userData.restRotX = forearm.rotation.x;
+        forearm.userData.restRotZ = forearm.rotation.z;
 
         const elbowJoint = new THREE.Mesh(geos.elbowJointGeo, mats.coatCognacMat);
         const lowerSleeve = new THREE.Mesh(geos.armForearmCoatGeo, mats.coatCognacMat);
@@ -1870,10 +2161,8 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
 
         const hand = new THREE.Group();
         hand.position.set(0, -0.232, 0.004);
-        const handMesh = new THREE.Mesh(geos.handGeo, mats.skinMat);
-        handMesh.position.set(0, -0.036, 0.008);
-        disableMeshShadows(handMesh);
-        hand.add(handMesh);
+        const handVisual = buildBernadetteArticulatedHand(isLeft, mats);
+        hand.add(handVisual);
 
         forearm.add(hand);
         armPoseGroup.add(forearm);
@@ -1882,8 +2171,14 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
         return { arm, forearm, hand };
     };
 
-    const { arm: rightArm, hand: rightHand } = buildBernadetteArm(false);
+    const { arm: rightArm, forearm: rightForearm, hand: rightHand } = buildBernadetteArm(false);
     const { arm: leftArm, forearm: leftForearm, hand: leftHand } = buildBernadetteArm(true);
+
+    const revolverHandSocket = new THREE.Group();
+    revolverHandSocket.name = 'BernadetteRevolverHandSocket';
+    revolverHandSocket.position.set(0, -0.044, 0.012);
+    revolverHandSocket.rotation.set(Math.PI * 0.5, 0, 0.06);
+    rightHand.add(revolverHandSocket);
 
     const weapon = new THREE.Group();
     weapon.name = 'RogueDagger';
@@ -1893,19 +2188,29 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     const { root: skinSignatureWeapon, sparkles: skinParticles } = buildBernadetteSignatureRapier(mats);
     skinSignatureWeapon.position.set(-0.014, -0.040, 0.032);
     skinSignatureWeapon.visible = true;
+    skinSignatureWeapon.userData.drawnParent = rightHand;
+    skinSignatureWeapon.userData.drawnPos = skinSignatureWeapon.position.clone();
+    skinSignatureWeapon.userData.drawnRot = skinSignatureWeapon.rotation.clone();
     rightHand.add(skinSignatureWeapon);
 
     // 4. Kaki & Sepatu Bot Kulit Berlipat Bergesper Emas (alas tepat di y = 0.000)
     const buildBernadetteLeg = (posX: number, isLeft: boolean): { leg: THREE.Group; knee: THREE.Group } => {
         const leg = new THREE.Group();
+        leg.name = isLeft ? 'BernadetteLeftLeg' : 'BernadetteRightLeg';
         leg.position.set(posX, 0.96, 0);
         const sign = isLeft ? 1 : -1;
         leg.rotation.z = -0.020 * sign;
         leg.rotation.y = 0.028 * sign;
+        leg.userData.restRotZ = leg.rotation.z;
+        leg.userData.restRotY = leg.rotation.y;
 
         const thigh = new THREE.Mesh(geos.thighPantsGeo, mats.pantsCharcoalMat);
         thigh.castShadow = true;
         leg.add(thigh);
+        const hipJoint = new THREE.Mesh(new THREE.SphereGeometry(0.084, 10, 8), mats.pantsCharcoalMat);
+        hipJoint.position.set(0, 0.0, 0);
+        disableMeshShadows(hipJoint);
+        leg.add(hipJoint);
 
         if (!isLeft) {
             leg.add(
@@ -1915,7 +2220,12 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
         }
 
         const kneeGroup = new THREE.Group();
+        kneeGroup.name = isLeft ? 'BernadetteLeftKnee' : 'BernadetteRightKnee';
         kneeGroup.position.set(0, -0.44, 0);
+
+        const kneeCapJoint = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), mats.pantsCharcoalMat);
+        kneeCapJoint.position.set(0, 0, 0);
+        disableMeshShadows(kneeCapJoint);
 
         const bootShaft = new THREE.Mesh(geos.bootShaftGeo, mats.bootLeatherMat);
         bootShaft.castShadow = true;
@@ -1929,7 +2239,7 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
         sole.position.set(0, -0.498, 0.044);
         sole.receiveShadow = true;
 
-        kneeGroup.add(bootShaft, bootCuff, bootCuffBuckle, bootFoot, sole);
+        kneeGroup.add(kneeCapJoint, bootShaft, bootCuff, bootCuffBuckle, bootFoot, sole);
         leg.add(kneeGroup);
         group.add(leg);
         return { leg, knee: kneeGroup };
@@ -1938,11 +2248,13 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
     const leftLegObj = buildBernadetteLeg(0.120, true);
     const rightLegObj = buildBernadetteLeg(-0.120, false);
 
-    return {
+    let hunterWeaponMode: 'dagger' | 'bow' = 'dagger';
+    const resultMesh: PlayerMeshObjects = {
         group,
         leftArm,
         rightArm,
         leftForearm,
+        rightForearm,
         leftHand,
         rightHand,
         leftLeg: leftLegObj.leg,
@@ -1960,5 +2272,11 @@ export function buildBernadetteDetailedSkinModel(tier: number = 1): PlayerMeshOb
         tier,
         hairGroup,
         skinParticles,
+        hunterWeaponMode,
+        setHunterWeaponMode: (mode: 'dagger' | 'bow') => {
+            hunterWeaponMode = mode;
+            resultMesh.hunterWeaponMode = mode;
+        },
     };
+    return resultMesh;
 }

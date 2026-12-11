@@ -20,7 +20,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
-import { WeatherCondition } from '../types/game';
+import { CharacterClass, GenderType, WeatherCondition } from '../types/game';
+import { CHARACTER_SKINS, isSkinCompatibleWith } from '../game/skinData';
 import {
   DevTestingSettings,
   getDefaultDevTestingSettings,
@@ -45,6 +46,10 @@ export interface DeveloperSettingsSectionProps {
   onGrantCraftingPack?: () => { ok: boolean; message: string } | void;
   onUnlockMountsPets?: () => { ok: boolean; message: string } | void;
   onUnlockAllSkins?: () => { ok: boolean; message: string } | void;
+  currentClass?: CharacterClass;
+  currentGender?: GenderType;
+  currentEquippedSkin?: string | null;
+  onSelectSkin?: (skinId: string | null) => { ok: boolean; message: string } | void;
   onSetWeatherOverride?: (mode: WeatherCondition | null) => { ok: boolean; message: string } | void;
 }
 
@@ -114,6 +119,10 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
   onGrantCraftingPack,
   onUnlockMountsPets,
   onUnlockAllSkins,
+  currentClass,
+  currentGender = 'male' as GenderType,
+  currentEquippedSkin = null,
+  onSelectSkin,
   onSetWeatherOverride,
 }) => {
   const [settings, setSettings] = useState<DevTestingSettings>(() => getDevTestingSettings());
@@ -493,6 +502,79 @@ export const DeveloperSettingsSection: React.FC<DeveloperSettingsSectionProps> =
           >
             <span>✨ Buka Semua Skin</span>
           </button>
+
+          {onSelectSkin && (
+            <div className="pt-1.5 space-y-1.5 rounded-lg border border-pink-500/35 bg-stone-950/60 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-pink-300">
+                  🎭 Pemilih Skin Langsung (Dev Mode)
+                </span>
+                <span className="text-[10px] text-stone-400 font-mono">
+                  {currentEquippedSkin || 'Default'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={actionsDisabled}
+                  onClick={() => {
+                    const res = onSelectSkin(null);
+                    if (res) showTempFeedback(res.ok, res.message);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer disabled:opacity-40 ${
+                    !currentEquippedSkin
+                      ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                      : 'border-stone-700 bg-stone-900 hover:bg-stone-800 text-stone-200'
+                  }`}
+                >
+                  🎭 Default
+                </button>
+                {CHARACTER_SKINS.map((sk) => {
+                  const isCompatible =
+                    currentClass !== undefined
+                      ? isSkinCompatibleWith(sk.id, currentClass, currentGender)
+                      : true;
+                  const isActive = currentEquippedSkin === sk.id;
+                  const shortName = sk.name.split(' — ')[0];
+                  const roleTag =
+                    sk.allowedClass === 'mage'
+                      ? 'Mage'
+                      : sk.allowedClass === 'warrior'
+                      ? 'Knight'
+                      : 'Assassin';
+                  const genderTag = sk.allowedGender === 'female' ? '♀' : '♂';
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      disabled={actionsDisabled}
+                      title={
+                        isCompatible
+                          ? `${sk.name} (Kompatibel)`
+                          : `${sk.name} — Klik untuk ganti ke ${roleTag} ${genderTag}`
+                      }
+                      onClick={() => {
+                        const res = onSelectSkin(sk.id);
+                        if (res) showTempFeedback(res.ok, res.message);
+                      }}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition cursor-pointer disabled:opacity-40 flex items-center gap-1 ${
+                        isActive
+                          ? 'border-pink-400 bg-pink-500/30 text-pink-100 ring-1 ring-pink-400/50'
+                          : isCompatible
+                          ? 'border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-900/55 text-emerald-200'
+                          : 'border-stone-700 bg-stone-900/80 hover:bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      <span>{isActive ? '✓ ' : '✨ '}{shortName}</span>
+                      <span className="text-[9.5px] opacity-75">
+                        ({roleTag} {genderTag})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {onSetWeatherOverride && (
             <div className="pt-1 space-y-1.5">

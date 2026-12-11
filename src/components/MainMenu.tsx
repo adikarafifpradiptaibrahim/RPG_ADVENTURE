@@ -26,7 +26,15 @@ import {
 } from 'lucide-react';
 import { CharacterClass, GenderType, PlayerStats } from '../types/game';
 import { soundManager } from '../game/audio';
-import { CHARACTER_SKINS, getSkinById, isSkinCompatibleWith } from '../game/skinData';
+import {
+    CHARACTER_SKINS,
+    getSkinById,
+    isGlobalUnlockAllSkinsEnabled,
+    isSkinCompatibleWith,
+    isSkinUnlockedFor,
+    setGlobalUnlockAllSkinsEnabled,
+    subscribeGlobalUnlockAllSkins,
+} from '../game/skinData';
 import { getSharedDayNightSystem } from '../game/3d/dayNightSystem';
 import {
     getGuestProfile,
@@ -322,6 +330,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     const [selectedGender, setSelectedGender] = useState<GenderType>(selectedPreviewGender);
     const [activeTooltip, setActiveTooltip] = useState<SkillInfo | null>(null);
     const [isFadingOut, setIsFadingOut] = useState<boolean>(false);
+    const [globalUnlockAllSkins, setGlobalUnlockAllSkins] = useState<boolean>(() => isGlobalUnlockAllSkinsEnabled());
 
     // Cloud Account & Sync State
     const [cloudUser, setCloudUser] = useState<CloudUser | null>(() => cloudSyncManager.getUser());
@@ -373,7 +382,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             syncData();
         }
         window.addEventListener('eldoria_guest_save_changed', syncData);
-        return () => window.removeEventListener('eldoria_guest_save_changed', syncData);
+        const unsubGlobalSkins = subscribeGlobalUnlockAllSkins(setGlobalUnlockAllSkins);
+        const onGlobalSkinEvent = () => setGlobalUnlockAllSkins(isGlobalUnlockAllSkinsEnabled());
+        window.addEventListener('eldoria_unlock_all_skins_changed', onGlobalSkinEvent);
+        return () => {
+            window.removeEventListener('eldoria_guest_save_changed', syncData);
+            unsubGlobalSkins();
+            window.removeEventListener('eldoria_unlock_all_skins_changed', onGlobalSkinEvent);
+        };
     }, [isOpen, onSyncPreviewSkins]);
 
     // Synchronize 24-hour Day-Night world time with Main Menu & Character Select
@@ -464,13 +480,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         setView('singleplayer_slots');
     };
 
+    const handleToggleGlobalUnlockAllSkins = () => {
+        soundManager.playLevelUp();
+        const next = setGlobalUnlockAllSkinsEnabled(!globalUnlockAllSkins);
+        setGlobalUnlockAllSkins(next);
+    };
+
     const getLaunchSkinForRole = (role: CharacterClass, gender: GenderType): string | null => {
         const chosen = previewSkinByClass[role] ?? null;
         if (!chosen) return null;
         if (!isSkinCompatibleWith(chosen, role, gender)) return null;
         const rSave = roleSaves[role];
         const unlocked = rSave?.unlockedSkins ?? rSave?.stats?.unlockedSkins ?? [];
-        return unlocked.includes(chosen) ? chosen : null;
+        return isSkinUnlockedFor(chosen, unlocked) ? chosen : null;
     };
 
     const handleContinueRole = (role: CharacterClass, useSavedProfile = false) => {
@@ -515,15 +537,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     };
 
     const handleStartNewRole = (role: CharacterClass) => {
+        const launchSkin = getLaunchSkinForRole(role, selectedGender);
         if (roleSaves[role]) {
             resetRoleSave(role);
             setRoleSaves((prev) => ({ ...prev, [role]: null }));
         }
         setConfirmOverwriteNewGameRole(null);
-        handleConfirmRole(role);
+        handleConfirmRole(role, launchSkin);
     };
 
-    const handleConfirmRole = (role: 'warrior' | 'mage' | 'rogue') => {
+    const handleConfirmRole = (role: 'warrior' | 'mage' | 'rogue', explicitLaunchSkin?: string | null) => {
         // 1. Play attack/action pose animation on the 3D model
         onPlayRoleAction?.(role);
 
@@ -561,7 +584,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         } catch { }
 
         // 4. Fade to black for 1 second, then launch gameplay
-        const launchSkin = getLaunchSkinForRole(role, selectedGender);
+        const launchSkin =
+            explicitLaunchSkin !== undefined
+                ? explicitLaunchSkin
+                : getLaunchSkinForRole(role, selectedGender);
         setIsFadingOut(true);
         setTimeout(() => {
             onStartSinglePlayer(role, newSlotData, false, selectedGender, launchSkin);
@@ -974,6 +1000,30 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                 <Settings className={`${isMobileLandscape ? 'w-3.5 h-3.5' : 'w-4 h-4 sm:w-5 sm:h-5'} text-stone-300 group-hover:rotate-45 transition-transform duration-300`} />
                                 <span className="font-extrabold tracking-wide drop-shadow text-amber-100 group-hover:text-amber-300 transition-colors">
                                     SETTINGS
+                                </span>
+                            </button>
+
+                            {/* Quick Global Unlock All Skins Toggle */}
+                            <button
+                                type="button"
+                                onClick={handleToggleGlobalUnlockAllSkins}
+                                className={`w-full rounded-xl font-bold tracking-wide transition-all active:scale-95 cursor-pointer flex items-center justify-between border shadow ${isMobileLandscape ? 'py-1.5 px-2.5 text-[10.5px]' : 'py-2 px-3 text-xs'
+                                    } ${globalUnlockAllSkins
+                                        ? 'bg-pink-950/80 border-pink-400/70 text-pink-100 shadow-pink-500/20'
+                                        : 'bg-stone-900/80 border-stone-700/80 text-stone-300 hover:border-pink-400/50 hover:text-pink-200'
+                                    }`}
+                            >
+                                <span className="flex items-center gap-1.5">
+                                    <Sparkles className={`w-3.5 h-3.5 ${globalUnlockAllSkins ? 'text-pink-300' : 'text-stone-400'}`} />
+                                    <span>Buka Semua Skin</span>
+                                </span>
+                                <span
+                                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase ${globalUnlockAllSkins
+                                        ? 'bg-emerald-400 text-stone-950'
+                                        : 'bg-stone-800 text-stone-400 border border-stone-700'
+                                        }`}
+                                >
+                                    {globalUnlockAllSkins ? 'ON ✓' : 'OFF'}
                                 </span>
                             </button>
                         </div>
@@ -1528,7 +1578,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                         </button>
                                         {compatibleSkins.map((sk) => {
                                             const isSelected = activeSkinPreview === sk.id;
-                                            const isOwned = unlockedList.includes(sk.id);
+                                            const isOwned = isSkinUnlockedFor(sk.id, unlockedList);
                                             const shortName = sk.name.split(' — ')[0];
                                             return (
                                                 <button
@@ -1551,6 +1601,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                                         })}
                                     </div>
                                 )}
+
+                                <button
+                                    type="button"
+                                    onClick={handleToggleGlobalUnlockAllSkins}
+                                    title="Buka kunci semua skin kosmetik secara global"
+                                    className={`flex items-center gap-1 rounded-xl border font-black shadow-xl active:scale-95 transition cursor-pointer ${isMobileLandscape ? 'px-2 py-1 text-[9.5px]' : 'px-2.5 py-1 text-[11px]'
+                                        } ${globalUnlockAllSkins
+                                            ? 'bg-pink-500/25 border-pink-400 text-pink-200'
+                                            : 'bg-stone-950/90 hover:bg-stone-800 border-stone-700 text-stone-300'
+                                        }`}
+                                >
+                                    <Sparkles className="w-3.5 h-3.5 text-pink-300" />
+                                    <span>{globalUnlockAllSkins ? 'Skin: Semua Terbuka' : 'Buka Semua Skin'}</span>
+                                </button>
 
                                 <button
                                     type="button"

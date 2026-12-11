@@ -79,6 +79,8 @@ export function syncSkinWeaponVisibility(
   const showInventoryWeapon = !hasSkin || Boolean(playerMesh.showWeaponOnSkin);
   const showSignatureWeapon = hasSkin && !showInventoryWeapon;
 
+
+
   if (playerMesh.group) {
     playerMesh.group.userData.hideInventoryDaggers = showSignatureWeapon;
     if (playerMesh.skinSignatureWeapon) {
@@ -91,16 +93,40 @@ export function syncSkinWeaponVisibility(
     if (playerMesh.weapon && playerMesh.weapon !== playerMesh.rightArm) {
       playerMesh.weapon.visible = !hidden && showInventoryWeapon;
     }
-    const leftDagger = playerMesh.group?.getObjectByName('LeftArm')?.getObjectByName('HandDagger');
-    const rightDagger = playerMesh.group?.getObjectByName('RightArm')?.getObjectByName('HandDagger');
+    const leftDagger =
+      playerMesh.group?.getObjectByName('LeftArm')?.getObjectByName('HandDagger') ||
+      playerMesh.group?.getObjectByName('BernadetteLeftArm')?.getObjectByName('HandDagger');
+    const rightDagger =
+      playerMesh.group?.getObjectByName('RightArm')?.getObjectByName('HandDagger') ||
+      playerMesh.group?.getObjectByName('BernadetteRightArm')?.getObjectByName('HandDagger');
     const handBow = playerMesh.group?.getObjectByName('HandBow');
+    const backBow = playerMesh.group?.getObjectByName('BackBow');
+    const isBernadette = playerMesh.skinId === 'bernadette_rogue_female';
+    if (isBernadette) {
+      if (handBow) handBow.visible = false;
+      if (backBow) backBow.visible = false;
+      if (leftDagger) leftDagger.visible = false;
+      if (rightDagger) rightDagger.visible = false;
+      const revolver = playerMesh.group?.getObjectByName('BernadetteAstralRevolver');
+      if (revolver) {
+        revolver.visible = !hidden;
+      }
+      if (playerMesh.skinSignatureWeapon) {
+        playerMesh.skinSignatureWeapon.visible = !hidden;
+      }
+      return;
+    }
+    const revolver = playerMesh.group?.getObjectByName('BernadetteAstralRevolver');
+    if (revolver) {
+      revolver.visible = !hidden && !showInventoryWeapon;
+    }
     const isBowActive = playerMesh.hunterWeaponMode === 'bow' && Boolean(handBow?.visible);
     if (!showInventoryWeapon || hidden) {
       if (leftDagger) leftDagger.visible = false;
       if (rightDagger) rightDagger.visible = false;
     }
     if (playerMesh.skinSignatureWeapon) {
-      playerMesh.skinSignatureWeapon.visible = !hidden && showSignatureWeapon && !isBowActive;
+      playerMesh.skinSignatureWeapon.visible = !hidden && !isBowActive && showSignatureWeapon;
     }
     return;
   }
@@ -196,6 +222,7 @@ export interface PlayerMeshObjects {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftForearm?: THREE.Group;
+  rightForearm?: THREE.Group;
   leftHand?: THREE.Group;
   rightHand?: THREE.Group;
   leftLeg: THREE.Group;

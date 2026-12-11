@@ -740,7 +740,7 @@ export class WaterSystem {
 
   private getOceanSegsForTier(tier: WaterQualityTier): { highSegs: number; skirtSegs: number } {
     if (tier === 'low') return { highSegs: 28, skirtSegs: 12 };
-    if (tier === 'medium') return { highSegs: 48, skirtSegs: 16 };
+    if (tier === 'medium') return { highSegs: 36, skirtSegs: 14 };
     if (tier === 'high') return { highSegs: 84, skirtSegs: 24 };
     return { highSegs: 112, skirtSegs: 32 };
   }
@@ -1334,7 +1334,8 @@ export class WaterSystem {
     if (this.wernerVortexMesh) {
       const dxV = cameraPos.x - WERNER_PASS_ANCHOR.x;
       const dzV = cameraPos.z - WERNER_PASS_ANCHOR.z;
-      this.wernerVortexMesh.visible = dxV * dxV + dzV * dzV < 760 * 760;
+      const maxVortexDist = Math.min(760, Math.max(240, fogFar + 110));
+      this.wernerVortexMesh.visible = dxV * dxV + dzV * dzV < maxVortexDist * maxVortexDist;
     }
 
     // Update pooled Ripple Rings

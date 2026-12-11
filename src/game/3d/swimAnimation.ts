@@ -54,10 +54,23 @@ export function setPlayerSwimWeaponsHidden(
     } else {
       playerMesh.setHunterWeaponDrawn?.(hunterWasDrawn);
     }
-    if (playerMesh.skinSignatureWeapon) {
+    if (playerMesh.skinSignatureWeapon || playerMesh.skinId === 'bernadette_rogue_female') {
       const showSig = Boolean(playerMesh.skinId) && !playerMesh.showWeaponOnSkin;
-      const isBowOut = playerMesh.hunterWeaponMode === 'bow' && Boolean(playerMesh.group?.getObjectByName('HandBow')?.visible);
-      playerMesh.skinSignatureWeapon.visible = !hidden && showSig && !isBowOut;
+      const isBernadette = playerMesh.skinId === 'bernadette_rogue_female';
+      const handBow = playerMesh.group?.getObjectByName('HandBow');
+      const backBow = playerMesh.group?.getObjectByName('BackBow');
+      if (isBernadette) {
+        if (handBow) handBow.visible = false;
+        if (backBow) backBow.visible = false;
+        const revolver = playerMesh.group?.getObjectByName('BernadetteAstralRevolver');
+        if (revolver) revolver.visible = !hidden;
+        if (playerMesh.skinSignatureWeapon) playerMesh.skinSignatureWeapon.visible = !hidden;
+        return;
+      }
+      const isBowOut = playerMesh.hunterWeaponMode === 'bow' && Boolean(handBow?.visible);
+      if (playerMesh.skinSignatureWeapon) {
+        playerMesh.skinSignatureWeapon.visible = !hidden && showSig && !isBowOut;
+      }
     }
   }
 }

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PlayerStats } from '../types/game';
+import { getEffectiveRoleConfig } from '../game/data';
+import { isBernadetteSkin } from '../game/3d/bernadetteSkillKit';
 import {
   HudCooldownSlotName,
   HudSkillCooldownMap,
@@ -402,13 +404,30 @@ export const SkillBar: React.FC<SkillBarProps> = ({
           skill4: { name: 'Apocalypse', shortMobile: 'Meteor', icon: '☄️', cost: '45 MP', key: 'F', color: 'border-2 border-amber-400/90 text-amber-200 bg-gradient-to-b from-purple-900/90 via-purple-950/90 to-amber-950/80 shadow-purple-500/50 ring-1 ring-purple-400/60' },
         };
       case 'rogue':
-        if (hunterWeaponMode === 'bow') {
+        if (hunterWeaponMode === 'bow' && isBernadetteSkin(stats.equippedSkin)) {
+          return {
+            basic: { label: 'Astral Revolver', shortMobile: 'Revolver', icon: '🔫' },
+            skill1: { name: 'Rajawali', shortMobile: 'Elang', icon: '🦅', cost: '20 MP', key: 'Q', color: 'border-cyan-400/80 text-cyan-200 bg-cyan-950/55 shadow-cyan-500/30' },
+            skill2: { name: 'Bayangan', shortMobile: 'Dash', icon: '👥', cost: '12 Stm', key: 'E', color: 'border-cyan-500/75 text-cyan-200 bg-cyan-950/55' },
+            skill3: { name: 'Bom Asap', shortMobile: 'Asap', icon: '💨', cost: '20 MP', key: 'R', color: 'border-slate-400/75 text-slate-200 bg-slate-900/75' },
+            skill4: { name: 'Badai Panah', shortMobile: 'Badai', icon: '⛈️', cost: '45 MP', key: 'F', color: 'border-2 border-amber-400/90 text-amber-200 bg-gradient-to-b from-cyan-900/90 via-sky-950/90 to-amber-950/80 shadow-cyan-500/50 ring-1 ring-cyan-400/60' },
+          };
+        } else if (hunterWeaponMode === 'bow') {
           return {
             basic: { label: 'Tarik Busur', shortMobile: 'Panah', icon: '🏹' },
             skill1: { name: 'Rajawali', shortMobile: 'Elang', icon: '🦅', cost: '20 MP', key: 'Q', color: 'border-cyan-400/80 text-cyan-200 bg-cyan-950/55 shadow-cyan-500/30' },
             skill2: { name: 'Bayangan', shortMobile: 'Dash', icon: '👥', cost: '12 Stm', key: 'E', color: 'border-cyan-500/75 text-cyan-200 bg-cyan-950/55' },
             skill3: { name: 'Bom Asap', shortMobile: 'Asap', icon: '💨', cost: '20 MP', key: 'R', color: 'border-slate-400/75 text-slate-200 bg-slate-900/75' },
             skill4: { name: 'Badai Panah', shortMobile: 'Badai', icon: '⛈️', cost: '45 MP', key: 'F', color: 'border-2 border-amber-400/90 text-amber-200 bg-gradient-to-b from-cyan-900/90 via-sky-950/90 to-amber-950/80 shadow-cyan-500/50 ring-1 ring-cyan-400/60' },
+          };
+        } else if (isBernadetteSkin(stats.equippedSkin)) {
+          const eff = getEffectiveRoleConfig('rogue', stats.equippedSkin);
+          return {
+            basic: { label: eff.basicAttack.nameId, shortMobile: 'Iaido', icon: eff.basicAttack.icon || '⚔️' },
+            skill1: { name: eff.skill1.nameId, shortMobile: 'Starlight', icon: '🌟', cost: '18 MP', key: 'Q', color: 'border-sky-400/80 text-sky-200 bg-sky-950/55 shadow-sky-500/30' },
+            skill2: { name: eff.skill2.nameId, shortMobile: 'Bayangan', icon: '👥', cost: '12 Stm', key: 'E', color: 'border-cyan-500/75 text-cyan-200 bg-cyan-950/55' },
+            skill3: { name: eff.skill3.nameId, shortMobile: 'Kabut', icon: '✨', cost: '20 MP', key: 'R', color: 'border-indigo-400/75 text-indigo-200 bg-indigo-950/75' },
+            skill4: { name: 'Eclipse', shortMobile: 'Eclipse', icon: '💠', cost: '35 MP', key: 'F', color: 'border-2 border-amber-400/90 text-amber-100 bg-gradient-to-b from-indigo-950/90 via-sky-950/90 to-slate-950 shadow-sky-500/50 ring-1 ring-amber-400/60' },
           };
         } else {
           return {
@@ -812,13 +831,33 @@ export const SkillBar: React.FC<SkillBarProps> = ({
             }}
             style={{ touchAction: 'none', userSelect: 'none' }}
             className="skill-btn skill-btn-switch touch-control-btn group relative flex flex-col items-center justify-center bg-gradient-to-b from-emerald-950 to-stone-950 hover:from-emerald-900 hover:to-stone-900 text-emerald-300 border border-emerald-500/80 shadow cursor-pointer active:scale-90 transition-all select-none"
-            title={`Ganti Senjata: ${hunterWeaponMode === 'bow' ? 'Belati' : 'Busur'} (T)`}
+            title={`Ganti Senjata: ${
+              hunterWeaponMode === 'bow'
+                ? isBernadetteSkin(stats.equippedSkin)
+                  ? 'Pedang'
+                  : 'Belati'
+                : isBernadetteSkin(stats.equippedSkin)
+                  ? 'Revolver'
+                  : 'Busur'
+            } (T)`}
           >
             <span className={isMobile ? 'text-sm leading-none' : 'text-xs sm:text-sm md:text-base'}>
-              {hunterWeaponMode === 'bow' ? '🏹' : '🗡️'}
+              {hunterWeaponMode === 'bow'
+                ? isBernadetteSkin(stats.equippedSkin)
+                  ? '🔫'
+                  : '🏹'
+                : isBernadetteSkin(stats.equippedSkin)
+                  ? '⚔️'
+                  : '🗡️'}
             </span>
             <span className={`${isMobile ? 'text-[7px] leading-none mt-0.5 font-bold text-emerald-200 whitespace-nowrap' : 'hidden md:block text-[8px] font-bold text-emerald-200 truncate max-w-full px-0.5'}`}>
-              {hunterWeaponMode === 'bow' ? 'Busur' : 'Belati'}
+              {hunterWeaponMode === 'bow'
+                ? isBernadetteSkin(stats.equippedSkin)
+                  ? 'Revolver'
+                  : 'Busur'
+                : isBernadetteSkin(stats.equippedSkin)
+                  ? 'Pedang'
+                  : 'Belati'}
             </span>
             {!isMobile && (
               <span className="absolute -top-1.5 -left-1 z-20 bg-emerald-700 text-white text-[7px] font-mono px-1 rounded border border-emerald-400">
@@ -864,8 +903,12 @@ export const SkillBar: React.FC<SkillBarProps> = ({
             if (onAttackEnd) onAttackEnd();
           }}
           onPointerCancel={(e) => {
-            if ((isMobile || e.pointerType !== 'mouse') && isBowMode && onMobileAimEnd) {
-              endMobileAimPointer(e, 'basic', true);
+            if (isMobile || e.pointerType !== 'mouse') {
+              if (isBowMode && onMobileAimEnd) {
+                endMobileAimPointer(e, 'basic', true);
+              } else if (onAttackEnd) {
+                onAttackEnd();
+              }
             }
           }}
           onClick={() => {

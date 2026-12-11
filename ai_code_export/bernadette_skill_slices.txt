@@ -1,0 +1,1371 @@
+=== BERNADETTE SKILL SLICES (VERBATIM EXPORT) ===
+
+================================================================================
+1. src/game/data.ts (baris 950-1188: ROLE_CONFIGS termasuk rogue lengkap)
+================================================================================
+    speaker: 'Archmage Pyro',
+    speakerTitle: 'Ahli Alkimia & Penghancur Elemen Api',
+    text: 'Careful around the crystal table! Primal lightning and volatile alchemical brews do not forgive a careless step.',
+    textId: 'Berhati-hatilah di sekitar meja eksperimen! Campuran alkimia dan energi kristal petir purba ini sangat kuat. Kami sedang meneliti cara menstabilkan inti halilintar untuk melindungi kerajaan.',
+    avatarIcon: '🔥',
+    options: [
+      {
+        label: 'Keep up the great research, Archmage Pyro.',
+        labelId: 'Lanjutkan penelitian hebatmu, Archmage Pyro.',
+        action: 'close',
+      },
+    ],
+  },
+};
+
+export interface RoleSkillDef {
+  slot: 'basic' | 1 | 2 | 3 | 'jump';
+  nameId: string;
+  descId: string;
+  icon: string;
+  hotkey: string;
+  costText?: string;
+  costValue?: number;
+  costType?: 'mp' | 'stamina';
+}
+
+export interface RoleConfig {
+  id: 'warrior' | 'mage' | 'rogue';
+  title: string;
+  subtitle: string;
+  icon: string;
+  movementName: string;
+  movementDesc: string;
+  themeColor: string;
+  vfxColor: string;
+  basicAttack: RoleSkillDef;
+  skill1: RoleSkillDef;
+  skill2: RoleSkillDef;
+  skill3: RoleSkillDef;
+  jump: RoleSkillDef;
+}
+import { BERNADETTE_SKILL_OVERRIDES, isBernadetteSkin } from './3d/bernadetteSkillKit';
+
+export function getEffectiveRoleConfig(charClass: CharacterClass, skinId?: string | null): RoleConfig {
+  const base = ROLE_CONFIGS[charClass];
+  if (!isBernadetteSkin(skinId)) return base;
+
+  return {
+    ...base,
+    basicAttack: {
+      ...base.basicAttack,
+      name: BERNADETTE_SKILL_OVERRIDES.basicAttack.name,
+      description: BERNADETTE_SKILL_OVERRIDES.basicAttack.description,
+    },
+    skill1: {
+      ...base.skill1,
+      name: BERNADETTE_SKILL_OVERRIDES.skill1.name,
+      description: BERNADETTE_SKILL_OVERRIDES.skill1.description,
+      cooldown: BERNADETTE_SKILL_OVERRIDES.skill1.cooldown,
+    },
+    skill2: {
+      ...base.skill2,
+      name: BERNADETTE_SKILL_OVERRIDES.skill2.name,
+      description: BERNADETTE_SKILL_OVERRIDES.skill2.description,
+      cooldown: BERNADETTE_SKILL_OVERRIDES.skill2.cooldown,
+    },
+    skill3: {
+      ...base.skill3,
+      name: BERNADETTE_SKILL_OVERRIDES.skill3.name,
+      description: BERNADETTE_SKILL_OVERRIDES.skill3.description,
+      cooldown: BERNADETTE_SKILL_OVERRIDES.skill3.cooldown,
+    },
+  };
+}
+
+export const ROLE_CONFIGS: Record<'warrior' | 'mage' | 'rogue', RoleConfig> = {
+  warrior: {
+    id: 'warrior',
+    title: 'Ksatria (Warrior)',
+    subtitle: 'Ksatria Pelindung & Tebasan Pedang Baja',
+    icon: '⚔️',
+    movementName: 'Langkah Tegap Ksatria',
+    movementDesc: 'Melangkah gagah dengan perisai terangkat menjaga tubuh, siap menangkis segala benturan.',
+    themeColor: '#3b82f6',
+    vfxColor: '#fbbf24',
+    basicAttack: {
+      slot: 'basic',
+      nameId: 'Tebasan Pedang Baja',
+      descId: 'Tebasan busur pedang dua tangan berkekuatan dahsyat dengan gelombang energi busur emas.',
+      icon: '🗡️',
+      hotkey: 'Klik',
+    },
+    skill1: {
+      slot: 1,
+      nameId: 'Pusaran Badai Baja',
+      descId: 'Memutar pedang 360 derajat menciptakan tornado badai tajam yang melibas semua musuh di sekitarnya.',
+      icon: '🌪️',
+      hotkey: 'Q',
+      costText: '15 MP',
+      costValue: 15,
+      costType: 'mp',
+    },
+    skill2: {
+      slot: 2,
+      nameId: 'Terjangan Perisai Suci',
+      descId: 'Menerjang maju dengan kubah perisai emas memukul mundur musuh di depannya.',
+      icon: '🛡️',
+      hotkey: 'E',
+      costText: '15 Stm',
+      costValue: 15,
+      costType: 'stamina',
+    },
+    skill3: {
+      slot: 3,
+      nameId: 'Benteng Besi Suci',
+      descId: 'Menancapkan pedang dan mengangkat perisai memanggil kubah pelindung suci pemulih HP.',
+      icon: '✨',
+      hotkey: 'R',
+      costText: '25 MP',
+      costValue: 25,
+      costType: 'mp',
+    },
+    jump: {
+      slot: 'jump',
+      nameId: 'Lompatan Berat',
+      descId: 'Melompat bertenaga dengan dentuman tanah saat mendarat.',
+      icon: '🦘',
+      hotkey: 'Spasi',
+    },
+  },
+  mage: {
+    id: 'mage',
+    title: 'Penyihir (Mage)',
+    subtitle: 'Penguasa Rune & Laser Beam Arcane',
+    icon: '🔮',
+    movementName: 'Melayang Anggun (Mystic Hover)',
+    movementDesc: 'Melayang mulus di atas tanah dengan partikel sihir berpendar di bawah telapak kaki.',
+    themeColor: '#a855f7',
+    vfxColor: '#e879f9',
+    basicAttack: {
+      slot: 'basic',
+      nameId: 'Laser Beam Arcane',
+      descId: 'Memunculkan lingkaran sihir 3D ungu bercahaya dan menembakkan sinar laser berenergi tinggi selama 1 detik menembus musuh di jalurnya.',
+      icon: '🔮',
+      hotkey: 'Klik / J',
+    },
+    skill1: {
+      slot: 1,
+      nameId: 'Starfall (Hujan Meteor)',
+      descId: 'Memusatkan energi sihir selama 1.0 detik lalu memanggil hujan meteor kristal berapi jatuh dari langit menghantam area target.',
+      icon: '☄️',
+      hotkey: 'Q',
+      costText: '15 MP',
+      costValue: 15,
+      costType: 'mp',
+    },
+    skill2: {
+      slot: 2,
+      nameId: 'Langkah Dimensi (Blink)',
+      descId: 'Menembus ruang dan waktu untuk teleportasi instan ke depan dengan kilatan cahaya bintang.',
+      icon: '⚡',
+      hotkey: 'E',
+      costText: '15 Stm',
+      costValue: 15,
+      costType: 'stamina',
+    },
+    skill3: {
+      slot: 3,
+      nameId: 'Hujan Cahaya Astral',
+      descId: 'Memanggil pilar sinar surgawi dari langit yang memulihkan HP dan MP seketika.',
+      icon: '🌟',
+      hotkey: 'R',
+      costText: '25 MP',
+      costValue: 25,
+      costType: 'mp',
+    },
+    jump: {
+      slot: 'jump',
+      nameId: 'Levitasi Udara',
+      descId: 'Melayang anggun ke udara melawan gravitasi bumi.',
+      icon: '🕊️',
+      hotkey: 'Spasi',
+    },
+  },
+  rogue: {
+    id: 'rogue',
+    title: 'Pembunuh Bayangan (Rogue)',
+    subtitle: 'Siluman Berbelati Kembar & Serangan Kritis',
+    icon: '🗡️',
+    movementName: 'Sprint Siluman (Ninja Dash)',
+    movementDesc: 'Berlari mencondongkan tubuh rendah dengan memegang dua belati terbalik berkecepatan tinggi.',
+    themeColor: '#10b981',
+    vfxColor: '#34d399',
+    basicAttack: {
+      slot: 'basic',
+      nameId: 'Tebasan Belati Ganda (X-Slash)',
+      descId: 'Tebasan silang super cepat menggunakan belati kembar beracun dengan jejak garis hijau zamrud.',
+      icon: '⚔️',
+      hotkey: 'Klik',
+    },
+    skill1: {
+      slot: 1,
+      nameId: 'Tarian 1000 Belati',
+      descId: 'Rangkaian tusukan kilat beruntun mematikan dengan kemungkinan serangan kritikal berlipat.',
+      icon: '🌪️',
+      hotkey: 'Q',
+      costText: '15 MP',
+      costValue: 15,
+      costType: 'mp',
+    },
+    skill2: {
+      slot: 2,
+      nameId: 'Langkah Siluman Bayangan',
+      descId: 'Melesat maju secepat kilat meninggalkan jejak klon bayangan hitam dan kepulan asap.',
+      icon: '💨',
+      hotkey: 'E',
+      costText: '15 Stm',
+      costValue: 15,
+      costType: 'stamina',
+    },
+    skill3: {
+      slot: 3,
+      nameId: 'Kabut Asap & Eliksir',
+      descId: 'Menjatuhkan bom asap siluman, menyembuhkan luka dan meningkatkan kecepatan secara drastis.',
+      icon: '🧪',
+      hotkey: 'R',
+      costText: '25 MP',
+      costValue: 25,
+      costType: 'mp',
+    },
+    jump: {
+      slot: 'jump',
+      nameId: 'Acrobat Roll',
+      descId: 'Lompatan jungkir balik akrobatik yang lincah menembus celah musuh.',
+      icon: '🤸‍♂️',
+      hotkey: 'Spasi',
+    },
+  },
+};
+
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 524-545: eclipseRuntime field declaration)
+================================================================================
+  private eclipseHiltGlintMesh: THREE.Mesh | null = null;
+  private eclipseHiltGlintMat: THREE.MeshBasicMaterial | null = null;
+  private eclipseRuntime: {
+    active: boolean;
+    elapsed: number;
+    center: THREE.Vector3;
+    radius: number;
+    primaryEnemy: (typeof this.enemies)[0] | null;
+    wavesTriggered: number;
+    sheatheClicked: boolean;
+    shattered: boolean;
+    ambushMult: number;
+    reappeared: boolean;
+    savedPlayerPos: THREE.Vector3;
+  } = {
+    active: false,
+    elapsed: 0,
+    center: new THREE.Vector3(),
+    radius: 11,
+    primaryEnemy: null,
+    wavesTriggered: 0,
+    sheatheClicked: false,
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 13969-13985: executeSkywardArrowVolley)
+================================================================================
+  public executeSkywardArrowVolley(casterPos: THREE.Vector3, targetPos: THREE.Vector3) {
+    if (this.gameMode === 'multiplayer') {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: 'skill_4_bow_ultimate',
+        skillSlot: 4,
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(targetPos.x * 100) / 100,
+        y: Math.round(targetPos.y * 100) / 100,
+        z: Math.round(targetPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+
+    const isAmbush = this.consumeStealthForAmbush();
+    this.startArrowStormUltimate(casterPos, targetPos, isAmbush ? 1.5 : 1.0);
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 14380-14474: executeMeleeAttack)
+================================================================================
+  private executeMeleeAttack(params: {
+    range: number;
+    coneAngle?: number;
+    is360?: boolean;
+    dmgMultiplier: number;
+    critBonus: number;
+    knockback: number;
+    microStagger?: number;
+    isKnockUp?: boolean;
+    skillSlotKey?: SkillSlotKey;
+  }) {
+    const playerForward = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      this.playerRotationY
+    );
+
+    const stats = this.currentStats;
+    const rogueCritBonus = this.charClass === 'rogue' ? Math.min(0.15, (stats.level - 1) * 0.002) : 0;
+    const critChance = Math.min(0.85, 0.15 + stats.agility * 0.01 + rogueCritBonus + params.critBonus);
+    const isCrit = Math.random() < critChance;
+    let statScaling = stats.strength * 1.5;
+    if (this.charClass === 'rogue') {
+      statScaling = stats.agility * 1.4 + stats.strength * 0.6;
+    }
+    const tierMult = 1 + (this.playerTier - 1) * 0.25;
+    const skillMult = this.getSkillPowerMult(params.skillSlotKey ?? 'basic');
+    const baseDmg = (stats.baseAttack + statScaling) * params.dmgMultiplier * tierMult * skillMult;
+    const finalDmg = Math.round(isCrit ? baseDmg * 1.85 : baseDmg);
+    const effectiveRange = params.range * this.getAwakeningScale();
+
+    this.enemies.forEach((enemy) => {
+      if (enemy.data.isDead) return;
+      const enemyPos = enemy.mesh.position;
+      const effectiveDist =
+        Math.hypot(this.playerPos.x - enemyPos.x, this.playerPos.z - enemyPos.z) -
+        this.getBossBodyRadiusBonus(enemy);
+      const dy = Math.abs(this.playerPos.y - enemyPos.y);
+
+      if (effectiveDist <= effectiveRange && dy <= (enemy.data.id === 'boss_titan' ? 14.0 : 8.0)) {
+        const toEnemy = new THREE.Vector3().subVectors(enemyPos, this.playerPos).normalize();
+        const dot = playerForward.dot(toEnemy);
+
+        // 360-degree hit detection:
+        // 1. If is360 is true (or combo 3 spin finisher), hits all 360Ã‚Â° (front, left, right, back!)
+        // 2. In close combat radius (<= 2.4m), hits all 360Ã‚Â° regardless of angle
+        // 3. Otherwise for extended reach, covers a wide sweeping ~220Ã‚Â° arc (dot > -0.35)
+        const hit =
+          params.is360 ||
+          effectiveDist <= 2.4 ||
+          (params.coneAngle !== undefined ? dot > params.coneAngle : dot > -0.35);
+
+        if (hit) {
+          let hitDmg = finalDmg;
+          let hitCrit = isCrit;
+          if (this.charClass === 'rogue' && this.hunterWeaponMode === 'dagger' && this.isBackstabAngle(enemy, this.playerPos)) {
+            const sub = this.getActiveSubclass();
+            const bsCritChance = Math.min(0.95, critChance + 0.30);
+            if (!hitCrit && Math.random() < bsCritChance) {
+              hitCrit = true;
+              hitDmg = Math.round(baseDmg * (sub === 'shadowblade' ? 2.05 : 1.85));
+            } else if (hitCrit && sub === 'shadowblade') {
+              hitDmg = Math.round(hitDmg * 1.20);
+            }
+            hitDmg = Math.round(hitDmg * 1.25);
+            this.callbacks.onAddFloatingText('BACKSTAB! 🗡️', '#c084fc', 'crit');
+          }
+          if (this.charClass === 'warrior' && this.getActiveSubclass() === 'templar') {
+            this.triggerTemplarComboHeal(stats);
+            this.spawnShockwaveRing(enemyPos.clone(), 0xfde047, 2.2, 0.25);
+          }
+          this.damageEnemy(enemy, hitDmg, hitCrit, params.knockback);
+          if (params.microStagger) {
+            enemy.attackCooldown = Math.max(enemy.attackCooldown, params.microStagger);
+            enemy.staggerTimer = params.microStagger;
+          }
+          if (params.isKnockUp) {
+            enemy.mesh.position.y += 1.8;
+          }
+          const sparkCol =
+            this.charClass === 'warrior' && this.getActiveSubclass() === 'templar'
+              ? 0xfde047
+              : hitCrit
+                ? 0xfacc15
+                : 0xff5252;
+          this.spawnSparks(enemyPos.clone().add(new THREE.Vector3(0, 1.2, 0)), sparkCol, 6, 3);
+        }
+      }
+    });
+
+    this.animalSystem?.handlePlayerAttack(this.playerPos, playerForward, effectiveRange, finalDmg, {
+      is360: params.is360,
+      coneDot: params.coneAngle ?? -0.35,
+      isCrit,
+    });
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 14477-14510: startBasicAttack)
+================================================================================
+  public startBasicAttack() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
+    this.dismountMountSafely();
+
+    // Pemburu (Hunter) Bow Tap-or-Hold Charge Handler (izinkan tembakan cepat tanpa deadlock oleh pose follow-through)
+    if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      if (!this.devSettings.zeroCooldown && this.bowShotCooldownTimer > 0) return;
+      this.unsheatheHunterWeapon();
+      this.alignPlayerOrientationToInputOrTarget(22);
+      this.isHoldingBowAttack = true;
+      this.bowPressStartTime = performance.now();
+      this.isAimingBow = false;
+      this.bowChargeRatio = 0;
+      this.bowCombatStanceTimer = Math.max(this.bowCombatStanceTimer, 0.35);
+      this.playerMesh?.setHunterBowInHand?.(true);
+      soundManager.playBowDraw();
+      return;
+    }
+
+    if (this.isAttacking) return;
+    if (this.charClass === 'rogue') {
+      this.unsheatheHunterWeapon();
+    }
+    this.alignPlayerOrientationToInputOrTarget(16);
+
+    if (this.charClass !== 'warrior') {
+      this.performBasicAttack();
+      return;
+    }
+
+    this.isChargingAttack = true;
+    this.chargeTimer = 0;
+    this.chargeParticleTimer = 0;
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 14512-14547: releaseBasicAttack)
+================================================================================
+  public releaseBasicAttack() {
+    // Pemburu (Hunter) Bow Release Attack Handler
+    if (this.charClass === 'rogue' && this.hunterWeaponMode === 'bow') {
+      if (!this.isHoldingBowAttack && !this.isAimingBow) return;
+      const holdDuration = (performance.now() - this.bowPressStartTime) / 1000;
+      const ratio = this.bowChargeRatio;
+
+      // Tap Cepat (< 0.20s â€” Quick Shot instan) vs Tahan (>= 0.20s â€” Charged Wind-Piercer):
+      if (!this.isAimingBow && holdDuration < 0.20) {
+        this.fireQuickBowArrow();
+      } else {
+        this.fireChargedBowArrow(ratio);
+      }
+      return;
+    }
+
+    if (this.charClass !== 'warrior') {
+      return;
+    }
+    if (!this.isChargingAttack) {
+      return;
+    }
+
+    const holdTime = this.chargeTimer;
+    this.isChargingAttack = false;
+    this.chargeTimer = 0;
+    if (this.playerMesh) {
+      resetKnightBladeGlow(this.playerMesh);
+    }
+
+    if (holdTime < 1.0) {
+      this.performWarriorComboAttack();
+    } else {
+      this.executeWarriorChargeCleave(holdTime);
+    }
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 15076-15207: castSkill)
+================================================================================
+  public castSkill(skillSlot: 1 | 2 | 3 | 4) {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.boatSystem?.isSailing) return;
+    this.dismountMountSafely();
+    // Hanya Basic Attack, Skill Q (1), & Ultimate F (4) menghunus senjata; Dash (2) & Bom Asap (3) universal Dual Mode + Handless
+    if (this.charClass === 'rogue' && (skillSlot === 1 || skillSlot === 4)) {
+      this.unsheatheHunterWeapon();
+    }
+
+    if (skillSlot === 1 || skillSlot === 4) {
+      this.callbacks.onLocalPlayerAttack?.({
+        attackType: `skill_${skillSlot}`,
+        skillSlot,
+        charClass: this.charClass,
+        hunterWeaponMode: this.hunterWeaponMode,
+        x: Math.round(this.playerPos.x * 100) / 100,
+        y: Math.round(this.playerPos.y * 100) / 100,
+        z: Math.round(this.playerPos.z * 100) / 100,
+        rotationY: Math.round(this.playerRotationY * 100) / 100,
+      });
+    }
+
+    if (skillSlot === 1) {
+      if (this.charClass === 'warrior') {
+        const cdCheck = this.skillCooldownsManager.canUse('warrior_q', this.isZeroCd());
+        if (!cdCheck.ok) {
+          if (cdCheck.reason === 'no_charges') {
+            this.callbacks.onAddFloatingText(
+              `Triple Crescent Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+              '#fbbf24',
+              'info'
+            );
+          }
+          return;
+        }
+        this.callbacks.onUpdateStats((stats) => {
+          if (!this.devSettings.infiniteEnergy && stats.mp < 20) {
+            this.callbacks.onAddFloatingText('Aura Tidak Cukup (Butuh 20)!', '#e57373', 'info');
+            return stats;
+          }
+          this.skillCooldownsManager.consume('warrior_q', this.isZeroCd());
+          this.castWarriorTripleCrescentGale();
+          if (this.devSettings.infiniteEnergy) return stats;
+          return { ...stats, mp: Math.max(0, stats.mp - 20) };
+        });
+        return;
+      }
+
+      if (this.charClass === 'mage') {
+        this.executeGlacialCrystalBarrage();
+        return;
+      }
+
+      if (this.charClass === 'rogue') {
+        if (this.hunterWeaponMode === 'bow') {
+          if (this.isChargingAstralEagle || this.astralEagleAimState.isCharging) {
+            this.releaseAimAstralEagle(false);
+          } else {
+            this.quickCastAstralEagle();
+          }
+          return;
+        }
+        this.executeRogueShadowStep();
+        return;
+      }
+    } else if (skillSlot === 2) {
+      if (this.charClass === 'warrior') {
+        const cdCheck = this.skillCooldownsManager.canUse('warrior_ult', this.isZeroCd());
+        if (!cdCheck.ok) {
+          this.callbacks.onAddFloatingText(
+            `Cataclysmic Leap Cooldown (${cdCheck.remaining.toFixed(1)}s)!`,
+            '#fbbf24',
+            'info'
+          );
+          return;
+        }
+        this.callbacks.onUpdateStats((stats) => {
+          if (!this.devSettings.infiniteEnergy && stats.mp < 30) {
+            this.callbacks.onAddFloatingText('Aura Tidak Cukup (Butuh 30)!', '#e57373', 'info');
+            return stats;
+          }
+          this.skillCooldownsManager.consume('warrior_ult', this.isZeroCd());
+          this.castWarriorCataclysmicLeap();
+          if (this.devSettings.infiniteEnergy) return stats;
+          return { ...stats, mp: Math.max(0, stats.mp - 30) };
+        });
+        return;
+      }
+
+      if (this.charClass === 'mage') {
+        this.castArcaneBlink();
+        return;
+      }
+
+      if (this.charClass === 'rogue') {
+        // Universal Dual Mode Dash: Bayangan Pengecoh (Belati / Busur / Santai)
+        this.performHunterShadowDecoyDash();
+        return;
+      }
+    } else if (skillSlot === 3) {
+      if (this.charClass === 'warrior') {
+        this.castWarriorAegisRetribution();
+        return;
+      }
+
+      if (this.charClass === 'mage') {
+        this.castCahayaSuci();
+        return;
+      }
+
+      if (this.charClass === 'rogue') {
+        // Universal Dual Mode Skill R: Bom Asap (Smoke Veil Stealth 3.0s)
+        this.performHunterSmokeVeil();
+        return;
+      }
+    } else if (skillSlot === 4) {
+      if (this.charClass === 'mage') {
+        this.startStarfallCasting();
+        return;
+      } else if (this.charClass === 'rogue') {
+        if (this.hunterWeaponMode === 'bow') {
+          if (!this.isAimingArrowVolley) {
+            this.quickCastArrowVolley();
+          } else {
+            this.fireArrowVolley();
+          }
+          return;
+        }
+        this.startJudgmentEclipseUltimate();
+        return;
+      }
+    }
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 15239-15330: executeRogueShadowStep)
+================================================================================
+  public executeRogueShadowStep() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass !== 'rogue') return;
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dagger_q', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(`Shadow Step Cooldown (${cdCheck.remaining.toFixed(1)}s)!`, '#a855f7', 'info');
+      return;
+    }
+    const qCost = this.getScaledCost(18, 'q');
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < qCost) {
+      this.callbacks.onAddFloatingText(`MP Tidak Cukup (Butuh ${qCost} MP)!`, '#e57373', 'info');
+      return;
+    }
+    this.unsheatheHunterWeapon();
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - qCost);
+      this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - qCost) }));
+    }
+    this.skillCooldownsManager.consume('rogue_dagger_q', this.isZeroCd(), this.getDaggerQCooldownMult());
+
+    // Find nearest enemy within 10 units
+    let nearest: (typeof this.enemies)[0] | null = null;
+    let nearestDist = 10.0;
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const dist = Math.hypot(enemy.mesh.position.x - this.playerPos.x, enemy.mesh.position.z - this.playerPos.z) - this.getBossBodyRadiusBonus(enemy);
+      if (dist <= nearestDist) {
+        nearestDist = dist;
+        nearest = enemy;
+      }
+    }
+
+    const startPos = this.playerPos.clone();
+    this.spawnSparks(startPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x6366f1, 14, 4.2);
+    this.spawnShockwaveRing(startPos, 0xa855f7, 2.2, 0.25);
+    soundManager.playShadowStep();
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 0.28;
+
+    if (nearest) {
+      const ePos = nearest.mesh.position;
+      const eRot = nearest.mesh.rotation.y || 0;
+      const backDist = 1.45 + this.getBossBodyRadiusBonus(nearest);
+      const destX = ePos.x - Math.sin(eRot) * backDist;
+      const destZ = ePos.z - Math.cos(eRot) * backDist;
+      const safeTarget = this.clampSafeTargetPosition(destX, destZ, startPos);
+      this.playerPos.copy(safeTarget);
+      this.playerMesh.group.position.copy(safeTarget);
+      this.playerRotationY = Math.atan2(ePos.x - safeTarget.x, ePos.z - safeTarget.z);
+      this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+      this.playerVel.set(0, 0, 0);
+    } else {
+      const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+      const safeTarget = this.clampSafeTargetPosition(startPos.x + fwd.x * 5.5, startPos.z + fwd.z * 5.5, startPos);
+      this.playerPos.copy(safeTarget);
+      this.playerMesh.group.position.copy(safeTarget);
+      this.playerVel.set(0, 0, 0);
+    }
+
+    const stats = this.currentStats;
+    const isAmbush = this.consumeStealthForAmbush();
+    const skillMult = this.getSkillPowerMult('q');
+    const sub = this.getActiveSubclass();
+    this.isAttacking = true;
+    this.attackType = 'dagger_combo_4';
+    this.attackDuration = 0.25;
+    this.attackTimer = 0.25;
+    this.spawnRogueXSlashVfx();
+
+    const baseDmg = (stats.baseAttack + stats.agility * 2.2) * (1 + (this.playerTier - 1) * 0.25) * 1.9 * skillMult * (isAmbush ? 1.5 : 1.0);
+    const bleedDps = Math.max(6, Math.round((stats.baseAttack + stats.agility * 1.5) * 0.35 * skillMult));
+
+    if (nearest && !nearest.data.isDead) {
+      const isBs = true; // Guaranteed Backstab strike behind enemy
+      const bsCritMult = sub === 'shadowblade' ? 2.05 : 1.85;
+      const finalDmg = Math.round(baseDmg * bsCritMult * 1.25);
+      this.damageEnemy(nearest, finalDmg, isBs, 0.35);
+      this.applyBleedToEnemy(nearest, bleedDps, 4.0);
+      this.spawnSparks(nearest.mesh.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xa855f7, 14, 4.5);
+      this.callbacks.onAddFloatingText('🌑 SHADOW STEP! BACKSTAB + BLEED!', '#c084fc', 'crit');
+    } else {
+      this.executeMeleeAttack({
+        range: 3.6,
+        coneAngle: -0.35,
+        dmgMultiplier: 1.65,
+        critBonus: 0.4,
+        knockback: 0.35,
+        skillSlotKey: 'q',
+      });
+      this.callbacks.onAddFloatingText('🌑 SHADOW STEP!', '#a855f7', 'crit');
+    }
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 15364-15424: executeRogueFanOfKnives)
+================================================================================
+  public executeRogueFanOfKnives() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming) return;
+    if (this.charClass !== 'rogue') return;
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dagger_q', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(`Fan of Knives Cooldown (${cdCheck.remaining.toFixed(1)}s)!`, '#38bdf8', 'info');
+      return;
+    }
+    const qCost = this.getScaledCost(18, 'q');
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < qCost) {
+      this.callbacks.onAddFloatingText(`MP Tidak Cukup (Butuh ${qCost} MP)!`, '#e57373', 'info');
+      return;
+    }
+    this.unsheatheHunterWeapon();
+    this.alignPlayerOrientationToInputOrTarget(14);
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - qCost);
+      this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - qCost) }));
+    }
+    this.skillCooldownsManager.consume('rogue_dagger_q', this.isZeroCd(), this.getDaggerQCooldownMult());
+
+    this.initFanOfKnivesPool();
+    soundManager.playFanOfKnives();
+    this.isAttacking = true;
+    this.attackType = 'dagger_fan';
+    this.attackDuration = 0.25;
+    this.attackTimer = 0.25;
+
+    const stats = this.currentStats;
+    const isAmbush = this.consumeStealthForAmbush();
+    const skillMult = this.getSkillPowerMult('q');
+    const isCrit = isAmbush || Math.random() < Math.min(0.85, 0.25 + stats.agility * 0.015);
+    const baseDmg = (stats.baseAttack + stats.agility * 2.0) * (1 + (this.playerTier - 1) * 0.25) * 1.15 * skillMult * (isAmbush ? 1.5 : 1.0);
+    const dmgPerKnife = Math.max(6, Math.round(isCrit ? baseDmg * 1.8 : baseDmg));
+
+    const angles = [-0.56, -0.28, 0, 0.28, 0.56];
+    let spawned = 0;
+    for (let k = 0; k < this.fanKnifePool.length && spawned < angles.length; k++) {
+      const slot = this.fanKnifePool[k];
+      if (slot.active) continue;
+      const angle = this.playerRotationY + angles[spawned];
+      spawned++;
+      slot.active = true;
+      slot.traveled = 0;
+      slot.maxRange = 14 * this.getAwakeningScale();
+      slot.speed = 34;
+      slot.damage = dmgPerKnife;
+      slot.isCrit = isCrit;
+      slot.hitEnemyIds.clear();
+      slot.dir.set(Math.sin(angle), 0, Math.cos(angle)).normalize();
+      slot.root.position.set(
+        this.playerPos.x + slot.dir.x * 0.9,
+        this.playerPos.y + 1.25,
+        this.playerPos.z + slot.dir.z * 0.9
+      );
+      slot.root.rotation.set(0, angle, 0);
+      slot.mat.opacity = 0.95;
+      slot.root.visible = true;
+    }
+    this.callbacks.onAddFloatingText('🗡️ FAN OF KNIVES (5 BELATI + BLEED)!', '#38bdf8', 'crit');
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 15583-15704: startJudgmentEclipseUltimate (dagger_eclipse / eclipseRuntime))
+================================================================================
+  public startJudgmentEclipseUltimate() {
+    if (this.isControlsLocked || this.isCasting || this.isSwimming || this.eclipseRuntime.active) return;
+    if (this.charClass !== 'rogue') return;
+
+    const cdCheck = this.skillCooldownsManager.canUse('rogue_dagger_f', this.isZeroCd());
+    if (!cdCheck.ok) {
+      this.callbacks.onAddFloatingText(`Judgment Eclipse Cooldown (${cdCheck.remaining.toFixed(1)}s)!`, '#818cf8', 'info');
+      return;
+    }
+
+    const fCost = this.getScaledCost(35, 'f');
+    if (!this.devSettings.infiniteEnergy && this.currentStats.mp < fCost) {
+      this.callbacks.onAddFloatingText(`MP Tidak Cukup (Butuh ${fCost} MP)!`, '#e57373', 'info');
+      return;
+    }
+
+    this.unsheatheHunterWeapon();
+    if (!this.devSettings.infiniteEnergy) {
+      this.currentStats.mp = Math.max(0, this.currentStats.mp - fCost);
+      this.callbacks.onUpdateStats((s) => ({ ...s, mp: Math.max(0, s.mp - fCost) }));
+    }
+    this.skillCooldownsManager.consume('rogue_dagger_f', this.isZeroCd());
+
+    this.initJudgmentEclipsePool();
+    const isAmbush = this.consumeStealthForAmbush();
+
+    // Select nearest alive enemy in front/around player within 14u
+    let bestEnemy: (typeof this.enemies)[0] | null = null;
+    let bestDist = 14.0;
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      const d = Math.hypot(enemy.mesh.position.x - this.playerPos.x, enemy.mesh.position.z - this.playerPos.z);
+      if (d <= bestDist) {
+        bestDist = d;
+        bestEnemy = enemy;
+      }
+    }
+
+    const fwd = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.playerRotationY);
+    const center = bestEnemy
+      ? bestEnemy.mesh.position.clone()
+      : this.playerPos.clone().addScaledVector(fwd, 5.5);
+    center.y = getSolidGroundHeight(center.x, center.z, this.playerPos.y);
+
+    const radius = 11.0 * this.getAwakeningScale();
+    this.eclipseRuntime = {
+      active: true,
+      elapsed: 0,
+      center: center.clone(),
+      radius,
+      primaryEnemy: bestEnemy,
+      wavesTriggered: 0,
+      sheatheClicked: false,
+      shattered: false,
+      ambushMult: isAmbush ? 1.5 : 1.0,
+      reappeared: false,
+      savedPlayerPos: this.playerPos.clone(),
+    };
+
+    // Position pooled Dome & randomize crisscross 3D slash lines inside dome
+    if (this.eclipseDomeGroup && this.eclipseDomeMesh && this.eclipseWireMesh && this.eclipseDomeMat && this.eclipseWireMat) {
+      this.eclipseDomeGroup.position.copy(center);
+      this.eclipseDomeGroup.visible = true;
+      this.eclipseDomeMesh.scale.setScalar(0.5);
+      this.eclipseWireMesh.scale.setScalar(0.52);
+      this.eclipseDomeMat.opacity = 0.42;
+      this.eclipseWireMat.opacity = 0.30;
+
+      for (let i = 0; i < this.eclipseSlashLines.length; i++) {
+        const sl = this.eclipseSlashLines[i];
+        sl.revealed = false;
+        sl.mesh.visible = false;
+        sl.mat.opacity = 0;
+        const rOff = (Math.random() - 0.5) * radius * 0.9;
+        const yOff = 0.8 + Math.random() * 4.5;
+        const zOff = (Math.random() - 0.5) * radius * 0.9;
+        sl.basePos.set(rOff, yOff, zOff);
+        sl.baseRot.set(
+          (Math.random() - 0.5) * 1.9,
+          Math.random() * Math.PI * 2,
+          (Math.random() - 0.5) * 2.2
+        );
+        sl.mesh.position.copy(sl.basePos);
+        sl.mesh.rotation.copy(sl.baseRot);
+        sl.mesh.scale.set(1.0 + Math.random() * 0.8, radius * (0.95 + Math.random() * 0.65), 1);
+      }
+
+      for (const sh of this.eclipseShards) {
+        sh.mesh.visible = false;
+        sh.mat.opacity = 0;
+      }
+      if (this.eclipseShockwaveMesh) {
+        this.eclipseShockwaveMesh.visible = false;
+      }
+    }
+
+    // Lock character briefly for choreography + Full iFrames
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 2.15;
+    this.isCasting = true;
+    this.castingDuration = 1.9;
+    this.castingTimer = 0;
+    this.isAttacking = true;
+    this.attackType = 'dagger_eclipse';
+    this.attackDuration = 2.0;
+    this.attackTimer = 2.0;
+    this.playerVel.set(0, 0, 0);
+
+    // Lock mobs inside dome with heavy slow
+    for (const enemy of this.enemies) {
+      if (enemy.data.isDead) continue;
+      if (enemy.mesh.position.distanceTo(center) <= radius) {
+        if (enemy.data.type !== 'boss') {
+          enemy.slowFactor = Math.max(enemy.slowFactor || 0, 0.72);
+          enemy.slowTimer = Math.max(enemy.slowTimer || 0, 2.0);
+        }
+      }
+    }
+
+    soundManager.playShadowStep();
+    this.callbacks.onAddFloatingText('💠 JUDGMENT ECLIPSE!', '#38bdf8', 'crit');
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 15706-15873: updateJudgmentEclipse (eclipseRuntime))
+================================================================================
+  private updateJudgmentEclipse(delta: number) {
+    const rt = this.eclipseRuntime;
+    if (!rt.active || !this.eclipseDomeGroup) return;
+
+    rt.elapsed += delta;
+    const t = rt.elapsed;
+
+    // Beat 1 (0.0s - 0.35s): Character vanishes at 0.16s, Space Lock dome expands smoothly
+    if (t >= 0.16 && t < 1.42 && this.playerMesh?.group) {
+      this.playerMesh.group.visible = false;
+    }
+    if (t < 0.35 && this.eclipseDomeMesh && this.eclipseWireMesh) {
+      const openRatio = Math.min(1, t / 0.35);
+      const curR = THREE.MathUtils.lerp(0.6, rt.radius, 1 - Math.pow(1 - openRatio, 3));
+      this.eclipseDomeMesh.scale.setScalar(curR);
+      this.eclipseWireMesh.scale.setScalar(curR * 1.01);
+    } else if (t >= 0.35 && !rt.shattered && this.eclipseDomeMesh && this.eclipseWireMesh) {
+      this.eclipseDomeMesh.scale.setScalar(rt.radius);
+      this.eclipseWireMesh.scale.setScalar(rt.radius * 1.01);
+    }
+
+    // Beat 2 (0.35s - 1.40s): 30 crisscross 3D slash lines & 6 rapid multi-hit waves
+    if (t >= 0.35 && t <= 1.40) {
+      for (let i = 0; i < this.eclipseSlashLines.length; i++) {
+        const sl = this.eclipseSlashLines[i];
+        if (!sl.revealed && t >= sl.revealAt) {
+          sl.revealed = true;
+          sl.mesh.visible = true;
+          sl.mat.opacity = 0.94;
+          soundManager.playDimensionSlashTick(i);
+        }
+      }
+
+      const expectedWave = Math.min(6, Math.floor((t - 0.35) / 0.175) + 1);
+      if (expectedWave > rt.wavesTriggered) {
+        rt.wavesTriggered = expectedWave;
+        const stats = this.currentStats;
+        const skillMult = this.getSkillPowerMult('f');
+        const waveDmg = Math.max(
+          8,
+          Math.round((stats.baseAttack + stats.agility * 2.2) * (1 + (this.playerTier - 1) * 0.25) * 0.42 * skillMult * rt.ambushMult)
+        );
+        for (const enemy of this.enemies) {
+          if (enemy.data.isDead) continue;
+          if (this.isPointHittingEnemy(rt.center, enemy, rt.radius)) {
+            this.damageEnemy(enemy, waveDmg, rt.wavesTriggered % 2 === 0, 0);
+          }
+        }
+      }
+    }
+
+    // Beat 3 (1.40s - 1.78s): Silent freeze (~0.35s), reappear behind target, sheathe *SHING... KLIK!* + Star Glint
+    if (t >= 1.42 && !rt.reappeared) {
+      rt.reappeared = true;
+      const target = rt.primaryEnemy && !rt.primaryEnemy.data.isDead ? rt.primaryEnemy : null;
+      if (target) {
+        const ePos = target.mesh.position;
+        const eRot = target.mesh.rotation.y || 0;
+        const distBack = 1.65 + this.getBossBodyRadiusBonus(target);
+        const safePos = this.clampSafeTargetPosition(
+          ePos.x - Math.sin(eRot) * distBack,
+          ePos.z - Math.cos(eRot) * distBack,
+          rt.center
+        );
+        this.playerPos.copy(safePos);
+        this.playerRotationY = Math.atan2(ePos.x - safePos.x, ePos.z - safePos.z);
+      }
+      if (this.playerMesh?.group) {
+        this.playerMesh.group.position.copy(this.playerPos);
+        this.playerMesh.group.rotation.y = this.playerRotationY;
+        this.playerMesh.group.visible = true;
+      }
+    }
+
+    if (t >= 1.62 && !rt.sheatheClicked) {
+      rt.sheatheClicked = true;
+      soundManager.playBladeSheatheClick();
+      if (this.eclipseHiltGlintMesh && this.eclipseHiltGlintMat) {
+        const sideRight = new THREE.Vector3(Math.cos(this.playerRotationY), 0, -Math.sin(this.playerRotationY));
+        this.eclipseHiltGlintMesh.position
+          .copy(this.playerPos)
+          .addScaledVector(sideRight, 0.35)
+          .add(new THREE.Vector3(0, 1.15, 0));
+        this.eclipseHiltGlintMesh.scale.set(1.6, 0.35, 1.6);
+        this.eclipseHiltGlintMat.opacity = 1.0;
+        this.eclipseHiltGlintMesh.visible = true;
+      }
+    }
+
+    if (this.eclipseHiltGlintMesh && this.eclipseHiltGlintMesh.visible && this.eclipseHiltGlintMat) {
+      this.eclipseHiltGlintMesh.rotation.y += delta * 9;
+      if (t >= 1.80) {
+        this.eclipseHiltGlintMat.opacity = Math.max(0, this.eclipseHiltGlintMat.opacity - delta * 6);
+        if (this.eclipseHiltGlintMat.opacity <= 0.01) this.eclipseHiltGlintMesh.visible = false;
+      }
+    }
+
+    // Beat 4 (1.80s): Simultaneous Dimension Shatter Burst + Crystal Shards + Shockwave Ring
+    if (t >= 1.80 && !rt.shattered) {
+      rt.shattered = true;
+      soundManager.playDimensionShatter();
+      this.triggerCameraShake(0.45, 0.38);
+
+      const stats = this.currentStats;
+      const skillMult = this.getSkillPowerMult('f');
+      const burstDmg = Math.max(
+        25,
+        Math.round((stats.baseAttack + stats.agility * 2.5) * (1 + (this.playerTier - 1) * 0.25) * 3.15 * skillMult * rt.ambushMult)
+      );
+      for (const enemy of this.enemies) {
+        if (enemy.data.isDead) continue;
+        if (this.isPointHittingEnemy(rt.center, enemy, rt.radius)) {
+          this.damageEnemy(enemy, burstDmg, true, 1.1);
+        }
+      }
+
+      if (this.eclipseShockwaveMesh && this.eclipseShockwaveMat) {
+        this.eclipseShockwaveMesh.position.set(0, 0.25, 0);
+        this.eclipseShockwaveMesh.scale.setScalar(1.0);
+        this.eclipseShockwaveMat.opacity = 0.95;
+        this.eclipseShockwaveMesh.visible = true;
+      }
+
+      for (let i = 0; i < this.eclipseShards.length; i++) {
+        const sh = this.eclipseShards[i];
+        const ang = (i / this.eclipseShards.length) * Math.PI * 2;
+        sh.mesh.position.set(Math.cos(ang) * 1.5, 1.5 + (i % 4) * 0.6, Math.sin(ang) * 1.5);
+        sh.vel.set(Math.cos(ang) * (12 + (i % 3) * 4), 5 + (i % 5) * 2.2, Math.sin(ang) * (12 + (i % 3) * 4));
+        sh.mat.opacity = 0.95;
+        sh.mesh.visible = true;
+      }
+
+      // Unlock player cleanly right after shatter
+      this.isCasting = false;
+      this.isAttacking = false;
+      this.attackType = null;
+      this.attackTimer = 0;
+    }
+
+    // Shatter fade-out (1.80s - 2.35s)
+    if (rt.shattered) {
+      const ft = Math.max(0, 1 - (t - 1.80) / 0.55);
+      if (this.eclipseDomeMat) this.eclipseDomeMat.opacity = 0.42 * ft;
+      if (this.eclipseWireMat) this.eclipseWireMat.opacity = 0.30 * ft;
+      for (const sl of this.eclipseSlashLines) {
+        sl.mat.opacity = 0.94 * ft;
+        sl.mesh.scale.x = 0.11 * (0.4 + ft * 0.6);
+      }
+      if (this.eclipseShockwaveMesh && this.eclipseShockwaveMat) {
+        const s = THREE.MathUtils.lerp(1.0, rt.radius * 1.15, 1 - ft);
+        this.eclipseShockwaveMesh.scale.setScalar(s);
+        this.eclipseShockwaveMat.opacity = 0.95 * ft;
+      }
+      for (const sh of this.eclipseShards) {
+        sh.mesh.position.addScaledVector(sh.vel, delta);
+        sh.vel.y -= 18 * delta;
+        sh.mesh.rotation.x += delta * 6;
+        sh.mesh.rotation.y += delta * 8;
+        sh.mat.opacity = 0.95 * ft;
+      }
+
+      if (t >= 2.35) {
+        rt.active = false;
+        this.eclipseDomeGroup.visible = false;
+        if (this.eclipseHiltGlintMesh) this.eclipseHiltGlintMesh.visible = false;
+      }
+    }
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 15878-15892: syncHunterWeaponModel (updateHunterWeaponStance))
+================================================================================
+  private syncHunterWeaponModel(): void {
+    if (this.charClass !== 'rogue' || !this.playerMesh) return;
+    if (this.playerMesh.setHunterWeaponDrawn) {
+      this.playerMesh.setHunterWeaponDrawn(this.isWeaponDrawn);
+    } else if (this.playerMesh.setHunterSheathed) {
+      this.playerMesh.setHunterSheathed(!this.isWeaponDrawn);
+    } else if (this.playerMesh.group) {
+      updateHunterWeaponStance(
+        this.playerMesh.group,
+        this.hunterWeaponMode,
+        !this.isWeaponDrawn,
+        this.isWeaponDrawn && this.hunterWeaponMode === 'bow' && (this.isAimingBow || this.isHoldingBowAttack || this.bowCombatStanceTimer > 0)
+      );
+    }
+  }
+
+================================================================================
+2. src/game/3d/gameEngine.ts (baris 16362-16449: executeHunterShadowDecoyDash)
+================================================================================
+  private executeHunterShadowDecoyDash() {
+    soundManager.playDash();
+    soundManager.playRogueSmoke();
+
+    const dashDir = this.getPlayerMovementDirection();
+    const startPos = this.playerPos.clone();
+    const prevRotY = this.playerRotationY;
+
+    // Melesat cepat ~9.5 unit dengan Raycaster / solid collider obstacle check
+    let maxDist = 9.5;
+    const inInterior = this.playerPos.y < -10;
+    for (const col of (this.world?.interiorManager?.activeRoom?.colliders ?? this.world.colliders)) {
+      const isInteriorCollider = col.maxY !== undefined && col.maxY < 0;
+      if (inInterior !== isInteriorCollider) continue;
+
+      if (col.type === 'box' && col.minX !== undefined && col.maxX !== undefined && col.minZ !== undefined && col.maxZ !== undefined) {
+        const hit = this.intersectRayAABB2D(startPos.x, startPos.z, dashDir.x, dashDir.z, col.minX, col.maxX, col.minZ, col.maxZ);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.6, hit - 0.7));
+        }
+      } else if (col.type === 'circle' && col.x !== undefined && col.z !== undefined && col.radius !== undefined) {
+        const hit = this.intersectRayCircle2D(startPos.x, startPos.z, dashDir.x, dashDir.z, col.x, col.z, col.radius);
+        if (hit !== null && hit > 0 && hit < maxDist) {
+          maxDist = Math.min(maxDist, Math.max(0.6, hit - 0.7));
+        }
+      }
+    }
+
+    let targetX = startPos.x + dashDir.x * maxDist;
+    let targetZ = startPos.z + dashDir.z * maxDist;
+    const activeDashRoom = this.world?.interiorManager?.activeRoom ?? null;
+    if (activeDashRoom) {
+      const clampedDash = activeDashRoom.clampInsideWalls(targetX, targetZ, 0.65);
+      targetX = clampedDash.x;
+      targetZ = clampedDash.z;
+    } else {
+      targetX = Math.max(WORLD_BOUNDS.minX + 5, Math.min(WORLD_BOUNDS.maxX - 5, targetX));
+      targetZ = Math.max(WORLD_BOUNDS.minZ + 5, Math.min(WORLD_BOUNDS.maxZ - 5, targetZ));
+    }
+
+    // Jika sedang dalam Boss Arena, cegah dash keluar menembus batas arena
+    for (const zone of Object.values(BOSS_ARENA_ZONES)) {
+      const startInZone = Math.hypot(startPos.x - zone.center.x, startPos.z - zone.center.z) <= zone.radius - 1.5;
+      if (startInZone) {
+        const endDist = Math.hypot(targetX - zone.center.x, targetZ - zone.center.z);
+        if (endDist > zone.radius - 1.5) {
+          const clampRatio = (zone.radius - 1.5) / endDist;
+          targetX = zone.center.x + (targetX - zone.center.x) * clampRatio;
+          targetZ = zone.center.z + (targetZ - zone.center.z) * clampRatio;
+        }
+        break;
+      }
+    }
+
+    const resolved = this.resolveCollisions(targetX, targetZ);
+    const targetPos = new THREE.Vector3(
+      resolved.x,
+      this.getActiveGroundHeight(resolved.x, this.playerPos.y, resolved.z),
+      resolved.z
+    );
+
+    // 0.3s Invulnerability iFrames
+    this.isInvulnerable = true;
+    this.invulnerableTimer = 0.30;
+    this.isDashing = false;
+    this.dashTimer = 0;
+    this.isAttacking = true;
+    this.attackType = 'hunter_phantom_decoy';
+    this.attackDuration = 0.25;
+    this.attackTimer = 0.25;
+
+    // Tinggalkan Bayangan Pengecoh statis di titik asal selama 2.8 detik menghadap arah terakhir
+    this.spawnShadowDecoy(startPos, prevRotY);
+
+    // Pindahkan pemain ke posisi tujuan dash (9.5u aman)
+    this.playerPos.copy(targetPos);
+    this.playerMesh.group.position.copy(targetPos);
+    this.playerRotationY = Math.atan2(dashDir.x, dashDir.z);
+    this.playerMesh.group.rotation.set(0, this.playerRotationY, 0);
+    this.playerVel.set(0, 0, 0);
+
+    // VFX jejak bayangan & asap ringan cyan-abu
+    this.spawnRogueShadowStepVfx(startPos, targetPos);
+    this.spawnShadowDecoyDispelPuffs(startPos);
+    this.spawnShockwaveRing(targetPos, 0x38bdf8, 2.6, 0.28);
+
+    this.callbacks.onAddFloatingText('👥 Bayangan Pengecoh!', '#67e8f9', 'info');
+  }
+
+================================================================================
+3. src/game/3d/gameEngine.ts (baris 19400-19465: blok animasi dagger_eclipse / eclipseRuntime)
+================================================================================
+        } else if (this.attackType === 'dagger_fan') {
+          const throwT = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-1.1, 0.35 * throwT, 1.1 * throwT);
+          this.playerMesh.rightArm.rotation.set(-1.1, -0.35 * throwT, -1.1 * throwT);
+        } else if (this.attackType === 'dagger_eclipse') {
+          if (this.eclipseRuntime.elapsed < 0.20) {
+            this.playerMesh.body.rotation.x = 0.48;
+            this.playerMesh.leftArm.rotation.set(-1.1, -0.45, -0.5);
+            this.playerMesh.rightArm.rotation.set(-1.1, 0.45, 0.5);
+          } else {
+            // Sheathing twin daggers behind back cleanly
+            this.playerMesh.body.rotation.x = 0.15;
+            this.playerMesh.leftArm.rotation.set(0.65, 0.2, 0.4);
+            this.playerMesh.rightArm.rotation.set(0.65, -0.2, -0.4);
+          }
+        } else if (this.attackType === 'basic_slash_1') {
+          const slash = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-0.4 - slash * 1.4, 0, 0.6 - slash * 1.0);
+          this.playerMesh.rightArm.rotation.set(0.6 - slash * 2.0, 0, -0.4);
+        } else {
+          // Dual cross scissor slash (X-Slash)
+          const slash = Math.sin((1 - progress) * Math.PI);
+          this.playerMesh.leftArm.rotation.set(-0.8 - slash * 0.8, 0, 0.6 - slash * 1.0);
+          this.playerMesh.rightArm.rotation.set(-0.8 - slash * 0.8, 0, -0.6 + slash * 1.0);
+        }
+      }
+
+      if (this.attackTimer <= 0) {
+        this.isAttacking = false;
+        this.attackType = null;
+        if (this.charClass === 'warrior' && this.playerMesh) {
+          const isFemale = this.playerMesh.gender === 'female';
+          this.playerMesh.body.rotation.set(0, 0, 0);
+          this.playerMesh.leftArm.position.copy(getBoneBasePos(this.playerMesh.leftArm, 0.46, 1.68, 0));
+          this.playerMesh.rightArm.position.copy(getBoneBasePos(this.playerMesh.rightArm, -0.46, 1.68, 0));
+          this.playerMesh.leftArm.rotation.set(-0.30, 0.20, isFemale ? 0.10 : 0.15);
+          this.playerMesh.rightArm.rotation.set(-0.28, -0.15, isFemale ? -0.11 : -0.22);
+          this.playerMesh.weapon.position.set(0, -0.04, 0.04);
+          this.playerMesh.weapon.rotation.set(1.75, 0.2, 0.1);
+          resetKnightBladeGlow(this.playerMesh);
+        } else if (this.charClass === 'mage' && this.playerMesh?.body) {
+          this.playerMesh.body.rotation.set(0, 0, 0);
+          this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.35, 0));
+          const weaponDefaultRotZ = typeof this.playerMesh.weapon.userData?.defaultRotZ === 'number' ? this.playerMesh.weapon.userData.defaultRotZ : 0.05;
+          this.playerMesh.weapon.rotation.set(0.32, 0.10, weaponDefaultRotZ);
+          if (this.playerMesh.grimoire && !this.playerMesh.grimoire.userData?.attachedToHand) {
+            const gU = this.playerMesh.grimoire.userData || {};
+            const grimoireDefaultX = typeof gU.defaultX === 'number' ? gU.defaultX : 0.42;
+            const grimoireDefaultY = typeof gU.defaultY === 'number' ? gU.defaultY : 1.25;
+            const grimoireDefaultZ = typeof gU.defaultZ === 'number' ? gU.defaultZ : 0.05;
+            const grimoireRotX = typeof gU.defaultRotX === 'number' ? gU.defaultRotX : 0.18;
+            const grimoireRotY = typeof gU.defaultRotY === 'number' ? gU.defaultRotY : 0.10;
+            const grimoireRotZ = typeof gU.defaultRotZ === 'number' ? gU.defaultRotZ : -0.05;
+            this.playerMesh.grimoire.position.set(grimoireDefaultX, grimoireDefaultY, grimoireDefaultZ);
+            this.playerMesh.grimoire.rotation.set(grimoireRotX, grimoireRotY, grimoireRotZ);
+          }
+          this.playerMesh.leftArm.rotation.set(0, 0, 0);
+          this.playerMesh.rightArm.rotation.set(0, 0, 0);
+        } else if (this.charClass === 'rogue' && this.playerMesh?.body && this.bowCombatStanceTimer <= 0 && !this.isAimingBow && !this.isHoldingBowAttack) {
+          const isFemale = this.playerMesh.gender === 'female';
+          this.playerMesh.body.position.copy(getBoneBasePos(this.playerMesh.body, 0, 1.18, 0));
+          this.playerMesh.body.rotation.set(0, 0, 0);
+          if (this.playerMesh.head) {
+            this.playerMesh.head.position.copy(getBoneBasePos(this.playerMesh.head, 0, 1.50, 0));
+            this.playerMesh.head.rotation.set(0, 0, 0);
+          }
+
+================================================================================
+4. src/game/3d/gameEngine.ts (baris 19575-19695: ~120 baris sekitar animateSkinVisuals di loop utama)
+================================================================================
+
+      // Aura passive regen (+5 pts/s scaled by drink buff + Arcane Owl)
+      const owlMpMultLand = this.mountPetSystem?.getActivePetBonuses().mpRegenMult ?? 1.0;
+      this.auraRegenAccum += delta * 5 * regenBuffs.mpRegenMult * owlMpMultLand;
+      let auraGain = 0;
+      if (this.auraRegenAccum >= 1.0) {
+        auraGain = Math.floor(this.auraRegenAccum);
+        this.auraRegenAccum -= auraGain;
+      }
+
+      // Stamina fast passive regen (+25 pts/s when not dashing, sprinting, or charging)
+      let staminaGain = 0;
+      if (!this.isDashing && !this.isSprinting && !this.isChargingAttack) {
+        this.staminaRegenAccum += delta * 25 * regenBuffs.staminaRegenMult;
+        if (this.staminaRegenAccum >= 1.0) {
+          staminaGain = Math.floor(this.staminaRegenAccum);
+          this.staminaRegenAccum -= staminaGain;
+        }
+      } else {
+        this.staminaRegenAccum = 0;
+      }
+
+      if (auraGain > 0 || staminaGain > 0) {
+        this.callbacks.onUpdateStats((stats) => {
+          let updated = stats;
+          if (auraGain > 0 && stats.mp < stats.maxMp) {
+            updated = { ...updated, mp: Math.min(stats.maxMp, stats.mp + auraGain) };
+          }
+          if (staminaGain > 0 && stats.stamina < stats.maxStamina) {
+            updated = { ...updated, stamina: Math.min(stats.maxStamina, stats.stamina + staminaGain) };
+          }
+          return updated;
+        });
+      }
+    } else {
+      // Stamina regeneration for Mage & Assassin (scaled by Drink Buff)
+      this.callbacks.onUpdateStats((stats) => {
+        if (stats.stamina < stats.maxStamina) {
+          return {
+            ...stats,
+            stamina: Math.min(stats.maxStamina, stats.stamina + delta * 8 * regenBuffs.staminaRegenMult),
+          };
+        }
+        return stats;
+      });
+    }
+
+    // Multiplayer position & transform broadcast
+    if (this.gameMode === 'multiplayer') {
+      this.multiplayerMoveTimer += delta;
+      if (this.multiplayerMoveTimer >= 0.045) {
+        this.multiplayerMoveTimer = 0;
+        this.callbacks.onLocalPlayerMove?.({
+          x: Math.round(this.playerPos.x * 100) / 100,
+          y: Math.round(this.playerPos.y * 100) / 100,
+          z: Math.round(this.playerPos.z * 100) / 100,
+          rotationY: Math.round(this.playerRotationY * 100) / 100,
+          isMoving,
+          isRunning: this.isRunning,
+          tier: this.playerTier,
+        });
+      }
+    }
+
+    // Kunci mutlak sanitasi rotasi karakter Assassin & semua class di akhir updatePlayer (KECUALI saat berenang / salto)
+    if (this.playerMesh && !this.isSwimming && !this.isGaleVaulting) {
+      this.playerMesh.group.rotation.x = 0;
+      this.playerMesh.group.rotation.z = 0;
+      if (this.playerMesh.rotation) {
+        this.playerMesh.rotation.x = 0;
+        this.playerMesh.rotation.z = 0;
+      }
+      this.playerMesh.group.traverse((child) => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Group) {
+          if (
+            child.name.toLowerCase().includes('body') ||
+            child.name.toLowerCase().includes('torso') ||
+            child.name.toLowerCase().includes('chest') ||
+            child === (this.playerMesh as any).body
+          ) {
+            child.rotation.x = 0;
+            child.rotation.z = 0;
+          }
+        }
+      });
+    }
+
+    if (this.playerMesh) {
+      if (
+        this.charClass !== 'rogue' &&
+        this.playerMesh.skinSignatureWeapon?.visible &&
+        this.playerMesh.weapon
+      ) {
+        this.playerMesh.skinSignatureWeapon.position.copy(this.playerMesh.weapon.position);
+        this.playerMesh.skinSignatureWeapon.rotation.copy(this.playerMesh.weapon.rotation);
+      }
+      animateSkinVisuals(this.playerMesh, this.clock.getElapsedTime(), this.isSwimming);
+    }
+
+    // Check nearby prompts (NPC / Chest)
+    this.updateNearbyPrompts();
+  }
+
+  private updateNearbyPrompts() {
+    const interiorMgr = this.world?.interiorManager;
+    const activeRoom = interiorMgr?.activeRoom ?? null;
+
+    if (interiorMgr) {
+      const match = interiorMgr.findClosestPortal(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      this.activeInteriorPortal = match ? match.portal : null;
+      const portalSig = match ? `${match.portal.label}|${match.portal.kind}|${match.portal.promptText}` : '';
+      if (portalSig !== this.lastInteriorPortalSig) {
+        this.lastInteriorPortalSig = portalSig;
+        this.callbacks.onInteriorPortalState?.(
+          match ? { label: match.portal.label, kind: match.portal.kind, promptText: match.portal.promptText } : null
+        );
+      }
+      if (match) {
+        this.setNearbyPrompt(match.portal.promptText, () => {
+          this.triggerActiveInteriorPortal();
+        });
+

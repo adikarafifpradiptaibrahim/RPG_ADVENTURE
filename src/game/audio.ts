@@ -3030,6 +3030,103 @@ export class SoundManager {
     clickOsc.stop(now + 0.21);
   }
 
+  public playRevolverDraw() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    this.playNoiseBurst({
+      duration: 0.055,
+      gain: 0.18,
+      filterType: 'bandpass',
+      freqStart: 2200,
+      freqEnd: 4600,
+    });
+
+    const spin = this.ctx.createOscillator();
+    const spinGain = this.ctx.createGain();
+    spin.type = 'triangle';
+    spin.frequency.setValueAtTime(1400, now + 0.02);
+    spin.frequency.exponentialRampToValueAtTime(2200, now + 0.09);
+    spinGain.gain.setValueAtTime(0.14, now + 0.02);
+    spinGain.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+    spin.connect(spinGain);
+    spinGain.connect(this.sfxGain);
+    spin.start(now + 0.02);
+    spin.stop(now + 0.11);
+  }
+
+  public playRevolverChargeReady() {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    const chime = this.ctx.createOscillator();
+    const chimeGain = this.ctx.createGain();
+    chime.type = 'sine';
+    chime.frequency.setValueAtTime(1760, now);
+    chime.frequency.exponentialRampToValueAtTime(2637, now + 0.14);
+    chimeGain.gain.setValueAtTime(0.22, now);
+    chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    chime.connect(chimeGain);
+    chimeGain.connect(this.sfxGain);
+    chime.start(now);
+    chime.stop(now + 0.29);
+
+    const hammerClick = this.ctx.createOscillator();
+    const hammerGain = this.ctx.createGain();
+    hammerClick.type = 'square';
+    hammerClick.frequency.setValueAtTime(2400, now);
+    hammerClick.frequency.exponentialRampToValueAtTime(1100, now + 0.04);
+    hammerGain.gain.setValueAtTime(0.15, now);
+    hammerGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    hammerClick.connect(hammerGain);
+    hammerGain.connect(this.sfxGain);
+    hammerClick.start(now);
+    hammerClick.stop(now + 0.06);
+  }
+
+  public playAstralRevolverShot(chargeRatio = 0) {
+    this.initContext();
+    if (this.isMuted || !this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const r = Math.max(0, Math.min(1, chargeRatio));
+
+    this.playNoiseBurst({
+      duration: 0.14 + r * 0.12,
+      gain: 0.34 + r * 0.18,
+      filterType: 'bandpass',
+      freqStart: 3600 + r * 1200,
+      freqEnd: 420,
+    });
+
+    const punch = this.ctx.createOscillator();
+    const punchGain = this.ctx.createGain();
+    punch.type = 'sawtooth';
+    punch.frequency.setValueAtTime(190 + r * 70, now);
+    punch.frequency.exponentialRampToValueAtTime(42, now + 0.18 + r * 0.10);
+    punchGain.gain.setValueAtTime(0.32 + r * 0.14, now);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.20 + r * 0.12);
+    punch.connect(punchGain);
+    punchGain.connect(this.sfxGain);
+    punch.start(now);
+    punch.stop(now + 0.34);
+
+    if (r >= 0.45) {
+      const astral = this.ctx.createOscillator();
+      const astralGain = this.ctx.createGain();
+      astral.type = 'sine';
+      astral.frequency.setValueAtTime(1320 + r * 660, now);
+      astral.frequency.exponentialRampToValueAtTime(660, now + 0.22);
+      astralGain.gain.setValueAtTime(0.16 * r, now);
+      astralGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      astral.connect(astralGain);
+      astralGain.connect(this.sfxGain);
+      astral.start(now);
+      astral.stop(now + 0.25);
+    }
+  }
+
   public playDimensionShatter() {
     this.initContext();
     if (this.isMuted || !this.ctx || !this.sfxGain) return;

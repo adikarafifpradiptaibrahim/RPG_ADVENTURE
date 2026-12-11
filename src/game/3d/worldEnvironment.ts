@@ -4982,13 +4982,15 @@ export async function buildWorldEnvironmentAsync(
     // Update seragam animasi angin rumput & bunga liar (GPU vertex shader)
     windUniforms.uWindTime.value = time;
 
-    // Animasi flicker cahaya obor dan api unggun
+    // Animasi flicker cahaya obor dan api unggun (lewati jika light sedang di-cull budget)
     animatedLights.forEach((al) => {
+      if (!al.light.visible) return;
       al.light.intensity = al.baseIntensity + Math.sin(time * al.speed) * 0.35 + Math.cos(time * al.speed * 1.6) * 0.15;
     });
 
-    // Animasi denyut lidah api
+    // Animasi denyut lidah api (lewati jika berada di zona ter-cull)
     animatedFlames.forEach((af) => {
+      if (af.mesh.parent && !af.mesh.parent.visible) return;
       const pulse = 1.0 + Math.sin(time * af.speed) * 0.12;
       af.mesh.scale.set(af.baseScale.x * pulse, af.baseScale.y * (1.0 + Math.cos(time * af.speed * 1.3) * 0.18), af.baseScale.z * pulse);
     });
@@ -5008,14 +5010,16 @@ export async function buildWorldEnvironmentAsync(
 
     if (!ambientEffectsEnabled) return;
 
-    // Animasi denyut dan goyangan spora bercahaya Lembah Batu Lumut
-    animatedSpores.forEach((sp) => {
-      sp.mesh.position.y = sp.basePos.y + Math.sin(time * sp.speed + sp.phase) * 0.45;
-      sp.mesh.position.x = sp.basePos.x + Math.cos(time * 0.8 + sp.phase) * 0.25;
-    });
+    // Animasi denyut dan goyangan spora bercahaya Lembah Batu Lumut (lewati saat zona ter-cull)
+    if (mossValleyGroup.visible) {
+      animatedSpores.forEach((sp) => {
+        sp.mesh.position.y = sp.basePos.y + Math.sin(time * sp.speed + sp.phase) * 0.45;
+        sp.mesh.position.x = sp.basePos.x + Math.cos(time * 0.8 + sp.phase) * 0.25;
+      });
+    }
 
-    // Animasi 32 kunang-kunang & spora melayang lembut di Hutan Kabut Eldoria (1 draw call)
-    if (mistFireflyPoints && mistFireflyBasePos) {
+    // Animasi 32 kunang-kunang & spora melayang lembut di Hutan Kabut Eldoria (hanya upload buffer saat Hutan Kabut terlihat)
+    if (mistForestGroup.visible && mistFireflyPoints && mistFireflyBasePos) {
       const posAttr = mistFireflyPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < posAttr.count; i++) {
         const bx = mistFireflyBasePos[i * 3];
